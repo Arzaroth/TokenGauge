@@ -145,10 +145,11 @@ keeping inactive tokens alive are the switcher's job.
   enable/disable, cost readers and brand, none of which multiply.
 
 **Settled questions.**
-- Who refreshes: TokenGauge never refreshes a stored credential; remuda never
-  refreshes the active one (the CLI owns it); remuda's timer refreshes inactive
-  ones every 30 minutes, so an expired stored token is the `expired` state, not an
-  error.
+- Who refreshes: TokenGauge never refreshes a stored credential; remuda leaves
+  the active one to the CLI that owns it until its access token has been expired
+  for remuda's `[refresh] active_after` (15 minutes, so no CLI is renewing it),
+  then renews it in place; remuda's timer refreshes inactive ones every 30
+  minutes, so an expired stored token is the `expired` state, not an error.
 - Which identity counts: only one describing the token actually sent (never
   `.claude.json` for the env override, never a PAT's workspace for Codex).
 - Matching follows remuda's order (refresh token, access token, verified

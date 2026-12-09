@@ -54,6 +54,8 @@ struct UserResponse {
     copilot_plan: Option<String>,
     quota_reset_date_utc: Option<String>,
     #[serde(default)]
+    token_based_billing: bool,
+    #[serde(default)]
     quota_snapshots: QuotaSnapshots,
 }
 
@@ -76,6 +78,8 @@ struct Snapshot {
     percent_remaining: Value,
     #[serde(default)]
     credits_used: Value,
+    #[serde(default)]
+    overage_count: Value,
 }
 
 impl Snapshot {
@@ -93,6 +97,17 @@ impl Snapshot {
             })
             .or_else(|| Some(100.0 - json_num(&self.percent_remaining)?))?;
         Some(pct_u8(percent.clamp(0.0, 100.0)))
+    }
+
+    /// A token-billed seat answers with the whole legacy allowance left and
+    /// nothing spent even once it is into overage, so the figures say nothing.
+    fn contradicts_its_overage(&self) -> bool {
+        let num = json_num;
+        num(&self.overage_count).is_some_and(|n| n > 0.0)
+            && num(&self.credits_used) == Some(0.0)
+            && num(&self.percent_remaining) == Some(100.0)
+            && num(&self.entitlement).is_some_and(|e| e > 0.0)
+            && num(&self.remaining) == num(&self.entitlement)
     }
 }
 
@@ -112,6 +127,11 @@ fn to_payload(resp: UserResponse) -> Result<ProviderPayload> {
         .quota_snapshots
         .premium_interactions
         .ok_or_else(|| anyhow!("Copilot returned no allowance"))?;
+    if resp.token_based_billing && snapshot.contradicts_its_overage() {
+        return Err(anyhow!(
+            "Copilot does not report a token-billed seat's usage"
+        ));
+    }
     // A plan with no metered allowance reports zero of everything, which read
     // literally is an allowance spent in full.
     let metered = !snapshot.unlimited && json_num(&snapshot.entitlement) != Some(0.0);
@@ -191,6 +211,33 @@ mod tests {
                  "quota_snapshots":{{"premium_interactions":{snapshot}}}}}"#
         );
         Ok(to_payload(serde_json::from_str(&body)?)?.usage.unwrap())
+    }
+
+    /// GitHub's answer for a Pro+ seat that is into overage (CodexBar #5227).
+    #[test]
+    fn a_token_billed_seat_in_overage_is_not_read_as_unused() {
+        let seat = |billing: bool, overage: u32| {
+            let body = format!(
+                r#"{{"copilot_plan":"individual","token_based_billing":{billing},
+                     "quota_snapshots":{{"premium_interactions":{{"entitlement":1500,
+                     "remaining":1500,"quota_remaining":1500.0,"percent_remaining":100.0,
+                     "credits_used":0,"overage_count":{overage},"unlimited":false}}}}}}"#
+            );
+            to_payload(serde_json::from_str(&body).unwrap())
+        };
+        let err = seat(true, 100).unwrap_err().to_string();
+        assert!(err.contains("token-billed"), "{err}");
+        let fresh = |billing, overage| {
+            seat(billing, overage)
+                .unwrap()
+                .usage
+                .unwrap()
+                .primary
+                .unwrap()
+                .used_percent
+        };
+        assert_eq!(fresh(true, 0), Some(0));
+        assert_eq!(fresh(false, 100), Some(0));
     }
 
     #[test]

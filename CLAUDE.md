@@ -229,12 +229,13 @@ floor is another request per credential. For the same reason a 429 holds a
 provider's figures current for thirty minutes (`apply_stale_fallback`) instead
 of calling them stale for a wait the provider asked for. A fallback is never
 figures for a different *known* account: the live login's `accountDigest`
-rides on its payloads and its error, and a key swapped for one that fails used
-to show the previous key's figures under the new key's error. Only two known
-digests that differ are refused. A side with no digest (a snapshot written
-before the field, or Claude, Cursor and Copilot with no stored credentials,
-which skip the identity read) still falls back, possibly to another
-account's figures.
+rides on its payloads and its error, as a stored credential's does on its own,
+and a key swapped for one that fails used to show the previous key's figures
+under the new key's error. Only two known digests that differ are refused
+(`fetch::tests::another_accounts_figures_are_not_a_fallback`). A side with no
+digest (a snapshot written before the field, or Claude, Cursor and Copilot with
+no stored credentials, which skip the identity read) still falls back, possibly
+to another account's figures.
 
 `--set-provider` fetches before it returns, because frontends run
 `--set-provider && --json` in one subprocess and the `--json` has to see the new

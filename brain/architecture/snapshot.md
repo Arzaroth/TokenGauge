@@ -50,7 +50,8 @@ exception: figures under thirty minutes old stay current through it
 (`RATE_LIMIT_GRACE_MINUTES`). An account with no plan is the other: its error
 (`provider::no_plan`) stays, and the figures of the plan that lapsed are not
 served. Nor are another known account's: the live login's
-`credential.accountDigest` rides on its payloads and its error, and a cached
+`credential.accountDigest` rides on its payloads and its error (a stored
+credential's on its own payload and error), and a cached
 payload whose digest differs from the error's is no fallback, so a key swapped
 for one that fails shows its error. A provider whose live login is an env var or a file
 (`StoreReader.live_is_cheap`) reads it even with no store for this; Claude,

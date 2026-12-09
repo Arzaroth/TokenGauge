@@ -65,13 +65,43 @@ pub(crate) fn credentials_valid(now: DateTime<Utc>) -> Result<()> {
     read_credentials(&auth_path(), now).map(drop)
 }
 
-/// True when the entry carries an `expires_at` that is at or before `now`.
-fn is_expired(entry: &Value, now: DateTime<Utc>) -> bool {
-    entry
+const XAI_ISSUER: &str = "https://auth.x.ai";
+const LEGACY_SCOPE: &str = "https://accounts.x.ai/sign-in";
+
+/// How strongly an entry is an xAI login, if it is one at all. Grok Build's
+/// unified sign-in files other tools' sessions (`cursor::session`) in the same
+/// file, and their keys must never reach xAI's billing host.
+fn xai_rank(scope: &str, entry: &Value) -> Option<u8> {
+    if entry
+        .get("oidc_issuer")
+        .is_some_and(|issuer| !issuer.is_null() && issuer.as_str() != Some(XAI_ISSUER))
+    {
+        return None;
+    }
+    match scope.split_once("::") {
+        Some((issuer, client)) if issuer == XAI_ISSUER && !client.is_empty() => Some(1),
+        _ if scope == LEGACY_SCOPE => Some(0),
+        _ => None,
+    }
+}
+
+/// The earlier of the entry's `expires_at` and its token's `exp`.
+fn expiry(entry: &Value) -> Option<DateTime<Utc>> {
+    let saved = entry
         .get("expires_at")
         .and_then(Value::as_str)
         .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .is_some_and(|expires| expires.with_timezone(&Utc) <= now)
+        .map(|at| at.with_timezone(&Utc));
+    let claimed = text_of(entry, "key")
+        .as_deref()
+        .and_then(jwt_claims)
+        .and_then(|c| c.get("exp")?.as_i64())
+        .and_then(|exp| DateTime::from_timestamp(exp, 0));
+    saved.into_iter().chain(claimed).min()
+}
+
+fn is_expired(entry: &Value, now: DateTime<Utc>) -> bool {
+    expiry(entry).is_some_and(|at| at <= now)
 }
 
 fn has_key(entry: &Value) -> bool {
@@ -81,14 +111,21 @@ fn has_key(entry: &Value) -> bool {
         .is_some_and(|s| !s.is_empty())
 }
 
-/// The entry a login is filed under, expired or not: the OIDC one, else the
-/// first carrying a `key`. What a fetch sends skips expired entries
-/// ([`parse_credentials`]); which login a file holds does not.
+/// The keyed xAI entries, OIDC before the legacy sign-in, file order within.
+fn xai_entries(map: &serde_json::Map<String, Value>) -> Vec<&Value> {
+    let mut ranked: Vec<(u8, &Value)> = map
+        .iter()
+        .filter(|(_, entry)| has_key(entry))
+        .filter_map(|(scope, entry)| Some((xai_rank(scope, entry)?, entry)))
+        .collect();
+    ranked.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    ranked.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// The entry a login is filed under, expired or not. What a fetch sends skips
+/// expired entries ([`parse_credentials`]); which login a file holds does not.
 fn preferred(map: &serde_json::Map<String, Value>) -> Option<&Value> {
-    map.iter()
-        .find(|(scope, entry)| scope.starts_with("https://auth.x.ai::") && has_key(entry))
-        .or_else(|| map.iter().find(|(_, entry)| has_key(entry)))
-        .map(|(_, entry)| entry)
+    xai_entries(map).into_iter().next()
 }
 
 fn text_of(entry: &Value, key: &str) -> Option<String> {
@@ -118,9 +155,8 @@ fn tokens_of(entry: &Value) -> LoginTokens {
     }
 }
 
-/// `auth.json` is an object keyed by OIDC scope URL. Prefer the SuperGrok/OIDC
-/// entry (`https://auth.x.ai::`), else the first entry carrying a `key`.
-/// Expired entries are skipped so a stale preferred token never wins.
+/// `auth.json` is an object keyed by OIDC scope URL. Only an xAI login is
+/// sent, the OIDC one before the legacy sign-in, and an expired one never.
 fn parse_credentials(text: &str, now: DateTime<Utc>) -> Result<Credentials> {
     let root: Value = serde_json::from_str(text).context("Grok auth.json was invalid")?;
     let map = root
@@ -140,36 +176,13 @@ fn parse_credentials(text: &str, now: DateTime<Utc>) -> Result<Credentials> {
     })
 }
 
-/// The entry whose token a fetch sends. Expired entries are skipped, so an
-/// expired preferred (OIDC) token never masks a later still-valid keyed
-/// fallback.
+/// The entry whose token a fetch sends: an expired OIDC login falls back to a
+/// still-valid legacy one rather than masking it.
 fn sent_entry(map: &serde_json::Map<String, Value>, now: DateTime<Utc>) -> Result<&Value> {
-    let mut selected: Option<&Value> = None;
-    let mut saw_expired = false;
-    for (scope, entry) in map {
-        let has_key = entry
-            .get("key")
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty());
-        if !has_key {
-            continue;
-        }
-        if is_expired(entry, now) {
-            saw_expired = true;
-            continue;
-        }
-        if scope.starts_with("https://auth.x.ai::") {
-            selected = Some(entry);
-            break;
-        }
-        if selected.is_none() {
-            selected = Some(entry);
-        }
-    }
-
-    match selected {
+    let entries = xai_entries(map);
+    match entries.iter().find(|entry| !is_expired(entry, now)) {
         Some(entry) => Ok(entry),
-        None if saw_expired => Err(anyhow!("Grok token expired - run `grok login`")),
+        None if !entries.is_empty() => Err(anyhow!("Grok token expired - run `grok login`")),
         None => Err(anyhow!("Grok not logged in - run `grok login`")),
     }
 }
@@ -719,19 +732,11 @@ pub(crate) fn stored_tokens(text: &str) -> LoginTokens {
         .unwrap_or_default()
 }
 
-/// Why a stored credential is not worth a request, if it is not. Expiry is
-/// the entry's `expires_at`, else the token's `exp`. The stored copy is never
-/// refreshed here: its refresh token rotates on use, and it is remuda's.
+/// Why a stored credential is not worth a request, if it is not. The stored
+/// copy is never refreshed here: its refresh token rotates on use, and it is
+/// remuda's.
 fn stored_state(entry: &Value, now: DateTime<Utc>) -> Option<CredentialState> {
-    let by_claim = || {
-        text_of(entry, "key")
-            .as_deref()
-            .and_then(jwt_claims)
-            .and_then(|c| c.get("exp")?.as_i64())
-            .and_then(|exp| DateTime::from_timestamp(exp, 0))
-            .is_some_and(|exp| exp <= now)
-    };
-    (is_expired(entry, now) || by_claim()).then_some(CredentialState::Expired)
+    is_expired(entry, now).then_some(CredentialState::Expired)
 }
 
 pub(crate) fn check_stored(text: &str, now: DateTime<Utc>) -> Result<Option<CredentialState>> {
@@ -834,16 +839,56 @@ mod tests {
         assert_eq!(creds.login_method.as_deref(), Some("SuperGrok"));
     }
 
+    /// Grok Build's unified sign-in files other tools' sessions beside the
+    /// xAI one, and a key that is not xAI's never reaches xAI.
     #[test]
-    fn keeps_first_fallback_over_later_sign_in() {
-        // No OIDC entry: the first keyed fallback must not be displaced by a
-        // later sign-in entry.
+    fn only_an_xai_login_is_ever_sent() {
+        let now = Utc::now();
         let auth = r#"{
-            "https://a.example::x": {"key": "first"},
-            "https://z.example/sign-in": {"key": "later"}
+            "cursor::session": {"key": "cursor"},
+            "https://auth.x.ai::c": {"key": "xai", "auth_mode": "oidc"}
         }"#;
-        let creds = parse_credentials(auth, Utc::now()).unwrap();
-        assert_eq!(creds.access_token, "first");
+        assert_eq!(parse_credentials(auth, now).unwrap().access_token, "xai");
+
+        for foreign in [
+            r#"{"cursor::session": {"key": "cursor"}}"#,
+            r#"{"https://a.example::x": {"key": "first"}}"#,
+            r#"{"https://auth.x.ai::": {"key": "no-client"}}"#,
+            r#"{"https://auth.x.ai::c": {"key": "k", "oidc_issuer": "https://other.example"}}"#,
+        ] {
+            let err = parse_credentials(foreign, now).unwrap_err().to_string();
+            assert!(err.contains("not logged in"), "{foreign} -> {err}");
+            assert_eq!(live_from(foreign, now).tokens.access, None, "{foreign}");
+        }
+
+        let expired_xai = r#"{
+            "cursor::session": {"key": "cursor"},
+            "https://auth.x.ai::c": {"key": "xai", "expires_at": "2000-01-01T00:00:00Z"}
+        }"#;
+        let err = parse_credentials(expired_xai, now).unwrap_err().to_string();
+        assert!(err.contains("expired"), "{err}");
+        assert_eq!(
+            parse_credentials(
+                r#"{"https://auth.x.ai::c": {"key": "k", "oidc_issuer": "https://auth.x.ai"}}"#,
+                now
+            )
+            .unwrap()
+            .access_token,
+            "k"
+        );
+    }
+
+    /// `expires_at` can outlive the token it describes; the token's own `exp`
+    /// is the earlier word.
+    #[test]
+    fn a_login_expires_at_the_earlier_of_its_date_and_its_token() {
+        let now = Utc::now();
+        let dead = jwt(r#"{"sub":"u","exp":1}"#);
+        let auth = format!(
+            r#"{{"https://auth.x.ai::c": {{"key": "{dead}", "expires_at": "2100-01-01T00:00:00Z"}}}}"#
+        );
+        let err = parse_credentials(&auth, now).unwrap_err().to_string();
+        assert!(err.contains("expired"), "{err}");
     }
 
     #[test]
@@ -874,7 +919,7 @@ mod tests {
             .unwrap()
             .with_timezone(&Utc);
         let err = parse_credentials(
-            r#"{"s": {"key": "t", "expires_at": "2026-01-01T00:00:00Z"}}"#,
+            r#"{"https://auth.x.ai::c": {"key": "t", "expires_at": "2026-01-01T00:00:00Z"}}"#,
             now,
         )
         .unwrap_err()
@@ -904,17 +949,21 @@ mod tests {
                 .login_method
         };
         assert_eq!(
-            named(r#"{"s": {"key": "t", "auth_mode": "OIDC"}}"#).as_deref(),
+            named(r#"{"https://auth.x.ai::c": {"key": "t", "auth_mode": "OIDC"}}"#).as_deref(),
             Some("SuperGrok"),
             "the mode is matched case-insensitively"
         );
         assert_eq!(
-            named(r#"{"s": {"key": "t", "auth_mode": "enterprise"}}"#).as_deref(),
+            named(r#"{"https://auth.x.ai::c": {"key": "t", "auth_mode": "enterprise"}}"#)
+                .as_deref(),
             Some("enterprise")
         );
-        assert_eq!(named(r#"{"s": {"key": "t"}}"#).as_deref(), Some("Grok"));
         assert_eq!(
-            named(r#"{"s": {"key": "t", "auth_mode": ""}}"#).as_deref(),
+            named(r#"{"https://auth.x.ai::c": {"key": "t"}}"#).as_deref(),
+            Some("Grok")
+        );
+        assert_eq!(
+            named(r#"{"https://auth.x.ai::c": {"key": "t", "auth_mode": ""}}"#).as_deref(),
             Some("Grok")
         );
     }
@@ -966,9 +1015,11 @@ mod tests {
                 refresh: Some("r1".into())
             }
         );
-        let opaque = stored_entry(r#"{"s": {"key": "opaque", "user_id": "u-2"}}"#).unwrap();
+        let opaque =
+            stored_entry(r#"{"https://auth.x.ai::c": {"key": "opaque", "user_id": "u-2"}}"#)
+                .unwrap();
         assert_eq!(account_of(&opaque).as_deref(), Some("u-2"));
-        assert!(stored_entry(r#"{"s": {"key": ""}}"#).is_err());
+        assert!(stored_entry(r#"{"https://auth.x.ai::c": {"key": ""}}"#).is_err());
         assert!(stored_entry("[]").is_err());
     }
 

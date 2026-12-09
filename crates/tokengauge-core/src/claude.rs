@@ -940,6 +940,17 @@ fn scoped_weekly_windows(limits: &[Limit]) -> Vec<ExtraRateWindow> {
     out
 }
 
+/// Whether extra usage is a limit the account spends against, capped or not.
+fn extra_usage_on(block: &Value) -> bool {
+    let flag = |key: &str| block.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let ran_out = flag("spend_limit_reached")
+        || matches!(
+            block.get("disabled_reason").and_then(Value::as_str),
+            Some("out_of_credits" | "monthly_limit_reached" | "spend_limit_reached")
+        );
+    !flag("user_disabled") && (flag("is_enabled") || ran_out)
+}
+
 /// Extra usage: spend past the plan, in the currency's minor units, against a
 /// monthly cap. On an Enterprise seat sold by spend it is the only limit there
 /// is.
@@ -949,13 +960,7 @@ fn scoped_weekly_windows(limits: &[Limit]) -> Vec<ExtraRateWindow> {
 /// off. An uncapped balance is not a cap, and a currency other than dollars
 /// would print under the wrong sign, so neither is drawn.
 fn extra_usage_cap(block: &Value) -> Option<CreditLimit> {
-    let flag = |key: &str| block.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let ran_out = flag("spend_limit_reached")
-        || matches!(
-            block.get("disabled_reason").and_then(Value::as_str),
-            Some("out_of_credits" | "monthly_limit_reached" | "spend_limit_reached")
-        );
-    if flag("user_disabled") || !(flag("is_enabled") || ran_out) {
+    if !extra_usage_on(block) {
         return None;
     }
     if block
@@ -1004,13 +1009,15 @@ fn to_payload(
     let spend_cap = resp.extra_usage.as_ref().and_then(extra_usage_cap);
 
     // An all-empty snapshot must be an error so the stale-cache fallback keeps
-    // the last-good number instead of rendering a blank row. A seat whose only
-    // limit is a monthly spend cap is not empty.
+    // the last-good number instead of rendering a blank row. A seat sold by
+    // spend is not empty, capped or not: an uncapped one has no limit to draw,
+    // and its spend is the transcripts' like any other.
     if primary.is_none()
         && secondary.is_none()
         && tertiary.is_none()
         && extra_rate_windows.is_empty()
         && spend_cap.is_none()
+        && !resp.extra_usage.as_ref().is_some_and(extra_usage_on)
     {
         return Err(anyhow!("Claude returned no usage windows"));
     }
@@ -1187,6 +1194,28 @@ mod tests {
         assert_eq!(cap.limit, 500.0);
         assert_eq!(cap.used, 123.45);
         assert_eq!(cap.resets.as_deref(), Some("monthly"));
+    }
+
+    /// CodexBar #5266: with no cap either, the seat has no limit to draw, and
+    /// that is an answer rather than a fault to keep stale.
+    #[test]
+    fn an_uncapped_spend_seat_is_an_answer() {
+        let seat = |extra: &str| {
+            to_payload(
+                resp(&format!(
+                    r#"{{"five_hour": null, "seven_day": null, "limits": [], "extra_usage": {extra}}}"#
+                )),
+                None,
+                Utc::now(),
+            )
+        };
+        let payload =
+            seat(r#"{"is_enabled": true, "monthly_limit": null, "used_credits": 4250, "currency": "USD"}"#)
+                .unwrap();
+        assert!(payload.credits.is_none());
+        assert!(
+            seat(r#"{"is_enabled": false, "user_disabled": true, "monthly_limit": null}"#).is_err()
+        );
     }
 
     #[test]

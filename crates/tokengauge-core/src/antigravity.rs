@@ -203,6 +203,14 @@ struct Bucket {
 }
 
 impl Bucket {
+    /// The reset, unless it is the epoch, which is how a bucket that has not
+    /// started says it has none.
+    fn reset(&self) -> Option<&str> {
+        self.reset_time
+            .as_deref()
+            .filter(|raw| DateTime::parse_from_rfc3339(raw).map_or(true, |at| at.timestamp() > 0))
+    }
+
     /// How much is spent. Proto3 JSON drops zero values, so a bucket with a reset
     /// time and no remainder has none left. An amount gives no share of the whole
     /// unless it is zero.
@@ -216,7 +224,7 @@ impl Bucket {
         let amount_is_zero = self.remaining_amount.as_f64() == Some(0.0)
             || self.remaining_amount.as_str() == Some("0");
         if self.remaining_amount.is_null() {
-            return self.reset_time.is_some().then_some(100);
+            return self.reset().is_some().then_some(100);
         }
         amount_is_zero.then_some(100)
     }
@@ -233,7 +241,7 @@ impl Bucket {
         Some(UsageWindow {
             used_percent: Some(self.used_percent()?),
             reset_description: None,
-            resets_at: self.reset_time.clone(),
+            resets_at: self.reset().map(str::to_string),
             window_minutes: Some(minutes),
             burn: None,
             opened_at: None,
@@ -268,25 +276,28 @@ fn to_payload(
             buckets: summary.buckets,
         });
     }
-    let main = groups.iter().position(is_gemini).unwrap_or(0);
-    let (primary, secondary) = groups.get(main).map_or((None, None), |group| {
-        (
-            group
-                .buckets
-                .iter()
-                .filter(|b| b.is_session())
-                .find_map(|b| b.to_window(SESSION_MINUTES)),
-            group
-                .buckets
-                .iter()
-                .filter(|b| b.is_week())
-                .find_map(|b| b.to_window(WEEK_MINUTES)),
-        )
-    });
+    // Ultra's answer has no Gemini group, and the others never stand in for it.
+    let main = groups.iter().position(is_gemini);
+    let (primary, secondary) = main
+        .and_then(|i| groups.get(i))
+        .map_or((None, None), |group| {
+            (
+                group
+                    .buckets
+                    .iter()
+                    .filter(|b| b.is_session())
+                    .find_map(|b| b.to_window(SESSION_MINUTES)),
+                group
+                    .buckets
+                    .iter()
+                    .filter(|b| b.is_week())
+                    .find_map(|b| b.to_window(WEEK_MINUTES)),
+            )
+        });
 
     let mut extra_rate_windows = Vec::new();
     for (index, group) in groups.iter().enumerate() {
-        if index == main {
+        if Some(index) == main {
             continue;
         }
         let name = group.display_name.as_deref().unwrap_or("Other").trim();
@@ -325,6 +336,20 @@ fn to_payload(
     payload
 }
 
+/// The Hub's own: Cloud Code leaves some quota groups out for another client.
+fn user_agent() -> String {
+    let platform = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        arch => arch,
+    };
+    format!("antigravity/hub/2.38.0 {platform}/{arch}")
+}
+
 fn post<T: DeserializeOwned>(
     client: &reqwest::blocking::Client,
     token: &str,
@@ -334,7 +359,7 @@ fn post<T: DeserializeOwned>(
     let response = client
         .post(format!("{API_BASE}/v1internal:{method}"))
         .bearer_auth(token)
-        .header("user-agent", "antigravity")
+        .header("user-agent", user_agent())
         .json(body)
         .send()
         .with_context(|| format!("Antigravity {method} request failed"))?;
@@ -446,6 +471,51 @@ mod tests {
         let extra = &usage.extra_rate_windows[0];
         assert_eq!(extra.title.as_deref(), Some("Claude/GPT Weekly"));
         assert_eq!(extra.window.as_ref().unwrap().used_percent, Some(50));
+    }
+
+    /// Ultra's answer lists only the Claude and GPT group (omarchy
+    /// `16738704`): the plan has no windows of its own then.
+    #[test]
+    fn without_a_gemini_group_the_plan_has_no_gauges() {
+        let usage = usage(
+            r#"{"groups":[{"displayName":"Claude and GPT models","buckets":[
+                {"window":"weekly","remainingFraction":0.5,"resetTime":"2026-12-01T00:00:00Z"},
+                {"window":"5h","remainingFraction":1}]}]}"#,
+        );
+        assert!(usage.primary.is_none() && usage.secondary.is_none());
+        let titles: Vec<_> = usage
+            .extra_rate_windows
+            .iter()
+            .filter_map(|w| w.title.as_deref())
+            .collect();
+        assert_eq!(titles, ["Claude/GPT Weekly", "Claude/GPT Session"]);
+    }
+
+    /// A bucket that has not started reports its reset as the epoch.
+    #[test]
+    fn an_epoch_reset_is_no_reset() {
+        let usage = usage(
+            r#"{"groups":[{"displayName":"Gemini","buckets":[
+                {"window":"5h","remainingFraction":1,"resetTime":"1970-01-01T00:00:00Z"},
+                {"window":"weekly","resetTime":"1970-01-01T00:00:00Z"}]}]}"#,
+        );
+        let session = usage.primary.unwrap();
+        assert_eq!(session.used_percent, Some(0));
+        assert_eq!(session.resets_at, None);
+        assert!(
+            usage.secondary.is_none(),
+            "no remainder and no reset is unread"
+        );
+    }
+
+    #[test]
+    fn the_agent_is_the_hubs() {
+        let agent = user_agent();
+        assert!(agent.starts_with("antigravity/hub/2.38.0 "), "{agent}");
+        assert!(
+            !agent.contains("macos") && !agent.contains("x86_64"),
+            "{agent}"
+        );
     }
 
     #[test]

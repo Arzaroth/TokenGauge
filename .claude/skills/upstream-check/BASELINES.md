@@ -82,7 +82,8 @@ the Antigravity policy question (the user's call):
    `organizationUuid`), then decision 0003's `accountId`, then `resolve`.
 9. Codex keeps a still-valid access token when the refresh fails
    (`still_alive`, ai-usagebar #656); a changed key that fails is not served
-   the previous key's figures (`accountDigest` on the live payload and error,
+   the previous key's figures when both digests are known and differ
+   (`accountDigest` on the live payload and error,
    `StoreReader.live_is_cheap`, #721/#728/#738). Not taken: a changed env-var
    key still does not make the snapshot stale, so the old figures stay current
    until the next fetch.
@@ -111,7 +112,8 @@ Style, `cbd7139a` services before widgets, `7e2c163e` upstream qmllint CI.
 Adoption pass, now possible (all exist in 4.6.0):
 
 - `ShellIpc` / `IpcRegistry.leads`: landed as a guarded `enabled` on the plain
-  `IpcHandler`, which still loads on pre-4.5 shells.
+  `IpcHandler`, which still loads on pre-4.5 shells; 4.5.0's registry has no
+  `leads` / `touch` (4.6.0 added them), so the guard checks the functions too.
 - `KeyboardPanel.content` lazy load (`Panel.qml:567`): waits until pre-4.5
   shells are dropped, since an unknown property fails the whole widget there.
 - `BarWidget.fixedEdge`: root is `Ui.Panel`, so declare the property and anchor

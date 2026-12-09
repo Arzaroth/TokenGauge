@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, a Claude login under `CLAUDE_CONFIG_DIR` is read from the
   keychain item Claude Code files it in (`Claude Code-credentials-<hash>`),
   rather than reading as not signed in or as another login.
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` wins over `CLAUDE_CONFIG_DIR` for that
+  item, and set empty it selects the bare `Claude Code-credentials`.
 - Claude's banked resets: the client version sent is current again, and when
   Anthropic withholds the resets from an older one the limits note says to
   update TokenGauge instead of showing none.
@@ -27,11 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Resets now", and requests identify as the Antigravity Hub so no quota
   group is left out.
 - A Codex refresh that fails keeps using the token it has until that token
-  actually expires, instead of asking to run `codex` minutes early.
+  actually expires, instead of asking to run `codex` minutes early. A token
+  with no readable expiry is kept and left for the server to refuse.
 - An API key changed for one that fails no longer shows the previous key's
-  figures as its own.
+  figures as its own. This needs both keys known: a snapshot written before
+  this release, or a Claude, Cursor or Copilot login with no stored
+  credentials, carries no account to compare, and still falls back.
 - The Omarchy widget no longer logs an IPC warning for every extra monitor
-  (omarchy 4.5 and newer).
+  (omarchy 4.6 and newer).
 
 ### Security
 

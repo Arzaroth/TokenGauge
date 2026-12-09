@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Grok sends only an xAI login to grok.com. Grok Build's unified sign-in
+  files a Cursor session in the same `auth.json`, and with the xAI login
+  missing or expired that session's token was the one sent, and refused.
+- On macOS, a Claude login under `CLAUDE_CONFIG_DIR` is read from the
+  keychain item Claude Code files it in (`Claude Code-credentials-<hash>`),
+  rather than reading as not signed in or as another login.
+- Claude's banked resets: the client version sent is current again, and when
+  Anthropic withholds the resets from an older one the limits note says to
+  update TokenGauge instead of showing none.
+- A Claude Enterprise seat sold by spend with no monthly cap no longer stays
+  stale on "no usage windows".
+- A Copilot token-billed seat in overage is no longer drawn as 0% used; it
+  says its usage is not reported.
+- Antigravity on an Ultra plan no longer shows the Claude/GPT allowance as the
+  plan's own gauges, a bucket that has not started no longer reads as
+  "Resets now", and requests identify as the Antigravity Hub so no quota
+  group is left out.
+- A Codex refresh that fails keeps using the token it has until that token
+  actually expires, instead of asking to run `codex` minutes early.
+- An API key changed for one that fails no longer shows the previous key's
+  figures as its own.
+- The Omarchy widget no longer logs an IPC warning for every extra monitor
+  (omarchy 4.5 and newer).
+
+### Security
+
+- serde_json 1.0.157, for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## [0.64.0] - 2026-12-09
 
 ### Added

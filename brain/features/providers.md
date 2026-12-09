@@ -42,12 +42,20 @@ Notes:
   (`Login::Access`). remuda switches the key in that same row.
 - **Copilot** reads `copilot_internal/user`, which needs a `User-Agent` or answers
   403. A plan with no metered allowance reports zero of every figure, and draws
-  no gauge rather than a spent one.
+  no gauge rather than a spent one. A token-billed seat in overage answers with
+  the whole allowance left and nothing spent (`overage_count` above zero,
+  `credits_used` 0, `percent_remaining` 100); that is an error saying the
+  seat's usage is not reported, never 0% used.
 - **Antigravity** only reads `agy`'s sign-in, like every other read-only login. The
   access token lapses within the hour and `agy` alone renews it, so a lapsed token
   is the error "sign-in expired" and the last figures go stale. On Linux the keyring
   goes through `secret-tool`, so no dbus is linked. The plan is the paid tier's
   id before its name: Ultra 5x and Ultra 20x both send `Google AI Ultra`.
+  Requests carry the Hub's agent, `antigravity/hub/2.38.0 <os>/<arch>`, since
+  Cloud Code leaves quota groups out for another client. The Gemini group is the
+  plan's gauges; an answer with none (Ultra's lists only Claude and GPT) has no
+  gauges, and every group is an extra row. A reset at the epoch is a bucket that
+  has not started, so it carries no reset.
 - **DeepSeek** sells a balance, one entry per currency, and the funded one is
   shown. CNY is `CreditUnit::Cny` and is never drawn as dollars.
 - **MiniMax** reports what is left, per model. The `general` row stands for the
@@ -81,7 +89,14 @@ Notes:
   that resets monthly, USD only, never uncapped. It is kept while reported
   disabled because it ran out (`out_of_credits`, `monthly_limit_reached`,
   `spend_limit_reached`) and dropped when `user_disabled`. A spend-only
-  Enterprise seat with no windows reads as that cap rather than an error.
+  Enterprise seat with no windows reads as that cap rather than an error, and
+  one with no cap either (`monthly_limit: null`) as an answer with no limit to
+  draw; its spend is the transcripts', as for any Claude plan.
+- **Grok** sends only an xAI login: the `https://auth.x.ai::<client>` entry,
+  else the legacy `https://accounts.x.ai/sign-in` one, never another tool's
+  (Grok Build's unified sign-in files a `cursor::session` beside it) nor one
+  naming another `oidc_issuer`. A login expires at the earlier of its
+  `expires_at` and its token's `exp`.
 - **Kimi ratio pools.** Some accounts get `usages.{limit_5h,limit_7d,limit_month_total}`
   (ratios) instead of, or beside, `usage`. They fill the 5-hour and weekly
   gauges; the month total is the extra row `kimi-monthly`; `limit_month_code`
@@ -132,6 +147,6 @@ Notes:
 ## Sources
 
 - `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
-- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,deepseek,minimax}.rs`
+- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax}.rs`
 - `crates/tokengauge-core/src/provider.rs`, `crates/tokengauge-core/src/config.rs` (`ProvidersConfig`)
 - selvedge's `src/brands.rs` and `assets/providers/`

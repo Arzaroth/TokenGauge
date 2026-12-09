@@ -330,7 +330,8 @@ Rules that are easy to regress:
   `plan_type`: `prolite`, `pro` and `promax` are Pro 100, 200 and 500, and
   `business` is Enterprise, not a Business seat; `glm.rs` in weekly credits
   by thousand; `cursor.rs` against Pro; `kimi.rs` against Plus; `grok.rs` by
-  price, since xAI publishes no multiplier) unless `[panel] plans_total =
+  price, since xAI publishes no multiplier; `antigravity.rs` against Pro,
+  keyed on the tier id, since both Ultra plans send one name) unless `[panel] plans_total =
   "absolute"`, where every asked credential counts 100% and needs no weight.
   Weighted, a plan with no known weight is out of the total and says so,
   rather than guessed at 1x.

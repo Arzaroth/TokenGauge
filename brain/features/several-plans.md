@@ -61,6 +61,7 @@ here only names the plan its wire or credentials report by the catalog's id.
 | Kimi (`kimi.rs`, `membership.level`) | Plus | Plus 1, Pro 2, Max 5, Ultra 10; legacy `GOODS_VERSION_V1` none |
 | Grok (`grok.rs`, `subscription_tier_display`) | price | SuperGrok 3, Plus 10, Heavy 30 |
 | opencode Go | | none (the tier is not on the wire) |
+| Antigravity (`antigravity.rs`, `loadCodeAssist` tier id) | Pro | `g1-pro-tier` 1, `g1-ultra-lite-tier` (Ultra 5x) 5, `g1-ultra-tier` (Ultra 20x) 20, since the I/O 2026 split on 2026-05-19; free none. Both Ultra plans send the name `Google AI Ultra`, so the id alone tells them apart. No remuda store yet, so the weight has no second credential to add up with |
 
 The arithmetic (units of the largest plan, half-even rounding, pooled fill,
 split-bar widths) and the Team seat rule are `selvedge::plans`, shared with
@@ -105,5 +106,5 @@ change). `--doctor` checks every stored credential offline.
 
 - `crates/tokengauge-core/src/credentials.rs`, `crates/tokengauge-core/src/rows.rs`
 - `crates/tokengauge-core/src/panel.rs` (the `plans` section, `Section.group`, `segments`, `tests::the_combined_header_weighs_each_plan_by_its_multiplier`)
-- `crates/tokengauge-core/src/{claude,codex,glm,cursor,kimi,grok}.rs` (`plan_weight` / plan tables)
+- `crates/tokengauge-core/src/{claude,codex,glm,cursor,kimi,grok,antigravity}.rs` (`plan_weight` / plan tables)
 - `crates/tokengauge-core/src/config.rs` (`PanelConfig`, `CredentialsConfig`)

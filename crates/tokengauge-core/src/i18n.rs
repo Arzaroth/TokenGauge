@@ -289,6 +289,10 @@ const FRENCH: &[(&str, &str)] = &[
     ("Resets {reset}", "Réinitialisation {reset}"),
     (", expires in {left}", ", expire dans {left}"),
     (
+        "Update TokenGauge to see banked resets",
+        "Mettez TokenGauge à jour pour voir les réinitialisations en réserve",
+    ),
+    (
         "{count} reset banked{expiry}",
         "{count} réinitialisation en réserve{expiry}",
     ),

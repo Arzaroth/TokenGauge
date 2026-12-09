@@ -33,9 +33,10 @@ use crate::{
 };
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1";
-/// Claude Code's own, from 2.1.304: the endpoint withholds the `cedar_ember`
-/// grants from any client it does not take for the CLI.
-const USER_AGENT: &str = "claude-cli/2.1.304 (external, cli)";
+/// Claude Code's own, from 2.1.337: the endpoint withholds the `cedar_ember`
+/// grants from any client it does not take for the CLI, and from a CLI older
+/// than a floor it raises (`ineligible_reason: "cli_version"`).
+const USER_AGENT: &str = "claude-cli/2.1.337 (external, cli)";
 
 /// Routine alias keys, highest priority first. A populated alias beats a null
 /// one; a null (present) alias still emits the window at 0% so the bar stays
@@ -554,6 +555,7 @@ struct Model {
 #[derive(Deserialize)]
 struct CedarEmber {
     eligible: Option<bool>,
+    ineligible_reason: Option<String>,
     at_limit: Option<bool>,
     #[serde(default, deserialize_with = "crate::provider::null_as_default")]
     grants: Vec<Value>,
@@ -620,7 +622,12 @@ fn soonest<'a>(ends: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
 fn banked_resets(rest: &Map<String, Value>) -> Option<BankedResets> {
     let block: CedarEmber = serde_json::from_value(rest.get("cedar_ember")?.clone()).ok()?;
     if block.eligible != Some(true) {
-        return None;
+        return (block.ineligible_reason.as_deref() == Some("cli_version")).then(|| BankedResets {
+            available: 0,
+            expires_at: None,
+            kinds: Vec::new(),
+            client_too_old: true,
+        });
     }
     let at_limit = block.at_limit == Some(true);
     let grants: Vec<Grant> = block
@@ -674,6 +681,7 @@ fn banked_resets(rest: &Map<String, Value>) -> Option<BankedResets> {
             .fold(0u32, u32::saturating_add),
         expires_at: soonest(usable.iter().map(|g| g.ends_at.as_deref())),
         kinds,
+        client_too_old: false,
     })
 }
 
@@ -1414,6 +1422,7 @@ mod tests {
                     clears: Vec::new(),
                     idle: false,
                 }],
+                client_too_old: false,
             })
         );
     }
@@ -1591,6 +1600,17 @@ mod tests {
             None
         );
         assert_eq!(banked(serde_json::json!("garbled")), None);
+    }
+
+    /// The endpoint answers a client older than its floor with `cli_version`
+    /// (CodexBar #5260), which is a bank we cannot see, not an empty one.
+    #[test]
+    fn a_bank_withheld_from_an_old_client_is_marked() {
+        let withheld = banked(serde_json::json!({"eligible": false,
+            "ineligible_reason": "cli_version", "grants": []}))
+        .unwrap();
+        assert!(withheld.client_too_old);
+        assert_eq!(withheld.available, 0);
     }
 
     #[test]

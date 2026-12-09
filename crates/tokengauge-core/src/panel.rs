@@ -668,6 +668,9 @@ fn reset_footnote(used: u8, reset: &str) -> String {
 /// `1 Fable reset, 1 weekly reset banked, expires in 2d 8h`, or `3 resets
 /// banked` for a count the provider does not split.
 fn banked_marker(row: &ProviderRow) -> Option<String> {
+    if row.banked_resets.as_ref().is_some_and(|b| b.client_too_old) {
+        return Some(crate::i18n::tr("Update TokenGauge to see banked resets").to_string());
+    }
     let banked = row.banked_resets.as_ref().filter(|b| b.available > 0)?;
     let left = banked
         .expires_at
@@ -3447,6 +3450,7 @@ mod tests {
                     .to_rfc3339()
             }),
             kinds: Vec::new(),
+            client_too_old: false,
         })
     }
 
@@ -3525,6 +3529,21 @@ mod tests {
         assert_eq!(
             section(&panel_spec(&r), "limits", None).note.as_deref(),
             Some("2 resets banked")
+        );
+    }
+
+    /// A bank the provider would not list says how to see it, rather than
+    /// reading as none.
+    #[test]
+    fn a_bank_withheld_from_an_old_client_says_so() {
+        let mut r = row();
+        r.banked_resets = banked(0, None).map(|b| crate::BankedResets {
+            client_too_old: true,
+            ..b
+        });
+        assert_eq!(
+            section(&panel_spec(&r), "limits", None).note.as_deref(),
+            Some("Update TokenGauge to see banked resets")
         );
     }
 

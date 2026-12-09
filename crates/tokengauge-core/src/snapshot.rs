@@ -458,6 +458,7 @@ mod tests {
                 available: 1,
                 expires_at: Some(at.to_rfc3339()),
                 kinds: Vec::new(),
+                client_too_old: false,
             });
             p
         };

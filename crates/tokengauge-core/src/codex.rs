@@ -926,6 +926,7 @@ fn to_payload(
             available: credits.available_count,
             expires_at: None,
             kinds: Vec::new(),
+            client_too_old: false,
         });
     let plan = trimmed(resp.plan_type).or(plan_hint);
     let weight = plan_weight(plan.as_deref());

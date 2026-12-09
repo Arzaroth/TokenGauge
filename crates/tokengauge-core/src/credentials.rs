@@ -414,9 +414,12 @@ pub(crate) fn resolve(
     });
     let by_account = || {
         let account = live?.account.as_deref()?;
-        entries
-            .iter()
-            .position(|e| e.account_id.as_deref() == Some(account))
+        let filed = |id: &str| {
+            entries
+                .iter()
+                .position(|e| e.account_id.as_deref() == Some(id))
+        };
+        filed(account).or_else(|| filed(selvedge::accounts::claude_account(account)))
     };
     let matched = by_token.or_else(by_account);
 
@@ -1109,6 +1112,36 @@ pub(crate) mod tests {
         assert_eq!(found.live, Some(2));
         assert_eq!(found.others, [1]);
         assert_eq!(found.duplicates[0].0, "a-copy");
+    }
+
+    #[test]
+    fn one_account_on_two_organizations_is_two_logins() {
+        let entries = [
+            entry("perso", Some("u-1__o-perso"), "a-1", "r-1"),
+            entry("team", Some("u-1__o-team"), "a-2", "r-2"),
+        ];
+        let found = resolve(
+            Some(&live("a-9", "r-9", Some("u-1__o-team"))),
+            &entries,
+            tokens_of,
+        );
+        assert_eq!(found.live, Some(1));
+        assert_eq!(found.others, [0]);
+        assert!(found.duplicates.is_empty());
+    }
+
+    #[test]
+    fn a_store_keyed_before_organizations_still_finds_the_live_login() {
+        let entries = [
+            entry("perso", Some("u-2"), "a-2", "r-2"),
+            entry("work", Some("u-1"), "a-1", "r-1"),
+        ];
+        let found = resolve(
+            Some(&live("a-9", "r-9", Some("u-1__o-team"))),
+            &entries,
+            tokens_of,
+        );
+        assert_eq!(found.live, Some(1));
     }
 
     fn nobody() -> LiveLogin {

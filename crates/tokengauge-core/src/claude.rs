@@ -338,8 +338,14 @@ fn claude_json_path() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".claude.json")
 }
 
-fn account_uuid(path: &Path) -> Option<String> {
-    oauth_account_field(path, "accountUuid")
+/// The live login's id as remuda files it: its account in its organization.
+fn account_id(path: &Path) -> Option<String> {
+    let account = oauth_account_field(path, "accountUuid")?;
+    let organization = oauth_account_field(path, "organizationUuid");
+    Some(selvedge::accounts::claude(
+        &account,
+        organization.as_deref(),
+    ))
 }
 
 fn oauth_account_field(path: &Path, key: &str) -> Option<String> {
@@ -390,7 +396,7 @@ pub(crate) fn live_login() -> LiveLogin {
 /// of a token read from Claude Code's own stores and of nothing else.
 fn live_account(source: &str, claude_json: &Path) -> Option<String> {
     (source != ENV_TOKEN)
-        .then(|| account_uuid(claude_json))
+        .then(|| account_id(claude_json))
         .flatten()
 }
 
@@ -2007,7 +2013,7 @@ mod tests {
             r#"{"numStartups":3,"oauthAccount":{"accountUuid":"u-1","emailAddress":"x@y"}}"#,
         )
         .unwrap();
-        assert_eq!(account_uuid(&path).as_deref(), Some("u-1"));
+        assert_eq!(account_id(&path).as_deref(), Some("u-1"));
         assert_eq!(
             live_account(".credentials.json", &path).as_deref(),
             Some("u-1")
@@ -2017,8 +2023,18 @@ mod tests {
             None,
             "the override is not the file's login"
         );
+        std::fs::write(
+            &path,
+            r#"{"oauthAccount":{"accountUuid":"u-1","organizationUuid":"o-team"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            live_account(".credentials.json", &path).as_deref(),
+            Some("u-1__o-team"),
+            "one account on two organizations is two logins"
+        );
         std::fs::write(&path, r#"{"numStartups":3}"#).unwrap();
-        assert_eq!(account_uuid(&path), None);
+        assert_eq!(account_id(&path), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -114,11 +114,19 @@ struct Tier {
 }
 
 impl AssistResponse {
-    fn plan(&self) -> Option<String> {
+    fn tier(&self) -> Option<&Tier> {
         [&self.paid_tier, &self.current_tier]
             .into_iter()
             .flatten()
-            .find_map(Tier::label)
+            .find(|tier| tier.label().is_some())
+    }
+
+    fn plan(&self) -> Option<String> {
+        self.tier()?.label()
+    }
+
+    fn plan_weight(&self) -> Option<f64> {
+        selvedge::catalog::weight("antigravity", self.tier()?.id.as_deref()?.trim())
     }
 
     /// The id arrives as a string or as `{id}`.
@@ -302,7 +310,7 @@ fn to_payload(
         }
     }
 
-    ProviderPayload::live(
+    let mut payload = ProviderPayload::live(
         "antigravity",
         "api",
         UsageSnapshot {
@@ -312,7 +320,9 @@ fn to_payload(
             extra_rate_windows,
             ..UsageSnapshot::at(now)
         },
-    )
+    );
+    payload.credential.plan_weight = assist.plan_weight();
+    payload
 }
 
 fn post<T: DeserializeOwned>(
@@ -399,6 +409,25 @@ mod tests {
             ))
             .unwrap();
             assert_eq!(assist.plan().as_deref(), Some(plan), "{paid}");
+        }
+    }
+
+    #[test]
+    fn a_plan_weighs_its_multiple_of_pro_and_free_weighs_nothing() {
+        for (assist, weight) in [
+            (r#"{"paidTier":{"id":"g1-pro-tier"}}"#, Some(1.0)),
+            (r#"{"paidTier":{"id":"g1-ultra-lite-tier"}}"#, Some(5.0)),
+            (
+                r#"{"currentTier":{"id":"free-tier"},"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}"#,
+                Some(20.0),
+            ),
+            (r#"{"currentTier":{"id":"free-tier"}}"#, None),
+            (r#"{"paidTier":{"name":"Google AI Ultra"}}"#, None),
+        ] {
+            let parsed: AssistResponse = serde_json::from_str(assist).unwrap();
+            assert_eq!(parsed.plan_weight(), weight, "{assist}");
+            let payload = to_payload(&parsed, serde_json::from_str("{}").unwrap(), Utc::now());
+            assert_eq!(payload.credential.plan_weight, weight, "{assist}");
         }
     }
 

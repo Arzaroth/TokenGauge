@@ -377,6 +377,8 @@ const FRENCH: &[(&str, &str)] = &[
     ("Other models", "Autres modèles"),
     ("Weekly (all)", "Hebdo (tout)"),
     ("Weekly (Sonnet)", "Hebdo (Sonnet)"),
+    ("Claude/GPT Session", "Session (Claude/GPT)"),
+    ("Claude/GPT Weekly", "Hebdo (Claude/GPT)"),
     ("On-demand", "À la demande"),
     ("Rate Limit", "Limite de débit"),
     // Cost
@@ -729,6 +731,8 @@ mod tests {
             "Daily Routines",
             "Monthly total",
             "Rate limit",
+            "Claude/GPT Session",
+            "Claude/GPT Weekly",
         ] {
             assert!(FRENCH.iter().any(|(en, _)| *en == title), "{title:?}");
         }

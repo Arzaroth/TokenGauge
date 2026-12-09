@@ -49,6 +49,9 @@ pub struct ProviderFetchError {
     /// True when the fetch that failed was the live login's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub active: bool,
+    /// The account the failed fetch was for, as [`CredentialInfo::account_digest`].
+    #[serde(default, skip_serializing)]
+    pub account_digest: Option<String>,
 }
 
 impl ProviderFetchError {
@@ -60,6 +63,7 @@ impl ProviderFetchError {
             raw: raw_message.to_string(),
             credential: None,
             active: false,
+            account_digest: None,
         }
     }
 
@@ -385,9 +389,16 @@ fn apply_stale_fallback(
         // full outage doesn't drop all but one row - except a credential this
         // round already answered for, which a switch can leave in the live
         // slot of the previous snapshot.
+        // Another account's figures are not this one's last figures: a key
+        // changed for one that fails stands with its error.
+        let same_account =
+            |p: &ProviderPayload| match (&p.credential.account_digest, &err.account_digest) {
+                (Some(was), Some(is)) => was == is,
+                _ => true,
+            };
         let cached: Vec<ProviderPayload> = previous
             .iter()
-            .filter(|p| !p.has_error() && same_slot(p) && !answered(p))
+            .filter(|p| !p.has_error() && same_slot(p) && !answered(p) && same_account(p))
             .cloned()
             .collect();
         if cached.is_empty() {
@@ -941,6 +952,25 @@ mod tests {
         let mut errors = vec![ProviderFetchError::new("claude".into(), "HTTP 502")];
         apply_stale_fallback(&mut payloads, &mut errors, &[claude_fetched_minutes_ago(1)]);
         assert!(payloads[0].stale);
+    }
+
+    /// ai-usagebar #721: a key swapped for one that fails is not served the
+    /// old key's figures; an error with no account still is.
+    #[test]
+    fn another_accounts_figures_are_not_a_fallback() {
+        let mut old_key = claude_fetched_minutes_ago(1);
+        old_key.credential.account_digest = Some("old".into());
+        let fails = |digest: Option<&str>| {
+            let mut payloads = Vec::new();
+            let mut error = ProviderFetchError::new("claude".into(), "HTTP 401");
+            error.account_digest = digest.map(str::to_string);
+            let mut errors = vec![error];
+            apply_stale_fallback(&mut payloads, &mut errors, std::slice::from_ref(&old_key));
+            (payloads.len(), errors.len())
+        };
+        assert_eq!(fails(Some("new")), (0, 1));
+        assert_eq!(fails(Some("old")), (1, 0));
+        assert_eq!(fails(None), (1, 0));
     }
 
     #[test]

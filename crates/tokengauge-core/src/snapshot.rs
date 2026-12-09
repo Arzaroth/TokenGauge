@@ -658,6 +658,7 @@ mod tests {
             raw: "raw error".to_string(),
             credential: None,
             active: false,
+            account_digest: None,
         };
         let cached = CachedData::Full {
             sync: None,

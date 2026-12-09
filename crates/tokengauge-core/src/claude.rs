@@ -96,8 +96,40 @@ const ENV_SCOPES: &str = "TOKENGAUGE_CLAUDE_OAUTH_SCOPES";
 /// The OS credential store Claude Code writes to on macOS (a keychain item) and
 /// on Windows (a Credential Manager entry). Claude Code 2.1.x moved the token
 /// off disk into this on macOS, so the file path alone finds only a stub there.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", test))]
 const KEYRING_SERVICE: &str = "Claude Code-credentials";
+
+/// The keychain item a macOS login lives in. With a config directory set,
+/// Claude Code files it under the first eight hex digits of the SHA-256 of
+/// that directory's NFC form, taken literally (never expanded or resolved),
+/// and never reads the bare item; `CLAUDE_SECURESTORAGE_CONFIG_DIR` wins over
+/// `CLAUDE_CONFIG_DIR`, and set empty it selects the bare item.
+#[cfg(any(windows, target_os = "macos", test))]
+fn macos_keyring_service(secure_storage_dir: Option<&str>, config_dir: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    use unicode_normalization::UnicodeNormalization;
+    match secure_storage_dir.or(config_dir) {
+        Some(dir) if !dir.is_empty() => {
+            let digest = Sha256::digest(dir.nfc().collect::<String>().as_bytes());
+            let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+            format!("{KEYRING_SERVICE}-{hex}")
+        }
+        _ => KEYRING_SERVICE.to_string(),
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn keyring_service() -> String {
+    if cfg!(target_os = "macos") {
+        let var = |key| std::env::var(key).ok();
+        macos_keyring_service(
+            var("CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
+            var("CLAUDE_CONFIG_DIR").as_deref(),
+        )
+    } else {
+        KEYRING_SERVICE.to_string()
+    }
+}
 
 /// The `.claude` directory: `CLAUDE_CONFIG_DIR` when set, so the credential
 /// reader and the transcript reader (which already honours it) agree on where
@@ -222,8 +254,9 @@ fn keyring_accounts() -> Vec<String> {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn load_from_keyring() -> Source {
+    let service = keyring_service();
     for account in keyring_accounts() {
-        let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &account) else {
+        let Ok(entry) = keyring::Entry::new(&service, &account) else {
             continue;
         };
         match entry.get_password() {
@@ -1063,6 +1096,28 @@ fn usage_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Claude Code's own vectors, as CodexBar pins them.
+    #[test]
+    fn a_config_dir_login_is_in_its_own_keychain_item() {
+        let base = "Claude Code-credentials";
+        let custom = Some("/synthetic/custom-claude");
+        assert_eq!(macos_keyring_service(None, None), base);
+        assert_eq!(macos_keyring_service(None, Some("")), base);
+        assert_eq!(
+            macos_keyring_service(None, custom),
+            format!("{base}-bd20c6cd")
+        );
+        assert_eq!(macos_keyring_service(Some(""), custom), base);
+        assert_eq!(
+            macos_keyring_service(Some("/synthetic/secure-claude"), custom),
+            format!("{base}-d49f32c7")
+        );
+        assert_eq!(
+            macos_keyring_service(None, Some("/synthetic/cafe\u{301}")),
+            format!("{base}-fdc632a8")
+        );
+    }
 
     fn resp(json: &str) -> UsageResponse {
         serde_json::from_str(json).expect("fixture parses")

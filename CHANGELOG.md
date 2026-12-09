@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Claude account on a personal plan that also holds a seat on a Team gets a
+  meter per plan. The live login is now told by its account and its
+  organization, as remuda files it from its next release, so neither plan
+  stands in for the other. A store remuda has not moved yet still finds the
+  live login by its account.
 - Grok sends only an xAI login to grok.com. Grok Build's unified sign-in
   files a Cursor session in the same `auth.json`, and with the xAI login
   missing or expired that session's token was the one sent, and refused.

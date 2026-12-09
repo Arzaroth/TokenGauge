@@ -578,6 +578,7 @@ pub(crate) fn fetch_provider(
                     &format!("{}: {e:#}", entry.name),
                 );
                 error.credential = Some(entry.name.clone());
+                error.account_digest = entry.account_digest();
                 errors.push(error);
             }
         }
@@ -1337,6 +1338,10 @@ pub(crate) mod tests {
             errors[0].message
         );
         assert!(!errors[0].active);
+        assert_eq!(
+            errors[0].account_digest,
+            Some(selvedge::usage::account_digest("u-broken"))
+        );
         // Store order after the live login, whatever order the threads end in.
         let order: Vec<_> = payloads
             .iter()

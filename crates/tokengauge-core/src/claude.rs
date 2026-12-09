@@ -951,6 +951,15 @@ fn extra_usage_on(block: &Value) -> bool {
     !flag("user_disabled") && (flag("is_enabled") || ran_out)
 }
 
+/// Extra usage in play with no cap to spend against.
+fn extra_usage_uncapped(block: &Value) -> bool {
+    extra_usage_on(block)
+        && block
+            .get("monthly_limit")
+            .and_then(crate::provider::json_num)
+            .is_none_or(|limit| limit <= 0.0)
+}
+
 /// Extra usage: spend past the plan, in the currency's minor units, against a
 /// monthly cap. On an Enterprise seat sold by spend it is the only limit there
 /// is.
@@ -1017,7 +1026,7 @@ fn to_payload(
         && tertiary.is_none()
         && extra_rate_windows.is_empty()
         && spend_cap.is_none()
-        && !resp.extra_usage.as_ref().is_some_and(extra_usage_on)
+        && !resp.extra_usage.as_ref().is_some_and(extra_usage_uncapped)
     {
         return Err(anyhow!("Claude returned no usage windows"));
     }
@@ -1215,6 +1224,9 @@ mod tests {
         assert!(payload.credits.is_none());
         assert!(
             seat(r#"{"is_enabled": false, "user_disabled": true, "monthly_limit": null}"#).is_err()
+        );
+        assert!(
+            seat(r#"{"is_enabled": true, "monthly_limit": 50000, "currency": "USD"}"#).is_err()
         );
     }
 

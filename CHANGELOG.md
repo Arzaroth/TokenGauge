@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Antigravity plans carry a weight against Google AI Pro: Ultra 5x weighs 5
+  and Ultra 20x weighs 20, from selvedge's catalog.
+
+### Fixed
+
+- Antigravity tells Ultra 5x from Ultra 20x. Both plans send the name
+  "Google AI Ultra", and both used to read as plain "Ultra".
+
 ## [0.63.1] - 2026-11-24
 
 ### Fixed

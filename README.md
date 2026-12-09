@@ -56,7 +56,7 @@ All providers are read-only: TokenGauge never refreshes a token. Codex refreshes
 - **opencode Go** (opencode.ai): the key minted at opencode.ai/auth, from `OPENCODE_API_KEY` or from where opencode files it once pasted into the TUI with `/connect` (`opencode.db` in opencode 2, `auth.json` in opencode 1). Go only; Zen has no limits to draw.
 - **Cursor** (cursor.com): reads the `cursor-agent` CLI login, or set `CURSOR_ACCESS_TOKEN` (which takes precedence). `CURSOR_CONFIG_DIR` overrides the CLI's directory. On macOS the CLI keeps its login in `~/.cursor/auth.json` or, more often, the Keychain, and both are read. The IDE's own login is not read, so an IDE-only user signs in with `cursor-agent` once.
 - **Copilot**: the monthly allowance, from the endpoint the Copilot CLI reads. GitHub documents no personal-account usage API, so it may change without notice.
-- **Antigravity**: session and weekly limits. TokenGauge only reads `agy`'s sign-in, and its access token lapses within the hour, so figures go stale until `agy` next runs.
+- **Antigravity**: session and weekly limits. TokenGauge only reads `agy`'s sign-in, and its access token lapses within the hour, so figures go stale until `agy` next runs. The plan reads Pro, Ultra 5x or Ultra 20x, weighed 1, 5 and 20 against Pro.
 - **DeepSeek**: the prepaid balance.
 - **MiniMax**: Token Plan session and weekly limits.
 - **Muse**: session and weekly limits on a subscription. Pay-as-you-go accounts have no windows to show.

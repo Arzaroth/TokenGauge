@@ -17,7 +17,7 @@ its live `auth.json`.
 | opencode Go | `OPENCODE_API_KEY` / `OPENCODE_GO_API_KEY`, then opencode 2's `opencode.db`, then opencode 1's `auth.json` | 5-hour, Weekly, Monthly | no | yes (key) | none |
 | Cursor | `CURSOR_ACCESS_TOKEN`, `~/.config/cursor/auth.json` (`~/.cursor/auth.json` on macOS, `CURSOR_CONFIG_DIR`) from `cursor-agent`, then the macOS Keychain | Included, Cursor models, Other models | no | yes | vs Pro |
 | Copilot | `COPILOT_QUOTA_TOKEN`, `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh auth token` | Monthly | no | yes (key) | none |
-| Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token` | Session, Weekly + other model groups | no | no | none |
+| Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token` | Session, Weekly + other model groups | no | no | vs Pro |
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
 | Muse | `MUSE_AUTH_PATH`, `~/.config/muse/auth.json` (`muse login`) | Session, Weekly | no | no | none |
@@ -46,7 +46,8 @@ Notes:
 - **Antigravity** only reads `agy`'s sign-in, like every other read-only login. The
   access token lapses within the hour and `agy` alone renews it, so a lapsed token
   is the error "sign-in expired" and the last figures go stale. On Linux the keyring
-  goes through `secret-tool`, so no dbus is linked.
+  goes through `secret-tool`, so no dbus is linked. The plan is the paid tier's
+  id before its name: Ultra 5x and Ultra 20x both send `Google AI Ultra`.
 - **DeepSeek** sells a balance, one entry per currency, and the funded one is
   shown. CNY is `CreditUnit::Cny` and is never drawn as dollars.
 - **MiniMax** reports what is left, per model. The `general` row stands for the

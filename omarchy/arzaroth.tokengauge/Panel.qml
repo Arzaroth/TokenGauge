@@ -483,8 +483,8 @@ Panel {
   IpcHandler {
     id: ipc
     target: root.ipcTarget
-    enabled: typeof IpcRegistry === "undefined" || IpcRegistry.leads(ipc, IpcRegistry.revision)
-    onTargetChanged: if (typeof IpcRegistry !== "undefined") IpcRegistry.touch()
+    enabled: typeof IpcRegistry === "undefined" || typeof IpcRegistry.leads !== "function" || IpcRegistry.leads(ipc, IpcRegistry.revision)
+    onTargetChanged: if (typeof IpcRegistry !== "undefined" && typeof IpcRegistry.touch === "function") IpcRegistry.touch()
     Component.onCompleted: if (typeof IpcRegistry !== "undefined") IpcRegistry.register(ipc)
     Component.onDestruction: if (typeof IpcRegistry !== "undefined") IpcRegistry.unregister(ipc)
     function open(): void { root.open() }

@@ -143,6 +143,15 @@ impl Tier {
         if name.is_empty() && id.is_empty() {
             return None;
         }
+        let known = match id {
+            "g1-pro-tier" => Some("Pro"),
+            "g1-ultra-lite-tier" => Some("Ultra 5x"),
+            "g1-ultra-tier" => Some("Ultra 20x"),
+            _ => None,
+        };
+        if let Some(label) = known {
+            return Some(label.to_string());
+        }
         let haystack = format!("{name} {id}").to_lowercase();
         for (word, label) in [("ultra", "Ultra"), ("pro", "Pro"), ("free", "Free")] {
             if haystack.contains(word) {
@@ -370,6 +379,27 @@ mod tests {
         assert_eq!(plain.project_body(), json!({"project": "p-2"}));
         let none: AssistResponse = serde_json::from_str("{}").unwrap();
         assert_eq!(none.project_body(), json!({}));
+    }
+
+    #[test]
+    fn the_two_ultra_plans_share_a_name_and_are_told_apart_by_id() {
+        for (paid, plan) in [
+            (r#"{"id":"g1-pro-tier","name":"Google AI Pro"}"#, "Pro"),
+            (
+                r#"{"id":"g1-ultra-lite-tier","name":"Google AI Ultra"}"#,
+                "Ultra 5x",
+            ),
+            (
+                r#"{"id":"g1-ultra-tier","name":"Google AI Ultra"}"#,
+                "Ultra 20x",
+            ),
+        ] {
+            let assist: AssistResponse = serde_json::from_str(&format!(
+                r#"{{"currentTier":{{"id":"free-tier","name":"Antigravity"}},"paidTier":{paid}}}"#
+            ))
+            .unwrap();
+            assert_eq!(assist.plan().as_deref(), Some(plan), "{paid}");
+        }
     }
 
     #[test]

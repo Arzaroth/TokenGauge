@@ -152,6 +152,9 @@ keeping inactive tokens alive are the switcher's job.
   minutes, so an expired stored token is the `expired` state, not an error.
 - Which identity counts: only one describing the token actually sent (never
   `.claude.json` for the env override, never a PAT's workspace for Codex).
+- A Claude login is an account in an organization: one account on a personal
+  plan and a Team seat is two logins, so `accountId` joins `accountUuid` and
+  `organizationUuid` (`selvedge::accounts`, shared with remuda's writer).
 - Matching follows remuda's order (refresh token, access token, verified
   identity); a digest mismatch is `unverified`, unasked; an unmatched live login
   is its own group and counts in the total only when it cannot be a stored one.

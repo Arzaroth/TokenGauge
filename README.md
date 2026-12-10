@@ -412,7 +412,10 @@ stored tokens alive are remuda's job.
 
 The provider stays one tab. Its panel gets one group of limits per credential,
 titled with the store name, remuda's label and the plan, the active one first
-and marked; the bar keeps showing the plan the CLI is signed into. An **ALL
+and marked; the bar keeps showing the plan the CLI is signed into. A Claude
+account on a personal plan that also holds a seat on a Team counts as two
+plans, one per organization; that needs remuda 0.45.0 or later, which files
+them apart. An **ALL
 PLANS** header above them adds the plans up by their multiplier, in
 units of the largest: an Ultra and a Pro both spent read `110% of 110%`, an
 Ultra at 50% beside a Max at 100% reads `100% of 150%`, and the bar fills to

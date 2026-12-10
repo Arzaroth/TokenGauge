@@ -53,7 +53,10 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
 - A credential file is a `.json` directly under `<store>/<provider>/`, not a
   dot-file and not `*.meta.json`. Dot-files (`.dirs.json`, locks, set-aside
   tokens, `.last-switch.json`) are remuda's own.
-- **Sidecar** `<name>.meta.json`: `accountId` (Claude `accountUuid`; Codex the
+- **Sidecar** `<name>.meta.json`: `accountId` (Claude the account in its
+  organization, `selvedge::accounts::claude(accountUuid, organizationUuid)`,
+  `<accountUuid>__<organizationUuid>`, or the bare `accountUuid` in a sidecar
+  remuda wrote before it keyed on the organization; Codex the
   seat, `chatgpt_account_user_id`, not the workspace `tokens.account_id`; Grok the
   token `sub`; Kimi the `user_id` from `/me`; Cursor the id after `|` in `sub`;
   an API key `key-` + first 16 hex of its SHA-256, mirrored by
@@ -84,8 +87,11 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
 
 Follows remuda's order: a stored credential whose refresh token, then access
 token, equals the live one; else the verified sidecar whose `accountId` is the
-live identity. An identity counts only when it describes the token actually sent:
-Claude's `oauthAccount.accountUuid` in `.claude.json` (which sits beside
+live identity, else, for a store remuda keyed before organizations, the one
+whose `accountId` is the live identity's bare account
+(`selvedge::accounts::claude_account`). An identity counts only when it
+describes the token actually sent: Claude's `oauthAccount.accountUuid` and
+`organizationUuid` in `.claude.json`, derived as the sidecar's is (which sits beside
 `~/.claude`, or in `$CLAUDE_CONFIG_DIR`) only for a token from the file or the OS
 store, never for the env override; Codex's seat claim only on a ChatGPT sign-in,
 never a PAT's workspace. Kimi has no offline identity, so it matches by tokens

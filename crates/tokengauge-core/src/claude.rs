@@ -340,18 +340,25 @@ fn claude_json_path() -> PathBuf {
 
 /// The live login's id as remuda files it: its account in its organization.
 fn account_id(path: &Path) -> Option<String> {
-    let account = oauth_account_field(path, "accountUuid")?;
-    let organization = oauth_account_field(path, "organizationUuid");
+    let account = oauth_account(path)?;
     Some(selvedge::accounts::claude(
-        &account,
-        organization.as_deref(),
+        &field(&account, "accountUuid")?,
+        field(&account, "organizationUuid").as_deref(),
     ))
 }
 
 fn oauth_account_field(path: &Path, key: &str) -> Option<String> {
+    field(&oauth_account(path)?, key)
+}
+
+fn oauth_account(path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
-    let config: Value = serde_json::from_str(&text).ok()?;
-    config["oauthAccount"][key]
+    let mut config: Value = serde_json::from_str(&text).ok()?;
+    Some(config.get_mut("oauthAccount")?.take())
+}
+
+fn field(account: &Value, key: &str) -> Option<String> {
+    account[key]
         .as_str()
         .map(str::trim)
         .filter(|value| !value.is_empty())

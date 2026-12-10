@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-10
+
 ### Fixed
 
 - A Claude account on a personal plan that also holds a seat on a Team gets a

@@ -93,6 +93,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: codex::fetch,
         store: Some(StoreReader {
             live: codex::live_login,
+            live_is_cheap: true,
             tokens: codex::stored_tokens,
             fetch: codex::fetch_stored,
             check: codex::check_stored,
@@ -115,6 +116,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: claude::fetch,
         store: Some(StoreReader {
             live: claude::live_login,
+            live_is_cheap: false,
             tokens: claude::stored_tokens,
             fetch: claude::fetch_stored,
             check: claude::check_stored,
@@ -137,6 +139,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: kimi::fetch,
         store: Some(StoreReader {
             live: kimi::live_login,
+            live_is_cheap: true,
             tokens: kimi::stored_tokens,
             fetch: kimi::fetch_stored,
             check: kimi::check_stored,
@@ -159,6 +162,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: grok::fetch,
         store: Some(StoreReader {
             live: grok::live_login,
+            live_is_cheap: true,
             tokens: grok::stored_tokens,
             fetch: grok::fetch_stored,
             check: grok::check_stored,
@@ -182,6 +186,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: glm::fetch,
         store: Some(StoreReader {
             live: glm::live_login,
+            live_is_cheap: true,
             tokens: crate::credentials::stored_key_tokens,
             fetch: glm::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -204,6 +209,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: copilot::fetch,
         store: Some(StoreReader {
             live: copilot::live_login,
+            live_is_cheap: false,
             tokens: crate::credentials::stored_key_tokens,
             fetch: copilot::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -242,6 +248,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: deepseek::fetch,
         store: Some(StoreReader {
             live: deepseek::live_login,
+            live_is_cheap: true,
             tokens: crate::credentials::stored_key_tokens,
             fetch: deepseek::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -264,6 +271,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: minimax::fetch,
         store: Some(StoreReader {
             live: minimax::live_login,
+            live_is_cheap: true,
             tokens: crate::credentials::stored_key_tokens,
             fetch: minimax::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -308,6 +316,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: openrouter::fetch,
         store: Some(StoreReader {
             live: openrouter::live_login,
+            live_is_cheap: true,
             tokens: crate::credentials::stored_key_tokens,
             fetch: openrouter::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -340,6 +349,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: opencode::fetch,
         store: Some(StoreReader {
             live: opencode::live_login,
+            live_is_cheap: true,
             tokens: crate::credentials::stored_key_tokens,
             fetch: opencode::fetch_stored,
             check: crate::credentials::check_stored_key,
@@ -367,6 +377,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         fetch: cursor::fetch,
         store: Some(StoreReader {
             live: cursor::live_login,
+            live_is_cheap: false,
             tokens: cursor::stored_tokens,
             fetch: cursor::fetch_stored,
             check: cursor::check_stored,

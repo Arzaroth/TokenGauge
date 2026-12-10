@@ -390,9 +390,22 @@ fn ensure_access_token(timeout: Duration) -> Result<Credential> {
     let root: Value = serde_json::from_str(&raw).context("auth.json was invalid")?;
 
     let client = http_client(timeout)?;
-    let new = refresh(&client, &fresh_tokens, &refresh_token)?;
+    let new = match refresh(&client, &fresh_tokens, &refresh_token) {
+        Ok(new) => new,
+        Err(_) if still_alive(&fresh_tokens.access_token, Utc::now()) => {
+            return Ok(oauth(fresh_tokens));
+        }
+        Err(e) => return Err(e),
+    };
     write_auth(&path, root, &new, Utc::now())?;
     Ok(oauth(new))
+}
+
+/// A refresh runs inside a margin before the token dies, so one that fails
+/// leaves a token still worth sending. Its `exp` says until when; an opaque
+/// one is left for the server to judge.
+fn still_alive(access_token: &str, now: DateTime<Utc>) -> bool {
+    jwt_expiry(access_token).is_none_or(|exp| now < exp)
 }
 
 // ---------------------------------------------------------------------------
@@ -926,6 +939,7 @@ fn to_payload(
             available: credits.available_count,
             expires_at: None,
             kinds: Vec::new(),
+            client_too_old: false,
         });
     let plan = trimmed(resp.plan_type).or(plan_hint);
     let weight = plan_weight(plan.as_deref());
@@ -1100,6 +1114,17 @@ mod tests {
         let t =
             map_refresh_response(&json!({"access_token":"a2","refresh_token":""}), &old).unwrap();
         assert_eq!(t.refresh_token.as_deref(), Some("old-refresh"));
+    }
+
+    /// ai-usagebar #656: a refused refresh inside the margin keeps the token
+    /// that still works rather than turning it into "run `codex`".
+    #[test]
+    fn a_failed_refresh_keeps_a_token_that_still_works() {
+        let now = Utc::now();
+        let token = |exp: i64| crate::provider::fake_jwt(&format!(r#"{{"exp":{exp}}}"#));
+        assert!(still_alive(&token(now.timestamp() + 120), now));
+        assert!(!still_alive(&token(now.timestamp() - 1), now));
+        assert!(still_alive("opaque", now));
     }
 
     #[test]

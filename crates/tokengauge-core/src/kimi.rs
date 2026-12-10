@@ -19,7 +19,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::credentials::{LiveLogin, LoginTokens};
+use crate::credentials::{LiveLogin, LoginTokens, key_login};
 use crate::provider::check_status;
 use crate::{
     CredentialState, ExtraRateWindow, ProviderPayload, UsageSnapshot, UsageWindow, http_client,
@@ -572,13 +572,7 @@ fn file_tokens(file: CredentialFile) -> LoginTokens {
 /// file names nobody, so the live login is matched by its tokens alone.
 pub(crate) fn live_login() -> LiveLogin {
     if let Some(key) = cleaned(std::env::var(API_KEY_ENV).ok()) {
-        return LiveLogin {
-            tokens: LoginTokens {
-                access: Some(key),
-                refresh: None,
-            },
-            account: None,
-        };
+        return key_login(Some(key));
     }
     LiveLogin {
         tokens: read_credential(&credentials_path())

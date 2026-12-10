@@ -458,6 +458,7 @@ mod tests {
                 available: 1,
                 expires_at: Some(at.to_rfc3339()),
                 kinds: Vec::new(),
+                client_too_old: false,
             });
             p
         };
@@ -657,6 +658,7 @@ mod tests {
             raw: "raw error".to_string(),
             credential: None,
             active: false,
+            account_digest: None,
         };
         let cached = CachedData::Full {
             sync: None,

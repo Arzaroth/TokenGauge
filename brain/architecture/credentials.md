@@ -24,8 +24,15 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   walk offline.
 - `claude_config_dir()` is the one resolver of `CLAUDE_CONFIG_DIR`, shared by the
   credential and transcript readers.
+- On macOS a login under a config directory lives in its own keychain item,
+  `Claude Code-credentials-` and the first 8 hex of the SHA-256 of the
+  directory's NFC form, taken literally (`CLAUDE_SECURESTORAGE_CONFIG_DIR`
+  first, set empty for the bare item), and the bare item is not read then
+  (`macos_keyring_service`). Windows keeps the bare name.
 - TokenGauge never refreshes a token, except Codex's in-place refresh of the
-  **live** `auth.json` under `auth.json.lock` (remuda takes the same lock).
+  **live** `auth.json` under `auth.json.lock` (remuda takes the same lock). It
+  runs inside a margin before the token's `exp`, so a refresh that fails serves
+  the token it has until that `exp` (`still_alive`).
 
 ## The credential store contract
 

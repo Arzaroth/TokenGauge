@@ -824,6 +824,7 @@ mod tests {
             available: 1,
             expires_at: Some((chrono::Utc::now() + chrono::Duration::hours(3)).to_rfc3339()),
             kinds: Vec::new(),
+            client_too_old: false,
         };
         let payload = ProviderPayload {
             stale_reason: None,

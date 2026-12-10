@@ -44,6 +44,10 @@ pub struct BankedResets {
     /// `available` split by what a reset clears, when the provider says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<BankedKind>,
+    /// The provider would not list them to a client as old as the one we
+    /// said we were, so `available` says nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_too_old: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -706,6 +710,7 @@ mod tests {
                     clears: vec!["five_hour".into(), "seven_day_overage_included".into()],
                     idle: false,
                 }],
+                client_too_old: false,
             }),
             ..UsageSnapshot::at(chrono::Utc::now())
         };

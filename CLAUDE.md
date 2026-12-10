@@ -227,7 +227,15 @@ GNOME, Omarchy and the tray, refreshes once the snapshot is five minutes old
 the rule to keep. Claude's usage endpoint rate-limits, and every open with no
 floor is another request per credential. For the same reason a 429 holds a
 provider's figures current for thirty minutes (`apply_stale_fallback`) instead
-of calling them stale for a wait the provider asked for.
+of calling them stale for a wait the provider asked for. A fallback is never
+figures for a different *known* account: the live login's `accountDigest`
+rides on its payloads and its error, as a stored credential's does on its own,
+and a key swapped for one that fails used to show the previous key's figures
+under the new key's error. Only two known digests that differ are refused
+(`fetch::tests::another_accounts_figures_are_not_a_fallback`). A side with no
+digest (a snapshot written before the field, or Claude, Cursor and Copilot with
+no stored credentials, which skip the identity read) still falls back, possibly
+to another account's figures.
 
 `--set-provider` fetches before it returns, because frontends run
 `--set-provider && --json` in one subprocess and the `--json` has to see the new
@@ -263,6 +271,15 @@ Two rules fall out of this and are easy to regress:
 - The credential reader and the transcript reader must agree on
   `CLAUDE_CONFIG_DIR`. They did not; the fix is `claude_config_dir()`. If you add
   a state file under `~/.claude`, route it through there.
+
+On macOS the keychain item is not always the bare `Claude Code-credentials`.
+The directory that names it is `CLAUDE_SECURESTORAGE_CONFIG_DIR` when set and
+nonempty, else `CLAUDE_CONFIG_DIR`; `CLAUDE_SECURESTORAGE_CONFIG_DIR=""` selects
+the bare item whatever `CLAUDE_CONFIG_DIR` says. With a directory, Claude Code
+files the login under that name plus `-` and the first 8 hex of the SHA-256 of
+the directory's NFC form, and never under the bare one, so a reader asking only
+the bare item reads such a user as signed out, or as someone else.
+`claude::tests::a_config_dir_login_is_in_its_own_keychain_item` asserts both.
 
 The keychain / Credential Manager path is `cfg(any(windows, target_os =
 "macos"))` and compiles away on Linux, so it is built only by the Windows and

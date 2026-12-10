@@ -49,7 +49,15 @@ payload when a fetch fails, marked `stale` with `stale_reason`. A 429 is the
 exception: figures under thirty minutes old stay current through it
 (`RATE_LIMIT_GRACE_MINUTES`). An account with no plan is the other: its error
 (`provider::no_plan`) stays, and the figures of the plan that lapsed are not
-served.
+served. Nor are another known account's: the live login's
+`credential.accountDigest` rides on its payloads and its error (a stored
+credential's on its own payload and error), and a cached
+payload whose digest differs from the error's is no fallback, so a key swapped
+for one that fails shows its error. A provider whose live login is an env var or a file
+(`StoreReader.live_is_cheap`) reads it even with no store for this; Claude,
+Cursor and Copilot do not (keychain prompt, `gh` spawn). When either side has
+no digest (those three with no store, or a snapshot written before the field),
+the fallback is taken as before and may be another account's figures.
 
 Opening a panel is the one other reason to fetch: `--panel-opened` (the tray's
 `Action::PanelOpened`) refreshes when `panel_open_wants_fetch` finds the snapshot

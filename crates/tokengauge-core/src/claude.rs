@@ -33,9 +33,10 @@ use crate::{
 };
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1";
-/// Claude Code's own, from 2.1.304: the endpoint withholds the `cedar_ember`
-/// grants from any client it does not take for the CLI.
-const USER_AGENT: &str = "claude-cli/2.1.304 (external, cli)";
+/// Claude Code's own, from 2.1.337: the endpoint withholds the `cedar_ember`
+/// grants from any client it does not take for the CLI, and from a CLI older
+/// than a floor it raises (`ineligible_reason: "cli_version"`).
+const USER_AGENT: &str = "claude-cli/2.1.337 (external, cli)";
 
 /// Routine alias keys, highest priority first. A populated alias beats a null
 /// one; a null (present) alias still emits the window at 0% so the bar stays
@@ -96,8 +97,40 @@ const ENV_SCOPES: &str = "TOKENGAUGE_CLAUDE_OAUTH_SCOPES";
 /// The OS credential store Claude Code writes to on macOS (a keychain item) and
 /// on Windows (a Credential Manager entry). Claude Code 2.1.x moved the token
 /// off disk into this on macOS, so the file path alone finds only a stub there.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", test))]
 const KEYRING_SERVICE: &str = "Claude Code-credentials";
+
+/// The keychain item a macOS login lives in. With a config directory set,
+/// Claude Code files it under the first eight hex digits of the SHA-256 of
+/// that directory's NFC form, taken literally (never expanded or resolved),
+/// and never reads the bare item; `CLAUDE_SECURESTORAGE_CONFIG_DIR` wins over
+/// `CLAUDE_CONFIG_DIR`, and set empty it selects the bare item.
+#[cfg(any(windows, target_os = "macos", test))]
+fn macos_keyring_service(secure_storage_dir: Option<&str>, config_dir: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    use unicode_normalization::UnicodeNormalization;
+    match secure_storage_dir.or(config_dir) {
+        Some(dir) if !dir.is_empty() => {
+            let digest = Sha256::digest(dir.nfc().collect::<String>().as_bytes());
+            let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+            format!("{KEYRING_SERVICE}-{hex}")
+        }
+        _ => KEYRING_SERVICE.to_string(),
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn keyring_service() -> String {
+    if cfg!(target_os = "macos") {
+        let var = |key| std::env::var(key).ok();
+        macos_keyring_service(
+            var("CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
+            var("CLAUDE_CONFIG_DIR").as_deref(),
+        )
+    } else {
+        KEYRING_SERVICE.to_string()
+    }
+}
 
 /// The `.claude` directory: `CLAUDE_CONFIG_DIR` when set, so the credential
 /// reader and the transcript reader (which already honours it) agree on where
@@ -222,8 +255,9 @@ fn keyring_accounts() -> Vec<String> {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn load_from_keyring() -> Source {
+    let service = keyring_service();
     for account in keyring_accounts() {
-        let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &account) else {
+        let Ok(entry) = keyring::Entry::new(&service, &account) else {
             continue;
         };
         match entry.get_password() {
@@ -521,6 +555,7 @@ struct Model {
 #[derive(Deserialize)]
 struct CedarEmber {
     eligible: Option<bool>,
+    ineligible_reason: Option<String>,
     at_limit: Option<bool>,
     #[serde(default, deserialize_with = "crate::provider::null_as_default")]
     grants: Vec<Value>,
@@ -587,7 +622,12 @@ fn soonest<'a>(ends: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
 fn banked_resets(rest: &Map<String, Value>) -> Option<BankedResets> {
     let block: CedarEmber = serde_json::from_value(rest.get("cedar_ember")?.clone()).ok()?;
     if block.eligible != Some(true) {
-        return None;
+        return (block.ineligible_reason.as_deref() == Some("cli_version")).then(|| BankedResets {
+            available: 0,
+            expires_at: None,
+            kinds: Vec::new(),
+            client_too_old: true,
+        });
     }
     let at_limit = block.at_limit == Some(true);
     let grants: Vec<Grant> = block
@@ -641,6 +681,7 @@ fn banked_resets(rest: &Map<String, Value>) -> Option<BankedResets> {
             .fold(0u32, u32::saturating_add),
         expires_at: soonest(usable.iter().map(|g| g.ends_at.as_deref())),
         kinds,
+        client_too_old: false,
     })
 }
 
@@ -899,6 +940,26 @@ fn scoped_weekly_windows(limits: &[Limit]) -> Vec<ExtraRateWindow> {
     out
 }
 
+/// Whether extra usage is a limit the account spends against, capped or not.
+fn extra_usage_on(block: &Value) -> bool {
+    let flag = |key: &str| block.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let ran_out = flag("spend_limit_reached")
+        || matches!(
+            block.get("disabled_reason").and_then(Value::as_str),
+            Some("out_of_credits" | "monthly_limit_reached" | "spend_limit_reached")
+        );
+    !flag("user_disabled") && (flag("is_enabled") || ran_out)
+}
+
+/// Extra usage in play with no cap to spend against.
+fn extra_usage_uncapped(block: &Value) -> bool {
+    extra_usage_on(block)
+        && block
+            .get("monthly_limit")
+            .and_then(crate::provider::json_num)
+            .is_none_or(|limit| limit <= 0.0)
+}
+
 /// Extra usage: spend past the plan, in the currency's minor units, against a
 /// monthly cap. On an Enterprise seat sold by spend it is the only limit there
 /// is.
@@ -908,13 +969,7 @@ fn scoped_weekly_windows(limits: &[Limit]) -> Vec<ExtraRateWindow> {
 /// off. An uncapped balance is not a cap, and a currency other than dollars
 /// would print under the wrong sign, so neither is drawn.
 fn extra_usage_cap(block: &Value) -> Option<CreditLimit> {
-    let flag = |key: &str| block.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let ran_out = flag("spend_limit_reached")
-        || matches!(
-            block.get("disabled_reason").and_then(Value::as_str),
-            Some("out_of_credits" | "monthly_limit_reached" | "spend_limit_reached")
-        );
-    if flag("user_disabled") || !(flag("is_enabled") || ran_out) {
+    if !extra_usage_on(block) {
         return None;
     }
     if block
@@ -963,13 +1018,15 @@ fn to_payload(
     let spend_cap = resp.extra_usage.as_ref().and_then(extra_usage_cap);
 
     // An all-empty snapshot must be an error so the stale-cache fallback keeps
-    // the last-good number instead of rendering a blank row. A seat whose only
-    // limit is a monthly spend cap is not empty.
+    // the last-good number instead of rendering a blank row. A seat sold by
+    // spend is not empty, capped or not: an uncapped one has no limit to draw,
+    // and its spend is the transcripts' like any other.
     if primary.is_none()
         && secondary.is_none()
         && tertiary.is_none()
         && extra_rate_windows.is_empty()
         && spend_cap.is_none()
+        && !resp.extra_usage.as_ref().is_some_and(extra_usage_uncapped)
     {
         return Err(anyhow!("Claude returned no usage windows"));
     }
@@ -1064,6 +1121,28 @@ fn usage_for(
 mod tests {
     use super::*;
 
+    /// Claude Code's own vectors, as CodexBar pins them.
+    #[test]
+    fn a_config_dir_login_is_in_its_own_keychain_item() {
+        let base = "Claude Code-credentials";
+        let custom = Some("/synthetic/custom-claude");
+        assert_eq!(macos_keyring_service(None, None), base);
+        assert_eq!(macos_keyring_service(None, Some("")), base);
+        assert_eq!(
+            macos_keyring_service(None, custom),
+            format!("{base}-bd20c6cd")
+        );
+        assert_eq!(macos_keyring_service(Some(""), custom), base);
+        assert_eq!(
+            macos_keyring_service(Some("/synthetic/secure-claude"), custom),
+            format!("{base}-d49f32c7")
+        );
+        assert_eq!(
+            macos_keyring_service(None, Some("/synthetic/cafe\u{301}")),
+            format!("{base}-fdc632a8")
+        );
+    }
+
     fn resp(json: &str) -> UsageResponse {
         serde_json::from_str(json).expect("fixture parses")
     }
@@ -1124,6 +1203,31 @@ mod tests {
         assert_eq!(cap.limit, 500.0);
         assert_eq!(cap.used, 123.45);
         assert_eq!(cap.resets.as_deref(), Some("monthly"));
+    }
+
+    /// CodexBar #5266: with no cap either, the seat has no limit to draw, and
+    /// that is an answer rather than a fault to keep stale.
+    #[test]
+    fn an_uncapped_spend_seat_is_an_answer() {
+        let seat = |extra: &str| {
+            to_payload(
+                resp(&format!(
+                    r#"{{"five_hour": null, "seven_day": null, "limits": [], "extra_usage": {extra}}}"#
+                )),
+                None,
+                Utc::now(),
+            )
+        };
+        let payload =
+            seat(r#"{"is_enabled": true, "monthly_limit": null, "used_credits": 4250, "currency": "USD"}"#)
+                .unwrap();
+        assert!(payload.credits.is_none());
+        assert!(
+            seat(r#"{"is_enabled": false, "user_disabled": true, "monthly_limit": null}"#).is_err()
+        );
+        assert!(
+            seat(r#"{"is_enabled": true, "monthly_limit": 50000, "currency": "USD"}"#).is_err()
+        );
     }
 
     #[test]
@@ -1359,6 +1463,7 @@ mod tests {
                     clears: Vec::new(),
                     idle: false,
                 }],
+                client_too_old: false,
             })
         );
     }
@@ -1536,6 +1641,17 @@ mod tests {
             None
         );
         assert_eq!(banked(serde_json::json!("garbled")), None);
+    }
+
+    /// The endpoint answers a client older than its floor with `cli_version`
+    /// (CodexBar #5260), which is a bank we cannot see, not an empty one.
+    #[test]
+    fn a_bank_withheld_from_an_old_client_is_marked() {
+        let withheld = banked(serde_json::json!({"eligible": false,
+            "ineligible_reason": "cli_version", "grants": []}))
+        .unwrap();
+        assert!(withheld.client_too_old);
+        assert_eq!(withheld.available, 0);
     }
 
     #[test]

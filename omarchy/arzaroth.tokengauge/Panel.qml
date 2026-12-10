@@ -478,9 +478,13 @@ Panel {
   }
 
   // Shells before 4.5 have no IpcRegistry and reach this over `qs ipc` instead.
+  // Each bar builds a copy, and Quickshell warns about every handler past the
+  // first for a target.
   IpcHandler {
     id: ipc
     target: root.ipcTarget
+    enabled: typeof IpcRegistry === "undefined" || typeof IpcRegistry.leads !== "function" || IpcRegistry.leads(ipc, IpcRegistry.revision)
+    onTargetChanged: if (typeof IpcRegistry !== "undefined" && typeof IpcRegistry.touch === "function") IpcRegistry.touch()
     Component.onCompleted: if (typeof IpcRegistry !== "undefined") IpcRegistry.register(ipc)
     Component.onDestruction: if (typeof IpcRegistry !== "undefined") IpcRegistry.unregister(ipc)
     function open(): void { root.open() }

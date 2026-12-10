@@ -13,7 +13,12 @@ TokenGauge only shows them; spending one is claude.ai's, or remuda's page's.
   `clears` (the window keys it resets), `type` and `gives_back_weekly`.
 - The endpoint lists grants only to a client it takes for Claude Code's CLI:
   `USER_AGENT` is `claude-cli/<version> (external, cli)`. Any other agent gets
-  `eligible: false, ineligible_reason: "surface"` and no grants.
+  `eligible: false, ineligible_reason: "surface"` and no grants, and a CLI
+  version under a floor Anthropic raises gets `ineligible_reason:
+  "cli_version"`. That one lands as `bankedResets: {available: 0,
+  clientTooOld: true}`, and the note asks for an update ("Update TokenGauge to
+  see banked resets") rather than saying nothing; bump `USER_AGENT`'s version
+  when it shows.
 - A grant counts when the block is eligible and the grant has at least one
   whole reset left (`resets_left`), is not paused, is `usable_now`, and either needs no limit hit
   (`use_requires_limit`) or the account is `at_limit`. Counts add up across

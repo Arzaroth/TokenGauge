@@ -363,6 +363,10 @@ pub(crate) type Weigh = fn(&str, Option<&str>, Option<&str>) -> Option<f64>;
 pub(crate) struct StoreReader {
     /// The live login, read without a network call.
     pub live: fn() -> LiveLogin,
+    /// Whether reading the live login costs nothing worth saving (no keychain
+    /// prompt, no subprocess), so it is read even with no store, to tell one
+    /// key's figures from the next one's.
+    pub live_is_cheap: bool,
     /// A stored credential's tokens.
     pub tokens: fn(&str) -> LoginTokens,
     /// Ask about a stored credential: a payload with usage, or one in a
@@ -474,7 +478,7 @@ pub(crate) fn fetch_provider(
         .unwrap_or_default();
     // No store, no reason to read the live login twice: on macOS each read can
     // be a keychain prompt.
-    let live = if read.entries.is_empty() {
+    let live = if read.entries.is_empty() && !reader.live_is_cheap {
         LiveLogin::default()
     } else {
         (reader.live)()
@@ -533,6 +537,10 @@ pub(crate) fn fetch_provider(
     }
 
     let (mut payloads, mut errors) = crate::fetch::settle(provider, live_fetch());
+    let live_digest = matched.map_or_else(
+        || live.account.as_deref().map(selvedge::usage::account_digest),
+        StoredCredential::account_digest,
+    );
     // A live login that matches nothing may still be one of the stored
     // credentials read beside it. With no identity to rule that out, or an
     // unverified entry it could be, it stays out of the combined figure.
@@ -543,7 +551,7 @@ pub(crate) fn fetch_provider(
         payload.credential.active = Some(true);
         payload.credential.name = matched.map(|e| e.name.clone());
         payload.credential.label = matched.and_then(|e| e.label.clone());
-        payload.credential.account_digest = matched.and_then(StoredCredential::account_digest);
+        payload.credential.account_digest = live_digest.clone();
         if may_be_stored {
             payload.credential.plan_weight = None;
         }
@@ -551,6 +559,7 @@ pub(crate) fn fetch_provider(
     for error in &mut errors {
         error.active = true;
         error.credential = matched.map(|e| e.name.clone());
+        error.account_digest = live_digest.clone();
     }
 
     for (slot, i, handle) in asks {
@@ -569,6 +578,7 @@ pub(crate) fn fetch_provider(
                     &format!("{}: {e:#}", entry.name),
                 );
                 error.credential = Some(entry.name.clone());
+                error.account_digest = entry.account_digest();
                 errors.push(error);
             }
         }
@@ -1109,6 +1119,7 @@ pub(crate) mod tests {
     /// test never reads the developer's login or keychain.
     const FAKE_CLAUDE: StoreReader = StoreReader {
         live: nobody,
+        live_is_cheap: false,
         tokens: crate::claude::stored_tokens,
         fetch: crate::claude::fetch_stored,
         check: crate::claude::check_stored,
@@ -1228,6 +1239,7 @@ pub(crate) mod tests {
 
     const FAKE: StoreReader = StoreReader {
         live: fake_live,
+        live_is_cheap: false,
         tokens: tokens_of,
         fetch: fake_fetch,
         check: fake_check,
@@ -1326,6 +1338,10 @@ pub(crate) mod tests {
             errors[0].message
         );
         assert!(!errors[0].active);
+        assert_eq!(
+            errors[0].account_digest,
+            Some(selvedge::usage::account_digest("u-broken"))
+        );
         // Store order after the live login, whatever order the threads end in.
         let order: Vec<_> = payloads
             .iter()

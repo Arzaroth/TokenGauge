@@ -509,8 +509,9 @@ fn to_payload(
     )
 }
 
-/// What a `subscription_tier_display` is sold as. A tier not listed reads as
-/// sent.
+/// What a `subscription_tier_display` is sold as: the names the CLI itself
+/// knows. A tier not listed reads as sent. A bare `Plus` is the X
+/// Subscription's $8 plan, never SuperGrok Plus.
 fn tier_label(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let key: String = raw
@@ -521,8 +522,12 @@ fn tier_label(raw: &str) -> Option<String> {
     let name = match key.as_str() {
         "" => return None,
         "supergrok" => "SuperGrok",
-        "supergrokplus" | "plus" => "SuperGrok Plus",
+        "supergroklite" => "SuperGrok Lite",
+        "supergrokplus" => "SuperGrok Plus",
         "supergrokheavy" | "heavy" => "SuperGrok Heavy",
+        "xbasic" => "X Basic",
+        "xpremium" => "X Premium",
+        "xpremium+" | "xpremiumplus" => "X Premium+",
         _ => return Some(raw.to_string()),
     };
     Some(name.to_string())
@@ -606,6 +611,7 @@ fn billing_period(client: &reqwest::blocking::Client, token: &str) -> Option<u32
 /// since xAI publishes no multiplier between tiers.
 fn tier_weight(label: &str) -> Option<f64> {
     let id = match label {
+        "SuperGrok Lite" => "supergrok_lite",
         "SuperGrok" => "supergrok",
         "SuperGrok Plus" => "supergrok_plus",
         "SuperGrok Heavy" => "supergrok_heavy",

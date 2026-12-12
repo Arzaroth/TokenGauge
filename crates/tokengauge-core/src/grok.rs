@@ -509,9 +509,8 @@ fn to_payload(
     )
 }
 
-/// What a `subscription_tier_display` is sold as: the names the CLI itself
-/// knows. A tier not listed reads as sent. A bare `Plus` is the X
-/// Subscription's $8 plan, never SuperGrok Plus.
+/// Preserve unknown display names. A bare `Plus` could refer to the X
+/// subscription, so only the full SuperGrok Plus name gets its weight.
 fn tier_label(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let key: String = raw
@@ -607,8 +606,7 @@ fn billing_period(client: &reqwest::blocking::Client, token: &str) -> Option<u32
     period_minutes(&resp.json().ok()?)
 }
 
-/// A plan's weight as `selvedge::catalog` has it: by its price per $10,
-/// since xAI publishes no multiplier between tiers.
+/// Legacy SuperGrok tiers weigh one unit per $10 of monthly price.
 fn tier_weight(label: &str) -> Option<f64> {
     let id = match label {
         "SuperGrok Lite" => "supergrok_lite",
@@ -1002,7 +1000,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_plus_is_the_x_subscription_and_never_supergrok_plus() {
+    fn a_bare_plus_does_not_get_the_supergrok_plus_weight() {
         let weight = |raw: &str| tier_label(raw).as_deref().and_then(tier_weight);
         assert_eq!(tier_label("Plus").as_deref(), Some("Plus"));
         assert_eq!(weight("Plus"), None);

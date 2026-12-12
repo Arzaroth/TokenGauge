@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A Grok plan named plain `Plus` is the X Subscription's $8 plan and is no
-  longer weighed as SuperGrok Plus in the combined header. SuperGrok Lite now
-  weighs in it, and X Basic, X Premium and X Premium+ read by their names.
+- The combined header no longer counts a Grok plan labelled only `Plus` as
+  SuperGrok Plus. It now includes SuperGrok Lite. X Basic, X Premium and
+  X Premium+ appear by name and stay out of the total.
 
 ## [0.64.1] - 2026-12-10
 

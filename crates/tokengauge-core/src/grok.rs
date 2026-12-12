@@ -509,8 +509,8 @@ fn to_payload(
     )
 }
 
-/// What a `subscription_tier_display` is sold as. A tier not listed reads as
-/// sent.
+/// Preserve unknown display names. A bare `Plus` could refer to the X
+/// subscription, so only the full SuperGrok Plus name gets its weight.
 fn tier_label(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let key: String = raw
@@ -521,8 +521,12 @@ fn tier_label(raw: &str) -> Option<String> {
     let name = match key.as_str() {
         "" => return None,
         "supergrok" => "SuperGrok",
-        "supergrokplus" | "plus" => "SuperGrok Plus",
+        "supergroklite" => "SuperGrok Lite",
+        "supergrokplus" => "SuperGrok Plus",
         "supergrokheavy" | "heavy" => "SuperGrok Heavy",
+        "xbasic" => "X Basic",
+        "xpremium" => "X Premium",
+        "xpremium+" | "xpremiumplus" => "X Premium+",
         _ => return Some(raw.to_string()),
     };
     Some(name.to_string())
@@ -602,10 +606,10 @@ fn billing_period(client: &reqwest::blocking::Client, token: &str) -> Option<u32
     period_minutes(&resp.json().ok()?)
 }
 
-/// A plan's weight as `selvedge::catalog` has it: by its price per $10,
-/// since xAI publishes no multiplier between tiers.
+/// Legacy SuperGrok tiers weigh one unit per $10 of monthly price.
 fn tier_weight(label: &str) -> Option<f64> {
     let id = match label {
+        "SuperGrok Lite" => "supergrok_lite",
         "SuperGrok" => "supergrok",
         "SuperGrok Plus" => "supergrok_plus",
         "SuperGrok Heavy" => "supergrok_heavy",
@@ -991,7 +995,34 @@ mod tests {
         assert_eq!(weight("SuperGrok"), Some(3.0));
         assert_eq!(weight("SuperGrok Plus"), Some(10.0));
         assert_eq!(weight("SUPERGROK_HEAVY"), Some(30.0));
+        assert_eq!(weight("SuperGrok Lite"), Some(1.0));
         assert_eq!(weight("Enterprise"), None);
+    }
+
+    #[test]
+    fn a_bare_plus_does_not_get_the_supergrok_plus_weight() {
+        let weight = |raw: &str| tier_label(raw).as_deref().and_then(tier_weight);
+        assert_eq!(tier_label("Plus").as_deref(), Some("Plus"));
+        assert_eq!(weight("Plus"), None);
+        assert_eq!(weight("plus"), None);
+        assert_eq!(tier_label("Free").as_deref(), Some("Free"));
+        assert_eq!(weight("Free"), None);
+    }
+
+    #[test]
+    fn the_x_tiers_the_cli_knows_read_by_name_and_stay_unweighed() {
+        for (raw, sold) in [
+            ("x_basic", "X Basic"),
+            ("X Premium", "X Premium"),
+            ("x_premium_plus", "X Premium+"),
+            ("X Premium+", "X Premium+"),
+            ("supergrok_lite", "SuperGrok Lite"),
+        ] {
+            assert_eq!(tier_label(raw).as_deref(), Some(sold), "{raw}");
+        }
+        for raw in ["X Basic", "X Premium", "X Premium+"] {
+            assert_eq!(tier_label(raw).as_deref().and_then(tier_weight), None);
+        }
     }
 
     use crate::provider::fake_jwt as jwt;

@@ -47,7 +47,7 @@ commits; the **Avoid** list names the synonyms that blur it.
   Pro 100 10, Pro 200 20, Pro 500 50; Cursor Pro 1, Pro+ 3, Ultra 20; Kimi Plus 1,
   Pro 2, Max 5, Ultra 10), its allowance in the provider's own unit (GLM weekly
   credits by thousand: Lite 10, Pro 60, Max 140), or, where none is published,
-  its price (SuperGrok 3, Plus 10, Heavy 30). What the combined header weighs a
+  its price (SuperGrok Lite 1, SuperGrok 3, SuperGrok Plus 10, Heavy 30). What the combined header weighs a
   credential by. Unknown for a plan sold as no multiple, which stays out of the
   total. See [features/several-plans.md](features/several-plans.md).
   Avoid: quota, share, capacity.

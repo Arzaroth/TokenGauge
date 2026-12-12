@@ -4544,8 +4544,8 @@ dependencies = [
 
 [[package]]
 name = "selvedge"
-version = "0.19.0"
-source = "git+https://github.com/Arzaroth/selvedge?tag=v0.19.0#5a6e9465d1f5b4d5c9f1018d70648a3b905c1b2c"
+version = "0.20.0"
+source = "git+https://github.com/Arzaroth/selvedge?tag=v0.20.0#1c75eb869c1e4d59a87cdd4b891d308b62799724"
 dependencies = [
  "anyhow",
  "http",

@@ -997,7 +997,34 @@ mod tests {
         assert_eq!(weight("SuperGrok"), Some(3.0));
         assert_eq!(weight("SuperGrok Plus"), Some(10.0));
         assert_eq!(weight("SUPERGROK_HEAVY"), Some(30.0));
+        assert_eq!(weight("SuperGrok Lite"), Some(1.0));
         assert_eq!(weight("Enterprise"), None);
+    }
+
+    #[test]
+    fn a_bare_plus_is_the_x_subscription_and_never_supergrok_plus() {
+        let weight = |raw: &str| tier_label(raw).as_deref().and_then(tier_weight);
+        assert_eq!(tier_label("Plus").as_deref(), Some("Plus"));
+        assert_eq!(weight("Plus"), None);
+        assert_eq!(weight("plus"), None);
+        assert_eq!(tier_label("Free").as_deref(), Some("Free"));
+        assert_eq!(weight("Free"), None);
+    }
+
+    #[test]
+    fn the_x_tiers_the_cli_knows_read_by_name_and_stay_unweighed() {
+        for (raw, sold) in [
+            ("x_basic", "X Basic"),
+            ("X Premium", "X Premium"),
+            ("x_premium_plus", "X Premium+"),
+            ("X Premium+", "X Premium+"),
+            ("supergrok_lite", "SuperGrok Lite"),
+        ] {
+            assert_eq!(tier_label(raw).as_deref(), Some(sold), "{raw}");
+        }
+        for raw in ["X Basic", "X Premium", "X Premium+"] {
+            assert_eq!(tier_label(raw).as_deref().and_then(tier_weight), None);
+        }
     }
 
     use crate::provider::fake_jwt as jwt;

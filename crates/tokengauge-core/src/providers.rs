@@ -444,7 +444,7 @@ pub fn provider_cli_name(provider: &str) -> Option<&'static str> {
 pub fn provider_icon(label: &str) -> ProviderIcon {
     match provider_meta(label) {
         Some(meta) => {
-            let brand = selvedge::brands::brand(meta.id);
+            let brand = inferfolio::brands::brand(meta.id);
             ProviderIcon {
                 glyph: meta.glyph,
                 color_hex: brand.and_then(|b| b.color).unwrap_or(crate::NEUTRAL_HEX),
@@ -461,7 +461,7 @@ pub fn provider_icon(label: &str) -> ProviderIcon {
 
 /// Basename slug of the bundled brand SVG for a provider label, if one ships.
 pub fn provider_icon_slug(label: &str) -> Option<&'static str> {
-    selvedge::brands::brand(provider_meta(label)?.id).map(|b| b.id)
+    inferfolio::brands::brand(provider_meta(label)?.id).map(|b| b.id)
 }
 
 pub fn provider_urls(provider: &str) -> ProviderUrls {
@@ -911,7 +911,7 @@ fn icon_svg_in(dir: &Path, slug: &str, fill: bool) -> Option<PathBuf> {
     if !fill {
         return path.exists().then_some(path);
     }
-    let brand = selvedge::brands::brand(slug)?;
+    let brand = inferfolio::brands::brand(slug)?;
     let svg = brand.svg.replace(
         "currentColor",
         brand.mark_color().unwrap_or(PROVIDER_ICON_FG),
@@ -1057,7 +1057,7 @@ mod tests {
             );
             assert!(
                 provider_icon_slug(meta.id).is_some(),
-                "{}: no brand mark in selvedge, so every frontend falls back to the glyph",
+                "{}: no brand mark in Inferfolio, so every frontend falls back to the glyph",
                 meta.id
             );
             assert!(

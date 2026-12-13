@@ -936,7 +936,7 @@ fn state_row(state: crate::CredentialState) -> PanelRow {
 }
 
 /// The combined header: one meter per window at least two counted
-/// credentials report. The figures are `selvedge::plans`, which remuda's page
+/// credentials report. The figures are `inferfolio::plans`, which remuda's page
 /// draws too; the words around them are this panel's.
 ///
 /// Weighted, it counts in units of the largest plan, so an Ultra and a Pro
@@ -997,10 +997,10 @@ fn plan_rows(groups: &[ProviderRow], options: &PanelConfig) -> Plans {
             unpooled.extend(twice.into_iter().map(|(s, _)| s.name));
             let pooled = (shares.len() >= 2)
                 .then(|| {
-                    selvedge::plans::pool(
+                    inferfolio::plans::pool(
                         &shares
                             .iter()
-                            .map(|s| selvedge::plans::Share {
+                            .map(|s| inferfolio::plans::Share {
                                 used: f64::from(s.window.used),
                                 weight: s.weight,
                             })
@@ -1962,7 +1962,7 @@ mod tests {
         assert!(
             segments
                 .iter()
-                .all(|s| s.width >= selvedge::plans::MIN_SEGMENT_WIDTH - 1e-9)
+                .all(|s| s.width >= inferfolio::plans::MIN_SEGMENT_WIDTH - 1e-9)
         );
     }
 

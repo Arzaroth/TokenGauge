@@ -94,7 +94,10 @@ fn read_auth(path: &Path) -> Result<AuthFile> {
 /// token, which is the signal to fall back to the age rule rather than to
 /// treat the credential as bad.
 fn jwt_expiry(token: &str) -> Option<DateTime<Utc>> {
-    DateTime::from_timestamp(jwt_claims(token)?.get("exp")?.as_i64()?, 0)
+    DateTime::from_timestamp(
+        inferfolio::credentials::expiry_seconds(&jwt_claims(token)?)?,
+        0,
+    )
 }
 
 /// Codex writes no expiry field of its own, so the access token is the only
@@ -987,7 +990,7 @@ fn plan_label(plan_type: &str) -> String {
     format!("ChatGPT {name}")
 }
 
-/// A plan's nominal multiplier against Plus, as `selvedge::catalog` has it
+/// A plan's nominal multiplier against Plus, as `inferfolio::catalog` has it
 /// for the `plan_type` the wire sends.
 ///
 /// `None` for a plan the catalog does not weigh - free, Go, a usage-based
@@ -995,7 +998,7 @@ fn plan_label(plan_type: &str) -> String {
 /// not seen before. Guessing 1x would understate a large plan without saying
 /// so.
 fn plan_weight(plan_type: Option<&str>) -> Option<f64> {
-    selvedge::catalog::weight("codex", &plan_type?.to_ascii_lowercase())
+    inferfolio::catalog::weight("codex", &plan_type?.to_ascii_lowercase())
 }
 
 // ---------------------------------------------------------------------------

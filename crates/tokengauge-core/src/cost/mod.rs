@@ -43,9 +43,9 @@ pub enum CostSource {
 }
 
 /// Tokens billed at each rate, `input` fresh. The field names are the sync
-/// wire format, and remuda's records count in it too, so it lives in selvedge.
-pub use selvedge::usage::TokenCounts;
-pub use selvedge::usage::export::Source;
+/// wire format, and remuda's records count in it too, so it lives in Inferfolio.
+pub use inferfolio::usage::TokenCounts;
+pub use inferfolio::usage::export::Source;
 
 /// One billed call.
 #[derive(Debug, Clone)]

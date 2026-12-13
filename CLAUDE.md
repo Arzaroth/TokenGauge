@@ -362,7 +362,7 @@ Rules that are easy to regress:
   `userRateLimitTier`, or the token's own when the token says `team` (one
   that says nothing may be a Max) - then `seatTier` `team_premium` /
   `team_standard`, then the token.
-  The rule is `selvedge::plans::team_seat`, shared with remuda, and it
+  The rule is `inferfolio::plans::team_seat`, shared with remuda, and it
   applies only while the login's token is still on Team (`may_hold_seat`).
 - **opencode 2 keeps its login in `opencode.db`.** The variable wins, then the
   database (opened read-only), then `auth.json`. opencode 2 imports
@@ -710,7 +710,7 @@ daemon started before the rename is the same process to reload.
 
 Fetching a release, replacing the installed binaries, and reinstalling the
 desktop payloads out of the same archive is
-[selvedge](https://github.com/Arzaroth/selvedge), pinned by tag. TailGauge runs
+[selvedge](https://github.com/Arzaroth/selvedge). TailGauge runs
 on the same crate, which is the point: both projects had the same 1,500 lines
 and both had to fix the same bug twice.
 
@@ -719,12 +719,12 @@ declarations: the binaries, the repository, the aliases, the frontends, the MSI
 marker key. `TOKENGAUGE` is threaded into every selvedge call rather than read
 from a global there.
 
-selvedge is not only the updater. `selvedge::plans` is the ALL PLANS
+Inferfolio provides the shared provider data. `inferfolio::plans` is the ALL PLANS
 arithmetic - units of the largest plan, half-even rounding, the pooled fill,
 split-bar widths, and which seat a Claude Team login holds (`team_seat`) -
 which `panel.rs` and `claude.rs` call and remuda shares, so the two cannot
 print different figures for the same plans. A change to how plans add
-up is made there, tested there, tagged, and repinned in both; `panel.rs` keeps
+up is made and tested there, tagged and pinned in both applications. `panel.rs` keeps
 only the words around the numbers.
 
 Three things are easy to get wrong:

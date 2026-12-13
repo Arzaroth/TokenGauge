@@ -95,7 +95,7 @@ fn expiry(entry: &Value) -> Option<DateTime<Utc>> {
     let claimed = text_of(entry, "key")
         .as_deref()
         .and_then(jwt_claims)
-        .and_then(|c| c.get("exp")?.as_i64())
+        .and_then(|c| inferfolio::credentials::expiry_seconds(&c))
         .and_then(|exp| DateTime::from_timestamp(exp, 0));
     saved.into_iter().chain(claimed).min()
 }
@@ -615,7 +615,7 @@ fn tier_weight(label: &str) -> Option<f64> {
         "SuperGrok Heavy" => "supergrok_heavy",
         _ => return None,
     };
-    selvedge::catalog::weight("grok", id)
+    inferfolio::catalog::weight("grok", id)
 }
 
 /// The plan as the CLI's settings name it. The billing response carries no

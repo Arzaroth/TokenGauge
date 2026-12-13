@@ -59,8 +59,8 @@ Their JS provider plugins (`Sources/CodexBarCore/Resources/Plugins/*.js`) and
 `docs/<provider>.md` are the fastest read of a wire format; the Swift fetchers
 live under `Sources/CodexBarCore/Providers/<Provider>/`.
 
-Icons are not watched here: the provider marks live in selvedge
-(`selvedge::brands`) and follow each provider's own logo, not CodexBar's.
+Icons are not watched here: the provider marks live in Inferfolio
+(`inferfolio::brands`) and follow each provider's own logo, not CodexBar's.
 
 ## Omarchy
 

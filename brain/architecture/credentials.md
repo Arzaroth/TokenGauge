@@ -50,17 +50,17 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   reads as global), and OpenRouter an optional `management` key that adds the
   account balance beside the inference `key`. Claude's
   `mcpOAuth` block stays in the live file.
-- A credential file is a `.json` directly under `<store>/<provider>/`, not a
+- `inferfolio::credentials` supplies the filename filter and byte digest. A credential file is a `.json` directly under `<store>/<provider>/`, not a
   dot-file and not `*.meta.json`. Dot-files (`.dirs.json`, locks, set-aside
   tokens, `.last-switch.json`) are remuda's own.
 - **Sidecar** `<name>.meta.json`: `accountId` (Claude the account in its
-  organization, `selvedge::accounts::claude(accountUuid, organizationUuid)`,
+  organization, `inferfolio::accounts::claude(accountUuid, organizationUuid)`,
   `<accountUuid>__<organizationUuid>`, or the bare `accountUuid` in a sidecar
   remuda wrote before it keyed on the organization; Codex the
   seat, `chatgpt_account_user_id`, not the workspace `tokens.account_id`; Grok the
   token `sub`; Kimi the `user_id` from `/me`; Cursor the id after `|` in `sub`;
-  an API key `key-` + first 16 hex of its SHA-256, mirrored by
-  `credentials::key_account`), `email`, `capturedAt`, optional `label`, Claude's
+  an API key `key-` + first 16 hex of its SHA-256, computed by
+  `inferfolio::accounts::api_key`), `email`, `capturedAt`, optional `label`, Claude's
   `oauthAccount` (TokenGauge reads only its `seatTier` and
   `userRateLimitTier`, for a Team seat's weight), and `credsDigest`.
 - **`credsDigest`** is the SHA-256 of the credential file's exact bytes, 64
@@ -77,7 +77,7 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   missing or unreadable file, or a future-stamped entry, is no signal.
 - `<store>/.attribution.jsonl` (the ledger) and `<store>/.proxy-requests.jsonl`
   (the proxy's request log) say which login spent what. Their lines are
-  `selvedge::usage::{ledger, requests}`, declared once for remuda's writer and
+  `inferfolio::usage::{ledger, requests}`, declared once for remuda's writer and
   this reader; read by `cost::remuda`
   ([../decisions.md](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)).
   A file that cannot be read is a read gap, so the record is merged, not
@@ -89,7 +89,7 @@ Follows remuda's order: a stored credential whose refresh token, then access
 token, equals the live one; else the verified sidecar whose `accountId` is the
 live identity, else, for a store remuda keyed before organizations, the one
 whose `accountId` is the live identity's bare account
-(`selvedge::accounts::claude_account`). An identity counts only when it
+(`inferfolio::accounts::claude_account`). An identity counts only when it
 describes the token actually sent: Claude's `oauthAccount.accountUuid` and
 `organizationUuid` in `.claude.json`, derived as the sidecar's is (which sits beside
 `~/.claude`, or in `$CLAUDE_CONFIG_DIR`) only for a token from the file or the OS
@@ -200,7 +200,7 @@ test config turns the store off (`CredentialsConfig::off()`, or
 
 ## Sources
 
-- `crates/tokengauge-core/src/credentials.rs` (`StoreReader`, `key_account`, store walk, permission checks)
+- `crates/tokengauge-core/src/credentials.rs` (`StoreReader`, `key_login`, store walk, permission checks)
 - `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META[].store`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)
 - `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/src/rows.rs`, `crates/tokengauge-core/src/payload.rs`

@@ -21,8 +21,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use inferfolio::credentials::verified_profile;
 
 use crate::doctor::DoctorCheck;
 use crate::{CredentialState, ProviderFetchError, ProviderPayload, TokenGaugeConfig};
@@ -60,22 +59,6 @@ pub fn default_store() -> PathBuf {
     }
 }
 
-/// A sidecar, minus what TokenGauge never reads: `email` stays on the machine
-/// and out of every file TokenGauge writes, and `oauthAccount` is remuda's to
-/// restore on a switch, read here for its `seatTier` and `userRateLimitTier`
-/// alone.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Sidecar {
-    account_id: String,
-    #[serde(default)]
-    label: Option<String>,
-    #[serde(default)]
-    creds_digest: Option<String>,
-    #[serde(default)]
-    oauth_account: Option<serde_json::Value>,
-}
-
 /// One stored credential, as read.
 #[derive(Debug, Clone)]
 pub struct StoredCredential {
@@ -102,7 +85,7 @@ impl StoredCredential {
     pub fn account_digest(&self) -> Option<String> {
         self.account_id
             .as_deref()
-            .map(selvedge::usage::account_digest)
+            .map(inferfolio::usage::account_digest)
     }
 
     /// Whether the sidecar was written for these tokens.
@@ -132,13 +115,7 @@ pub fn credential_names(store: &Path, provider: &str) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(store.join(provider)) else {
         return Vec::new();
     };
-    let mut names: Vec<String> = read
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|f| !f.starts_with('.') && !f.ends_with(".meta.json"))
-        .filter_map(|f| f.strip_suffix(".json").map(str::to_string))
-        .collect();
-    names.sort();
-    names
+    inferfolio::credentials::names(read)
 }
 
 /// When the switcher last changed a provider's active credential, in Unix
@@ -179,7 +156,6 @@ fn read_one(dir: &Path, name: &str) -> std::result::Result<StoredCredential, Str
     let path = dir.join(format!("{name}.json"));
     private(&path, Guard::Reads)?;
     let bytes = std::fs::read(&path).map_err(|e| format!("cannot read it: {e}"))?;
-    let digest = hex_sha256(&bytes);
     let text = String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_string())?;
     if serde_json::from_str::<serde_json::Value>(&text).is_err() {
         return Err("it is not valid JSON".to_string());
@@ -197,39 +173,18 @@ fn read_one(dir: &Path, name: &str) -> std::result::Result<StoredCredential, Str
         }
         Err(e) => return Err(format!("cannot read {name}.meta.json: {e}")),
     };
-    let sidecar: Sidecar =
-        serde_json::from_str(&meta).map_err(|e| format!("{name}.meta.json is malformed: {e}"))?;
-    let verified = sidecar
-        .creds_digest
-        .as_deref()
-        .is_none_or(|d| d.eq_ignore_ascii_case(&digest));
-    let profile = |key: &str| {
-        sidecar
-            .oauth_account
-            .as_ref()
-            .and_then(|account| account.get(key)?.as_str())
-            .map(str::trim)
-            .filter(|tier| verified && !tier.is_empty())
-            .map(str::to_string)
-    };
+    let profile = verified_profile(&meta, text.as_bytes())
+        .map_err(|e| format!("{name}.meta.json is malformed: {e}"))?;
     Ok(StoredCredential {
         name: name.to_string(),
         text,
-        seat_tier: profile("seatTier"),
-        user_rate_limit_tier: profile("userRateLimitTier"),
-        account_id: verified.then_some(sidecar.account_id),
-        label: sidecar
-            .label
-            .filter(|l| verified && !l.trim().is_empty())
-            .map(|l| l.trim().to_string()),
+        seat_tier: profile.as_ref().and_then(|p| p.seat_tier.clone()),
+        user_rate_limit_tier: profile
+            .as_ref()
+            .and_then(|p| p.user_rate_limit_tier.clone()),
+        label: profile.as_ref().and_then(|p| p.label.clone()),
+        account_id: profile.map(|p| p.account_id),
     })
-}
-
-fn hex_sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// What a path must keep others from doing.
@@ -309,17 +264,11 @@ pub(crate) struct LiveLogin {
     pub account: Option<String>,
 }
 
-/// An API key's account, as remuda files it: it has none behind it to
-/// confirm, so it is named by a digest of itself.
-pub(crate) fn key_account(key: &str) -> String {
-    format!("key-{}", &hex_sha256(key.trim().as_bytes())[..16])
-}
-
 /// A live login that is an API key.
 pub(crate) fn key_login(key: Option<String>) -> LiveLogin {
     let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
     LiveLogin {
-        account: key.as_deref().map(key_account),
+        account: key.as_deref().map(inferfolio::accounts::api_key),
         tokens: LoginTokens {
             access: key,
             refresh: None,
@@ -419,7 +368,7 @@ pub(crate) fn resolve(
                 .iter()
                 .position(|e| e.account_id.as_deref() == Some(id))
         };
-        filed(account).or_else(|| filed(selvedge::accounts::claude_account(account)))
+        filed(account).or_else(|| filed(inferfolio::accounts::claude_account(account)))
     };
     let matched = by_token.or_else(by_account);
 
@@ -541,7 +490,11 @@ pub(crate) fn fetch_provider(
 
     let (mut payloads, mut errors) = crate::fetch::settle(provider, live_fetch());
     let live_digest = matched.map_or_else(
-        || live.account.as_deref().map(selvedge::usage::account_digest),
+        || {
+            live.account
+                .as_deref()
+                .map(inferfolio::usage::account_digest)
+        },
         StoredCredential::account_digest,
     );
     // A live login that matches nothing may still be one of the stored
@@ -798,7 +751,7 @@ pub(crate) mod tests {
         let login = key_login(Some(" sk-aaaa1234\n".into()));
         assert_eq!(login.tokens.access.as_deref(), Some("sk-aaaa1234"));
         let account = login.account.unwrap();
-        assert_eq!(account, key_account("sk-aaaa1234"));
+        assert_eq!(account, inferfolio::accounts::api_key("sk-aaaa1234"));
         assert_eq!(account.len(), "key-".len() + 16);
         assert!(!account.contains("aaaa"));
         assert_eq!(key_login(Some("  ".into())), LiveLogin::default());
@@ -842,7 +795,7 @@ pub(crate) mod tests {
             "email": format!("{account}@example.com"),
             "capturedAt": 1,
             "label": format!("{name} label"),
-            "credsDigest": hex_sha256(creds.as_bytes()),
+            "credsDigest": inferfolio::credentials::digest(creds.as_bytes()),
         });
         let meta_path = dir.join(format!("{name}.meta.json"));
         std::fs::write(&meta_path, serde_json::to_string(&meta).unwrap()).unwrap();
@@ -1373,7 +1326,7 @@ pub(crate) mod tests {
         assert!(!errors[0].active);
         assert_eq!(
             errors[0].account_digest,
-            Some(selvedge::usage::account_digest("u-broken"))
+            Some(inferfolio::usage::account_digest("u-broken"))
         );
         // Store order after the live login, whatever order the threads end in.
         let order: Vec<_> = payloads
@@ -1408,7 +1361,7 @@ pub(crate) mod tests {
         );
         recent.credential.name = Some("perso".into());
         recent.credential.active = Some(false);
-        recent.credential.account_digest = Some(hex_sha256(b"u-perso")[..16].to_string());
+        recent.credential.account_digest = Some(inferfolio::usage::account_digest("u-perso"));
 
         let (payloads, _) =
             fetch_provider("claude", &FAKE, &config, &[recent.clone()], live_payload);
@@ -1424,7 +1377,7 @@ pub(crate) mod tests {
 
         // The same name, re-captured for another account, is asked afresh.
         let mut other = recent.clone();
-        other.credential.account_digest = Some(hex_sha256(b"u-someone-else")[..16].to_string());
+        other.credential.account_digest = Some(inferfolio::usage::account_digest("u-someone-else"));
         let (payloads, _) = fetch_provider("claude", &FAKE, &config, &[other], live_payload);
         assert_eq!(named(&payloads, "perso").source.as_deref(), Some("fetched"));
 
@@ -1465,7 +1418,7 @@ pub(crate) mod tests {
         );
         recent.credential.name = Some("perso".into());
         recent.credential.active = Some(false);
-        recent.credential.account_digest = Some(hex_sha256(b"u-perso")[..16].to_string());
+        recent.credential.account_digest = Some(inferfolio::usage::account_digest("u-perso"));
 
         let (payloads, _) = fetch_provider("claude", &reader, &config, &[recent], live_payload);
         assert_eq!(named(&payloads, "perso").source.as_deref(), Some("fetched"));
@@ -1499,7 +1452,7 @@ pub(crate) mod tests {
             );
             payload.credential.name = Some("perso".into());
             payload.credential.active = Some(false);
-            payload.credential.account_digest = Some(hex_sha256(b"u-perso")[..16].to_string());
+            payload.credential.account_digest = Some(inferfolio::usage::account_digest("u-perso"));
             payload
         };
         let source = |config: &TokenGaugeConfig, previous: ProviderPayload| {

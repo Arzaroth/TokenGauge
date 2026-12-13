@@ -126,7 +126,7 @@ impl AssistResponse {
     }
 
     fn plan_weight(&self) -> Option<f64> {
-        selvedge::catalog::weight("antigravity", self.tier()?.id.as_deref()?.trim())
+        inferfolio::catalog::weight("antigravity", self.tier()?.id.as_deref()?.trim())
     }
 
     /// The id arrives as a string or as `{id}`.

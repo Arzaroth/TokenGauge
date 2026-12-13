@@ -21,13 +21,13 @@ grew out of a Waybar module.
 
 ## selvedge
 
-[selvedge](https://github.com/Arzaroth/selvedge), pinned by tag in the root
+[selvedge](https://github.com/Arzaroth/selvedge), declared in the root
 `Cargo.toml`, fetches a release, replaces the installed binaries and reinstalls the
 desktop payloads from the same archive. TailGauge runs on it too.
 `crates/tokengauge-core/src/project.rs` holds only declarations (binaries, repo,
 aliases, frontends, MSI marker key); `TOKENGAUGE` is threaded into every call.
 
-- `selvedge::plans` is also the ALL PLANS arithmetic (units of the largest plan,
+- The separate `inferfolio::plans` module supplies the ALL PLANS arithmetic (units of the largest plan,
   half-even rounding, pooled fill, split-bar widths) and the Claude Team seat
   rule (`team_seat`), shared with remuda's page.
   `panel.rs` keeps only the words.
@@ -143,7 +143,7 @@ signs the `.rpm`s (`rpmsign`), each Arch package (`.sig`) and `SHA256SUMS`
 
 ## Sources
 
-- `crates/tokengauge-waybar/Cargo.toml`, `crates/tokengauge-core/src/project.rs`, `Cargo.toml` (selvedge pin)
+- `crates/tokengauge-waybar/Cargo.toml`, `crates/tokengauge-core/src/project.rs`, `Cargo.toml` (shared libraries)
 - `crates/tokengauge-core/src/statefiles.rs` (`update_status_path`), `crates/tokengauge-waybar/src/daemon.rs` (`LAUNCHD_LABEL`)
 - `crates/tokengauge-core/src/config.rs` (`signal_daemon_reload`), `crates/tokengauge-core/src/launch.rs`
 - `scripts/{install.sh,install.ps1,update.sh,package-macos.sh,tokengauge-daemon.service}`, `packaging/windows/tokengauge.wxs`

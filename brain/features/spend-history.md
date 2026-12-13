@@ -95,7 +95,7 @@ provider, model and device, through the same walk the chart uses.
 
 `tokengauge --usage-json [--since YYYY-MM-DD]` is the record for remuda's usage
 page (`FleetStore::usage_export`): one versioned document
-(`selvedge::usage::export`, which remuda parses with the same types) with a
+(`inferfolio::usage::export`, which remuda parses with the same types) with a
 row per local day, provider, model, login and source, summed across devices,
 the sessions begun, and each rate priced at its month's prices
 (`ModelPrice::cost_by_type`, the same arithmetic as `cost`). An unpriced

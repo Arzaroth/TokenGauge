@@ -184,8 +184,9 @@ commits; the **Avoid** list names the synonyms that blur it.
 - **remuda** - the credential switcher ([Arzaroth/remuda](https://github.com/Arzaroth/remuda))
   that writes the credential store and serves a local page. See
   [features/remuda-page.md](features/remuda-page.md).
-- **selvedge** - the updater and payload-installer crate shared with TailGauge,
-  also home of the ALL PLANS arithmetic (`selvedge::plans`). See
+- **Inferfolio** - provider data, account IDs, plan arithmetic and usage records
+  shared with remuda. See [several plans](features/several-plans.md).
+- **selvedge** - the updater and payload-installer crate shared with TailGauge. See
   [architecture/distribution.md](architecture/distribution.md).
 - **LiteLLM** - the upstream model price table `pricing.rs` follows.
 - **CodexBar** - the macOS project the provider protocols and `pace.rs` were

@@ -48,13 +48,13 @@ up by plan multiplier. The mechanism and the remuda contracts are
 
 Nominal multipliers the plans are sold with, so the combined figure is an
 estimate. A plan with no known weight stays out of the total and is marked
-`not in total`, never guessed at 1x. The figures are `selvedge::catalog`'s,
+`not in total`, never guessed at 1x. The figures are `inferfolio::catalog`'s,
 dated and sourced there, so remuda weighs a plan the same way; each provider
 here only names the plan its wire or credentials report by the catalog's id.
 
 | Provider | Base | Weights |
 | --- | --- | --- |
-| Claude (`claude.rs`) | Pro | Pro 1; Max (`_5x` tier) 5, Ultra (`_20x` tier) 10 (`selvedge::plans::max_plan`: the `20x` was Ultra's 5-hour session, the week is 10x), another `Nx` tier N; Team standard 1.25, premium 6.25 (`selvedge::plans::team_seat`): a `userRateLimitTier` naming an `Nx` is premium, else `oauthAccount.seatTier` when it is `team_premium` / `team_standard`, else the token. Enterprise none |
+| Claude (`claude.rs`) | Pro | Pro 1; Max (`_5x` tier) 5, Ultra (`_20x` tier) 10 (`inferfolio::plans::max_plan`: the `20x` was Ultra's 5-hour session, the week is 10x), another `Nx` tier N; Team standard 1.25, premium 6.25 (`inferfolio::plans::team_seat`): a `userRateLimitTier` naming an `Nx` is premium, else `oauthAccount.seatTier` when it is `team_premium` / `team_standard`, else the token. Enterprise none |
 | Codex (`codex.rs`, wire `plan_type`) | Plus | `plus` 1, `prolite` (Pro 100) 10, `pro` (Pro 200) 20, `promax` (Pro 500) 50, `team` (Business) 1, `self_serve_business_prolite` 10, since OpenAI doubled the Pro tiers and Business Premium on 2026-10-29. `business` (Enterprise), free, Go, EDU none |
 | GLM (`glm.rs`) | weekly credits / 1000 | Lite 10, Pro 60, Max 140 |
 | Cursor (`cursor.rs`) | Pro | Pro 1, Pro+ 3, Ultra 20; team seats none |
@@ -64,7 +64,7 @@ here only names the plan its wire or credentials report by the catalog's id.
 | Antigravity (`antigravity.rs`, `loadCodeAssist` tier id) | Pro | `g1-pro-tier` 1, `g1-ultra-lite-tier` (Ultra 5x) 5, `g1-ultra-tier` (Ultra 20x) 20, since the I/O 2026 split on 2026-05-19; free none. Both Ultra plans send the name `Google AI Ultra`, so the id alone tells them apart. No remuda store yet, so the weight has no second credential to add up with |
 
 The arithmetic (units of the largest plan, half-even rounding, pooled fill,
-split-bar widths) and the Team seat rule are `selvedge::plans`, shared with
+split-bar widths) and the Team seat rule are `inferfolio::plans`, shared with
 remuda's page.
 
 ## `[panel]` options

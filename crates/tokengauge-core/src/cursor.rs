@@ -203,10 +203,7 @@ fn user_id(token: &str) -> Result<String> {
         .get("sub")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("Cursor token carries no `sub` claim - log in again"))?;
-    sub.split('|')
-        .nth(1)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    inferfolio::accounts::cursor_user(sub)
         .map(str::to_string)
         .ok_or_else(|| anyhow!("Cursor token `sub` is not `issuer|userId` - log in again"))
 }
@@ -244,14 +241,14 @@ fn plan_label(membership: &str) -> String {
     format!("Cursor {name}")
 }
 
-/// A plan's nominal multiplier against Pro, as `selvedge::catalog` has it
+/// A plan's nominal multiplier against Pro, as `inferfolio::catalog` has it
 /// for the `membershipType`.
 ///
 /// `None` for a Teams seat: Standard is a Pro's allowance and Premium five
 /// times that, but the seat type is not in `membershipType`, and guessing 1x
 /// would understate a Premium seat without saying so.
 fn plan_weight(membership: &str) -> Option<f64> {
-    selvedge::catalog::weight("cursor", &membership.to_ascii_lowercase())
+    inferfolio::catalog::weight("cursor", &membership.to_ascii_lowercase())
 }
 
 fn summary_url(override_base: Option<&str>) -> Result<String> {
@@ -802,7 +799,7 @@ pub(crate) fn stored_tokens(text: &str) -> LoginTokens {
 /// it is remuda's.
 fn stored_state(token: &str, now: DateTime<Utc>) -> Option<CredentialState> {
     jwt_claims(token)
-        .and_then(|c| c.get("exp")?.as_i64())
+        .and_then(|c| inferfolio::credentials::expiry_seconds(&c))
         .and_then(|exp| DateTime::from_timestamp(exp, 0))
         .is_some_and(|exp| exp <= now)
         .then_some(CredentialState::Expired)

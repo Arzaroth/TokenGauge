@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use selvedge::usage::export::TypeCosts;
+use inferfolio::usage::export::TypeCosts;
 
 use super::TokenCounts;
 use crate::model_to_provider;

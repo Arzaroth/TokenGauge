@@ -1186,7 +1186,11 @@ mod tests {
 
         let text = std::fs::read_to_string(history_path(&m.cache)).unwrap();
         let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let trail = file["trails"][0].as_object().unwrap();
+        let first = &file["trails"][0];
+        let key = inferfolio::snapshot::key(first).unwrap();
+        assert_eq!(key.1.as_deref(), Some("work"));
+        assert_eq!(inferfolio::snapshot::samples(first).unwrap()[0].1, 40);
+        let trail = first.as_object().unwrap();
         let mut keys: Vec<&str> = trail.keys().map(String::as_str).collect();
         keys.sort_unstable();
         assert_eq!(

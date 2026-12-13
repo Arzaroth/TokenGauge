@@ -34,7 +34,9 @@ Sources of truth: `Cargo.toml` (workspace), `crates/*/Cargo.toml`,
 - `ruzstd`, a pure-Rust decoder: Codex rollouts compressed to `.jsonl.zst`.
 - `keyring` 3, native backends only, on macOS and Windows (Claude's OS credential
   store); nothing on Linux, so no dbus.
-- `selvedge` (git, pinned by tag) without default features; `self-update`
+- `inferfolio` (git, pinned by tag) provides identities, credential file conventions, plan
+  weights, the catalog, marks and the usage records shared with remuda.
+- `selvedge` (git, pinned by tag) without default features. The `self-update`
   feature maps to `selvedge/self-update`. See
   [architecture/distribution.md](architecture/distribution.md).
 

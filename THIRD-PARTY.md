@@ -23,7 +23,7 @@ What is here because of it:
 - **The provider marks** came from its `ProviderIcon-*.svg`, but for Kimi's,
   Codex's and OpenRouter's, from lobe-icons, and opencode's, redrawn from its
   favicon. They now live in
-  [selvedge](https://github.com/Arzaroth/selvedge) (`selvedge::brands`), whose
+  [Inferfolio](https://github.com/Arzaroth/inferfolio) (`inferfolio::brands`), whose
   `assets/providers/NOTICE` carries each one's notice; it is shared with
   remuda.
 

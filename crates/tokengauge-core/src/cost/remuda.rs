@@ -1,5 +1,5 @@
 //! What remuda knows about who spent what: its proxy's request log and its
-//! attribution ledger (`selvedge::usage`), read beside the transcripts.
+//! attribution ledger (`inferfolio::usage`), read beside the transcripts.
 //!
 //! A request Claude Code sent through the proxy is in both its transcript and
 //! the log, under the same ids, so the log adds no tokens for it, only the
@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use selvedge::usage::account_digest;
-use selvedge::usage::ledger::{self, Ledger};
-use selvedge::usage::requests;
+use inferfolio::usage::account_digest;
+use inferfolio::usage::ledger::{self, Ledger};
+use inferfolio::usage::requests;
 
 use super::{Source, UsageEvent, dedup_key};
 use crate::providers::PROVIDERS;
@@ -105,9 +105,9 @@ pub fn attribute(store: &Path, events: &mut [UsageEvent], gaps: &mut Vec<PathBuf
 
 #[cfg(test)]
 mod tests {
-    use selvedge::usage::TokenCounts;
-    use selvedge::usage::ledger::Entry;
-    use selvedge::usage::requests::{Outcome, Request};
+    use inferfolio::usage::TokenCounts;
+    use inferfolio::usage::ledger::Entry;
+    use inferfolio::usage::requests::{Outcome, Request};
 
     use super::*;
     use crate::cost::{Roots, read_checked};

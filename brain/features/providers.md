@@ -124,7 +124,7 @@ Notes:
   is still refused as drift.
 - Provider protocols and `pace.rs` were ported from CodexBar; the
   `upstream-check` skill watches it.
-- Each provider's mark and colour come from `selvedge::brands`, shared with
+- Each provider's mark and colour come from `inferfolio::brands`, shared with
   remuda. `provider_icon` takes its colour from there (a black-and-white brand,
   Grok, Z.ai or opencode, gets `NEUTRAL_HEX`) and its `mark_hex` from the
   brand's `mark_color`: Claude's mark is drawn in its orange, every other one
@@ -149,4 +149,4 @@ Notes:
 - `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax}.rs`
 - `crates/tokengauge-core/src/provider.rs`, `crates/tokengauge-core/src/config.rs` (`ProvidersConfig`)
-- selvedge's `src/brands.rs` and `assets/providers/`
+- Inferfolio's `src/brands.rs` and `assets/providers/`

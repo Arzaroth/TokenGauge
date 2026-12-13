@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- TokenGauge now uses [Inferfolio](https://github.com/Arzaroth/inferfolio)
+  for account IDs, credential metadata, provider marks, plan data and usage
+  records. Existing credentials and usage history need no migration.
+
 ## [0.64.2] - 2026-12-13
 
 ### Fixed

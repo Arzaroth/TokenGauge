@@ -154,7 +154,7 @@ keeping inactive tokens alive are the switcher's job.
   `.claude.json` for the env override, never a PAT's workspace for Codex).
 - A Claude login is an account in an organization: one account on a personal
   plan and a Team seat is two logins, so `accountId` joins `accountUuid` and
-  `organizationUuid` (`selvedge::accounts`, shared with remuda's writer).
+  `organizationUuid` (`inferfolio::accounts`, shared with remuda's writer).
 - Matching follows remuda's order (refresh token, access token, verified
   identity); a digest mismatch is `unverified`, unasked; an unmatched live login
   is its own group and counts in the total only when it cannot be a stored one.
@@ -182,7 +182,7 @@ keeping inactive tokens alive are the switcher's job.
   a token that says `team`; otherwise `seatTier`
   `team_standard` / `team_premium` decides, and no mapping is guessed for
   `team_tier_N`. Without either, the subscription type and an `Nx` tier
-  decide. The rule is `selvedge::plans::team_seat`, shared with remuda. A
+  decide. The rule is `inferfolio::plans::team_seat`, shared with remuda. A
   seat chosen by hand in remuda (`remuda seat`) outranked the profile for one
   release, while the profile read wrong; it went once the user tier was read.
   Codex first shipped
@@ -375,7 +375,7 @@ carry on in, and hours whose print never reached this store. See
   [architecture/distribution.md](architecture/distribution.md).
 - **The updater is selvedge, shared with TailGauge**: both projects had the same
   1,500 lines and fixed the same bug twice. Gaps are fixed there, not worked
-  around here. `selvedge::plans` holds the ALL PLANS arithmetic and the Team seat
+  around here. `inferfolio::plans` holds the ALL PLANS arithmetic and the Team seat
   rule so remuda's page cannot print different figures.
 - **macOS keeps XDG paths**, so installer, binaries and docs name one place on
   every Unix. The `.app` does not self-update (it would break the seal).
@@ -417,7 +417,7 @@ not write into a home.
 account digest, from what remuda writes into its store: its attribution
 ledger (`.attribution.jsonl`) and its proxy's request log
 (`.proxy-requests.jsonl`). Both formats, and the rule for reading the ledger,
-are `selvedge::usage`, shared with the writer. The rule, in order:
+are `inferfolio::usage`, shared with the writer. The rule, in order:
 
 1. a request remuda's proxy logged takes the login the log names;
 2. a Codex request takes the seat its rollout names (`creator_user_id` and

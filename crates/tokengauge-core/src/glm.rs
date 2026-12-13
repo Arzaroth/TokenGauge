@@ -94,7 +94,7 @@ fn tier(raw: &str) -> Option<(&'static str, f64)> {
         "max" => ("Max", "max"),
         _ => return None,
     };
-    Some((name, selvedge::catalog::weight("glm", id)?))
+    Some((name, inferfolio::catalog::weight("glm", id)?))
 }
 
 /// The plan's label and weight: `level` names the tier, and `planName` is

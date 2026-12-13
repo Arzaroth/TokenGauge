@@ -5,6 +5,9 @@ runner: cargo, pnpm and the scripts in `scripts/` are the interface.
 
 ## The gate
 
+The workspace pins Inferfolio and Selvedge by Git release tag. Keep the
+resolved commits in `Cargo.lock` when updating either library.
+
 What CI's `build` and `frontends` jobs run (and the `release` skill runs locally,
 since nothing checks a release commit on master):
 

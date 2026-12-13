@@ -611,6 +611,9 @@ mod tests {
         assert!(!meta.device.machine_id.is_empty());
         assert!(!meta.device.hostname.is_empty());
         assert!(meta.updated_at_ms > 0);
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        let view = inferfolio::snapshot::Snapshot::read(&raw).unwrap();
+        assert_eq!(view.updated_at_ms, Some(meta.updated_at_ms));
 
         let _ = fs::remove_dir_all(&dir);
     }

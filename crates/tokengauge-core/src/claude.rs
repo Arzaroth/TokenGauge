@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
-use selvedge::plans::{MaxPlan, Seat, max_plan, team_seat, tier_multiplier};
+use inferfolio::plans::{MaxPlan, Seat, max_plan, team_seat, tier_multiplier};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -341,7 +341,7 @@ fn claude_json_path() -> PathBuf {
 /// The live login's id as remuda files it: its account in its organization.
 fn account_id(path: &Path) -> Option<String> {
     let account = oauth_account(path)?;
-    Some(selvedge::accounts::claude(
+    Some(inferfolio::accounts::claude(
         &field(&account, "accountUuid")?,
         field(&account, "organizationUuid").as_deref(),
     ))
@@ -795,7 +795,7 @@ fn plan_weight(subscription_type: Option<&str>, tier: Option<&str>) -> Option<f6
         .or_else(|| tier.and_then(tier_multiplier).map(f64::from))
         .or_else(|| {
             (sub.contains("pro") && !["max", "enterprise"].iter().any(|k| sub.contains(k)))
-                .then(|| selvedge::catalog::weight("claude", "pro"))
+                .then(|| inferfolio::catalog::weight("claude", "pro"))
                 .flatten()
         })
 }

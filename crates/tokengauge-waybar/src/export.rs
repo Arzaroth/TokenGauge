@@ -61,7 +61,7 @@ fn load(
     Ok((store, prices))
 }
 
-/// `--usage-json`: the document `selvedge::usage::export` declares, for
+/// `--usage-json`: the document `inferfolio::usage::export` declares, for
 /// remuda's usage page, which draws it and prices nothing itself.
 pub(crate) fn usage(config: &TokenGaugeConfig, since: Option<&str>, by_hour: bool) -> Result<()> {
     let since = parse_since(since)?;

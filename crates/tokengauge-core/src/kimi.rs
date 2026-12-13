@@ -185,7 +185,7 @@ struct UsageResponse {
 }
 
 /// The membership's name and weight against Plus, the way kimi.com sells the
-/// current plans, weighed by `selvedge::catalog`. The older catalog
+/// current plans, weighed by `inferfolio::catalog`. The older catalog
 /// (`GOODS_VERSION_V1`) is named after tempos and sold as no multiple, so it
 /// has no weight. A level not listed reads as sent.
 fn plan(resp: &UsageResponse) -> Option<(String, Option<f64>)> {
@@ -209,10 +209,10 @@ fn plan(resp: &UsageResponse) -> Option<(String, Option<f64>)> {
         ("intermediate", true) => ("Allegretto", None),
         ("advanced", true) => ("Allegro", None),
         ("free", false) => ("Free", None),
-        ("plus", false) => ("Plus", selvedge::catalog::weight("kimi", "plus")),
-        ("pro", false) => ("Pro", selvedge::catalog::weight("kimi", "pro")),
-        ("max", false) => ("Max", selvedge::catalog::weight("kimi", "max")),
-        ("ultra", false) => ("Ultra", selvedge::catalog::weight("kimi", "ultra")),
+        ("plus", false) => ("Plus", inferfolio::catalog::weight("kimi", "plus")),
+        ("pro", false) => ("Pro", inferfolio::catalog::weight("kimi", "pro")),
+        ("max", false) => ("Max", inferfolio::catalog::weight("kimi", "max")),
+        ("ultra", false) => ("Ultra", inferfolio::catalog::weight("kimi", "ultra")),
         _ => return Some((level.to_string(), None)),
     };
     Some((format!("Kimi {name}"), weight))

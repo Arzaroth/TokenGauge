@@ -19,7 +19,7 @@ use super::hour::Hour;
 use crate::cost::pricing::{PriceArchive, PriceTable, month_key};
 use crate::cost::{Source, TokenCounts, UsageEvent};
 use crate::window_history::SharedWindows;
-use selvedge::usage::export::{self as usage_export, Row as UsageRow, TypeCosts, UsageExport};
+use inferfolio::usage::export::{self as usage_export, Row as UsageRow, TypeCosts, UsageExport};
 
 /// The calendar step a history series advances by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

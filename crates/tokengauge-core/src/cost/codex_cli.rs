@@ -487,7 +487,7 @@ pub(super) fn read_file(
                     .as_deref()
                     .filter(|a| !a.is_empty()),
             ) {
-                login = Some(selvedge::usage::account_digest(&format!(
+                login = Some(inferfolio::usage::account_digest(&format!(
                     "{user}__{account}"
                 )));
             }
@@ -704,7 +704,7 @@ mod tests {
         assert_eq!(events[0].session.as_deref(), Some("sess-1"));
         assert_eq!(
             events[0].login,
-            Some(selvedge::usage::account_digest("user-1__acct-1"))
+            Some(inferfolio::usage::account_digest("user-1__acct-1"))
         );
 
         let anonymous = [

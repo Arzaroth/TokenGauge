@@ -38,6 +38,7 @@ pub struct ProvidersConfig {
     pub minimax: Option<bool>,
     pub antigravity: Option<bool>,
     pub muse: Option<bool>,
+    pub local: Option<bool>,
     /// Removed-provider keys (e.g. `[providers.zai]`) left over from older
     /// configs. Captured so `--doctor` can warn instead of silently ignoring.
     #[serde(flatten)]
@@ -471,6 +472,7 @@ claude = true
 # (legacy ZAI_API_TOKEN). Set Z_AI_API_HOST for the China BigModel region.
 # Disabled by default.
 # glm = true
+# local = true
 "#;
     fs::write(path, contents)
         .with_context(|| format!("failed to write config {}", path.display()))?;

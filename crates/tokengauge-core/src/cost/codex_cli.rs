@@ -59,6 +59,7 @@ struct Record {
 
 #[derive(Debug, Deserialize)]
 struct Payload {
+    model_provider: Option<String>,
     #[serde(default, rename = "type")]
     kind: String,
     /// `turn_context` and `session_meta` carry the model in flight.
@@ -399,6 +400,7 @@ pub(super) fn read_file(
     // Set only by a subagent rollout. See trap 6.
     let mut subagent_start: Option<u64> = None;
     let mut login: Option<String> = None;
+    let mut runtime = String::new();
 
     for line in contents.lines() {
         let Ok(record) = serde_json::from_str::<Record>(line) else {
@@ -474,6 +476,9 @@ pub(super) fn read_file(
         };
 
         if record.kind == "session_meta" {
+            if let Some(provider) = &payload.model_provider {
+                runtime.clone_from(provider);
+            }
             if let Some(id) = payload.id.as_deref().filter(|id| !id.is_empty()) {
                 session_id = id.to_string();
             }
@@ -608,7 +613,10 @@ pub(super) fn read_file(
     }
     // The provider is settled by the model, which may have arrived late.
     for event in events[appended_from..].iter_mut() {
-        if let Some(provider) = model_to_provider(&event.model) {
+        if super::local::self_hosted(&runtime, &event.model) {
+            event.provider = "local";
+            event.login = None;
+        } else if let Some(provider) = model_to_provider(&event.model) {
             event.provider = provider;
         }
     }

@@ -1308,7 +1308,7 @@ impl FleetStore {
                         continue;
                     }
                     tokens += bucket.tokens.total();
-                    if let Some(price) = prices.get(&bucket.model) {
+                    if let Some(price) = prices.for_provider(&bucket.provider, &bucket.model) {
                         usd += price.cost(&bucket.tokens);
                     }
                 }
@@ -1393,7 +1393,7 @@ impl FleetStore {
                     .or_insert((TokenCounts::default(), 0, Some(TypeCosts::default())));
                 entry.0.add(&bucket.tokens);
                 entry.1 += bucket.sessions;
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => {
                         if let Some(usd) = entry.2.as_mut() {
                             usd.add(&price.cost_by_type(&bucket.tokens));
@@ -1477,7 +1477,7 @@ impl FleetStore {
                 // A group is one model on one date, so it is priced or it is
                 // not - and an unpriced model has to reach the file as a gap
                 // rather than as a row claiming the tokens were free.
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => {
                         if let Some(usd) = entry.1.as_mut() {
                             *usd += price.cost(&bucket.tokens);
@@ -1550,7 +1550,7 @@ impl FleetStore {
                     .or_insert_with(|| prices.as_of(archive, &month));
                 let entry = out.steps.entry(step.key(date)).or_default();
                 entry.0 += bucket.tokens.total();
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => entry.1 += price.cost(&bucket.tokens),
                     // Counted, not rated. Collected rather than swallowed: the
                     // bar is drawn from the money, so a step carrying one of

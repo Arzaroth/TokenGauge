@@ -386,6 +386,32 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         auth: cursor_auth,
         enabled_in: |c| c.cursor,
     },
+    ProviderMeta {
+        id: "local",
+        label: "Local",
+        cli: None,
+        glyph: "",
+        urls: ProviderUrls {
+            dashboard: None,
+            status: None,
+        },
+        windows: ("Session", "Weekly", "Tertiary"),
+        natively_read: true,
+        fetch: |_| {
+            Ok(vec![ProviderPayload::live(
+                "local",
+                "Pi, Codex, OpenCode",
+                crate::UsageSnapshot::at(chrono::Utc::now()),
+            )])
+        },
+        store: None,
+        auth: || AuthStatus {
+            ok: true,
+            detail: "local transcripts".into(),
+            hint: "",
+        },
+        enabled_in: |c| c.local,
+    },
 ];
 
 /// The row for a provider, or `None` for a name from a config or a snapshot
@@ -411,6 +437,7 @@ pub const PROVIDERS: &[&str] = &[
     "openrouter",
     "opencode",
     "cursor",
+    "local",
 ];
 
 /// The providers a transcript reader can produce events for on its own.
@@ -461,7 +488,11 @@ pub fn provider_icon(label: &str) -> ProviderIcon {
 
 /// Basename slug of the bundled brand SVG for a provider label, if one ships.
 pub fn provider_icon_slug(label: &str) -> Option<&'static str> {
-    inferfolio::brands::brand(provider_meta(label)?.id).map(|b| b.id)
+    let id = provider_meta(label)?.id;
+    if id == "local" {
+        return Some(id);
+    }
+    inferfolio::brands::brand(id).map(|b| b.id)
 }
 
 pub fn provider_urls(provider: &str) -> ProviderUrls {
@@ -911,11 +942,17 @@ fn icon_svg_in(dir: &Path, slug: &str, fill: bool) -> Option<PathBuf> {
     if !fill {
         return path.exists().then_some(path);
     }
-    let brand = inferfolio::brands::brand(slug)?;
-    let svg = brand.svg.replace(
-        "currentColor",
-        brand.mark_color().unwrap_or(PROVIDER_ICON_FG),
-    );
+    let svg = if slug == "local" {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{PROVIDER_ICON_FG}" stroke-width="2"><rect x="4" y="4" width="16" height="13" rx="2"/><path d="M1 20h22M8 9l2 2-2 2m4 0h4"/></svg>"#
+        )
+    } else {
+        let brand = inferfolio::brands::brand(slug)?;
+        brand.svg.replace(
+            "currentColor",
+            brand.mark_color().unwrap_or(PROVIDER_ICON_FG),
+        )
+    };
     if std::fs::read_to_string(&path).is_ok_and(|on_disk| on_disk == svg) {
         return Some(path);
     }
@@ -1051,7 +1088,7 @@ mod tests {
                 meta.id
             );
             assert!(
-                meta.urls.dashboard.is_some(),
+                meta.urls.dashboard.is_some() || meta.id == "local",
                 "{}: no dashboard, so middle-click does nothing",
                 meta.id
             );
@@ -1094,6 +1131,7 @@ mod tests {
                 "deepseek" => config.deepseek = Some(true),
                 "minimax" => config.minimax = Some(true),
                 "muse" => config.muse = Some(true),
+                "local" => config.local = Some(true),
                 other => panic!("{other} has no field in this test - add it with the row"),
             }
             assert_eq!(
@@ -1182,6 +1220,9 @@ mod tests {
     /// publish nothing and read as a machine that had gone quiet.
     #[test]
     fn only_the_transcript_backed_providers_claim_to_be_native() {
-        assert_eq!(natively_read(), vec!["codex", "claude", "kimi", "grok"]);
+        assert_eq!(
+            natively_read(),
+            vec!["codex", "claude", "kimi", "grok", "local"]
+        );
     }
 }

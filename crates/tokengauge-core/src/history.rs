@@ -182,7 +182,11 @@ pub fn history_panel(
     if !unpriced.is_empty() {
         notes.push(unpriced_note(&unpriced));
     }
-    if let (Some(earliest), Some(oldest)) = (archive.earliest(), month_starts(today, 12).first()) {
+    if provider.eq_ignore_ascii_case("local") {
+        notes.push(crate::i18n::tr("Local history shows tokens").into());
+    } else if let (Some(earliest), Some(oldest)) =
+        (archive.earliest(), month_starts(today, 12).first())
+    {
         let oldest_key = crate::cost::pricing::month_key(*oldest);
         if oldest_key.as_str() < earliest {
             notes.push(format!(
@@ -259,7 +263,17 @@ fn build_series(
     let walk = store.totals_by_step(provider, (from, today), offset, step, prices, archive);
     let totals = walk.steps;
 
-    let peak = totals.values().map(|(_, usd)| *usd).fold(0.0_f64, f64::max);
+    let quantity = |tokens: u64, usd: f64| {
+        if provider.eq_ignore_ascii_case("local") {
+            tokens as f64
+        } else {
+            usd
+        }
+    };
+    let peak = totals
+        .values()
+        .map(|&(tokens, usd)| quantity(tokens, usd))
+        .fold(0.0_f64, f64::max);
     let last = starts.len().saturating_sub(1);
 
     let points: Vec<HistoryPoint> = starts
@@ -289,7 +303,11 @@ fn build_series(
                 key,
                 usd: money(usd),
                 tokens: format_tokens(tokens),
-                fraction: if peak > 0.0 { usd / peak } else { 0.0 },
+                fraction: if peak > 0.0 {
+                    quantity(tokens, usd) / peak
+                } else {
+                    0.0
+                },
                 partial,
                 tone: if partial { Tone::Dim } else { Tone::Normal },
             }

@@ -564,6 +564,16 @@ impl PriceTable {
         self.models.is_empty()
     }
 
+    pub(crate) fn for_provider(&self, provider: &str, model: &str) -> Option<&ModelPrice> {
+        static LOCAL: std::sync::LazyLock<ModelPrice> =
+            std::sync::LazyLock::new(ModelPrice::default);
+        if provider.eq_ignore_ascii_case("local") {
+            Some(&LOCAL)
+        } else {
+            self.get(model)
+        }
+    }
+
     pub fn get(&self, model: &str) -> Option<&ModelPrice> {
         let lower = model.to_lowercase();
         price_candidates(&lower)

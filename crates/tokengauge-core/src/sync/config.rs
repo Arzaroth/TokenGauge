@@ -21,6 +21,7 @@ use crate::{edit_config_file, ensure_table, natively_read, sync};
 pub struct SyncProvidersConfig {
     pub claude: Option<bool>,
     pub codex: Option<bool>,
+    pub local: Option<bool>,
     #[serde(flatten)]
     pub unknown: HashMap<String, toml::Value>,
 }
@@ -36,6 +37,7 @@ impl SyncProvidersConfig {
             .filter(|name| match name.to_ascii_lowercase().as_str() {
                 "claude" => self.claude.unwrap_or(true),
                 "codex" => self.codex.unwrap_or(true),
+                "local" => self.local.unwrap_or(true),
                 _ => true,
             })
             .map(|name| name.to_lowercase())

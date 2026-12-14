@@ -25,6 +25,7 @@ pub mod claude_code;
 pub mod codex_cli;
 pub mod grok_cli;
 pub mod kimi_cli;
+mod local;
 pub mod pricing;
 pub mod remuda;
 
@@ -244,6 +245,20 @@ pub struct TranscriptRead {
     pub gaps: Vec<PathBuf>,
 }
 
+impl TranscriptRead {
+    pub(crate) fn with_local(mut self, providers: &crate::ProvidersConfig) -> Self {
+        if providers.is_enabled("local") {
+            if providers.enabled_providers() == ["local"] {
+                self.events.retain(|event| event.provider == "local");
+            }
+            local::read(&mut self);
+        } else {
+            self.events.retain(|event| event.provider != "local");
+        }
+        self
+    }
+}
+
 /// Read every transcript in the window.
 pub fn read_window(today: NaiveDate, remuda: Option<PathBuf>) -> TranscriptRead {
     read_checked(&Roots::with_remuda(remuda), window_start(today))
@@ -288,6 +303,10 @@ pub fn rate_with_prices(
 ) -> (NativeCostReport, pricing::PriceTable) {
     if events.is_empty() {
         return (NativeCostReport::default(), pricing::PriceTable::default());
+    }
+    if events.iter().all(|e| e.provider == "local") {
+        let prices = pricing::PriceTable::default();
+        return (build_report(events, &prices, today), prices);
     }
     let (prices, source) = pricing::load_with_source(cache_file, timeout, true);
     let report = build_report(events, &prices, today);
@@ -498,7 +517,7 @@ pub fn build_report(
         .unwrap_or_else(|| Utc::now() - ChronoDuration::days(WEEKLY_HISTORY_DAYS as i64));
 
     for event in events {
-        let usd = match prices.get(&event.model) {
+        let usd = match prices.for_provider(event.provider, &event.model) {
             Some(price) if event.one_request => price
                 .at_tier(event.service_tier)
                 .cost_of_request(&event.tokens),

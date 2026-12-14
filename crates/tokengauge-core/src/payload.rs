@@ -421,6 +421,7 @@ impl Default for TokenGaugeConfig {
                 minimax: None,
                 antigravity: None,
                 muse: None,
+                local: None,
                 unknown: HashMap::new(),
             },
             cost_source: CostSource::default(),

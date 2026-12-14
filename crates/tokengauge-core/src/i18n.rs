@@ -512,6 +512,15 @@ const FRENCH: &[(&str, &str)] = &[
     ("Quit", "Quitter"),
     ("Hide (Esc)", "Masquer (Échap)"),
     ("Settings", "Réglages"),
+    (
+        "Local history shows tokens",
+        "L’historique local affiche les jetons",
+    ),
+    (
+        "No local usage yet",
+        "Aucune utilisation locale pour le moment",
+    ),
+    ("Self-hosted", "Auto-hébergé"),
     ("Details", "Détails"),
     ("Overview", "Vue d’ensemble"),
     ("Start session", "Démarrer une session"),

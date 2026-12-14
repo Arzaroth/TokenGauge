@@ -295,7 +295,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
         row.credits.map(|b| (b, row.credit_unit)),
         row.credit_limit.as_ref(),
     );
-    if !cost_rows.is_empty() {
+    if !cost_rows.is_empty() && !row.provider.eq_ignore_ascii_case("local") {
         out.push(Section {
             id: "cost",
             title: tr("COST").into(),
@@ -347,6 +347,23 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
         }
     }
 
+    if row.provider.eq_ignore_ascii_case("local") {
+        if out.is_empty() {
+            out.push(Section {
+                id: "status",
+                title: tr("STATUS").into(),
+                kind: SectionKind::Rows,
+                rows: vec![PanelRow::new(tr("No local usage yet"), "")],
+                group: None,
+                note: None,
+            });
+        }
+        for section in &mut out {
+            for line in &mut section.rows {
+                line.suffix.clear();
+            }
+        }
+    }
     out
 }
 
@@ -681,7 +698,11 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
             );
         } else if lines.is_empty() {
             lines.push(OverviewLine::message(
-                tr("No limits reported"),
+                if row.provider.eq_ignore_ascii_case("local") {
+                    tr("Self-hosted")
+                } else {
+                    tr("No limits reported")
+                },
                 "",
                 Tone::Dim,
             ));

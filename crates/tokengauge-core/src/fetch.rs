@@ -494,7 +494,7 @@ fn native_costs(
         mut events,
         since,
         gaps,
-    } = cost::read_window(today, config.credentials.store_root());
+    } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
     let outcome = sync::refresh(config, &events, since, &gaps);
     outcome.left_out.drop_from(&mut events);
     events.retain(|event| !outcome.held.contains(&event.provider));
@@ -576,7 +576,7 @@ fn missing_providers(report: &NativeCostReport, enabled: &[&str]) -> HashSet<Str
     enabled
         .iter()
         .map(|p| p.to_lowercase())
-        .filter(|p| !report.costs.contains_key(p))
+        .filter(|p| p != "local" && !report.costs.contains_key(p))
         .collect()
 }
 

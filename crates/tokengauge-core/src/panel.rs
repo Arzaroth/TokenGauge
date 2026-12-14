@@ -296,12 +296,20 @@ pub struct SyncNote {
 /// rather than emitted empty, so a frontend can render the list blindly.
 pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     let mut out = Vec::new();
+    let local = row.provider.eq_ignore_ascii_case("local");
 
     if !row.credentials.is_empty() {
         out.extend(credential_sections(&row.credentials, options));
     } else {
         // First, because it says whether to believe anything under it.
-        let status = status_rows(row, None);
+        let mut status = status_rows(row, None);
+        if local {
+            if let Some(note) = row.cost.as_ref().and_then(|cost| cost.sync_note.as_ref()) {
+                status.push(sync_row(note));
+            } else if status.is_empty() && row.cost.is_none() {
+                status.push(PanelRow::new(tr("No local usage yet"), ""));
+            }
+        }
         if !status.is_empty() {
             out.push(Section {
                 id: "status",
@@ -329,12 +337,16 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     // A provider can have one without the other: a plan sells a window and a
     // reader prices its transcripts, while a prepaid provider sells a balance
     // and writes nothing to read.
-    let cost_rows = cost_rows(
-        row.cost.as_ref(),
-        row.credits.map(|b| (b, row.credit_unit)),
-        row.credit_limit.as_ref(),
-    );
-    if !cost_rows.is_empty() && !row.provider.eq_ignore_ascii_case("local") {
+    let cost_rows = if local {
+        Vec::new()
+    } else {
+        cost_rows(
+            row.cost.as_ref(),
+            row.credits.map(|b| (b, row.credit_unit)),
+            row.credit_limit.as_ref(),
+        )
+    };
+    if !cost_rows.is_empty() {
         out.push(Section {
             id: "cost",
             title: tr("COST").into(),
@@ -346,7 +358,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     }
 
     if let Some(cost) = row.cost.as_ref() {
-        let days = day_rows(cost);
+        let days = day_rows(cost, local);
         if !days.is_empty() {
             out.push(Section {
                 id: "tokens_by_day",
@@ -358,7 +370,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let models = model_rows(cost);
+        let models = model_rows(cost, local);
         if !models.is_empty() {
             out.push(Section {
                 id: "tokens_by_model",
@@ -373,7 +385,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let devices = device_rows(cost);
+        let devices = device_rows(cost, local);
         if !devices.is_empty() {
             out.push(Section {
                 id: "tokens_by_device",
@@ -386,23 +398,6 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
         }
     }
 
-    if row.provider.eq_ignore_ascii_case("local") {
-        if out.is_empty() {
-            out.push(Section {
-                id: "status",
-                title: tr("STATUS").into(),
-                kind: SectionKind::Rows,
-                rows: vec![PanelRow::new(tr("No local usage yet"), "")],
-                group: None,
-                note: None,
-            });
-        }
-        for section in &mut out {
-            for line in &mut section.rows {
-                line.suffix.clear();
-            }
-        }
-    }
     out
 }
 
@@ -412,7 +407,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
 
 /// Present exactly when this provider is fleet-merged, which is what makes a
 /// mixed per-provider setup readable without inventing a marker for it.
-fn device_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn device_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     let max = cost.by_device.first().map(|d| d.tokens).unwrap_or(0);
     let now_ms = crate::now_ms();
     cost.by_device
@@ -423,6 +418,9 @@ fn device_rows(cost: &CostInfo) -> Vec<PanelRow> {
             // and on waybar and GNOME never a tooltip either. A marker put
             // anywhere else is invisible on every surface, so it rides here.
             r.suffix = match () {
+                _ if local && device.partial => tr("partial").into(),
+                _ if local && !device.is_local => ago(device.updated_at_ms, now_ms),
+                _ if local => String::new(),
                 _ if device.partial => tf!("{usd} · partial", usd = money(device.usd)),
                 _ if !device.is_local => {
                     format!(
@@ -1420,7 +1418,7 @@ fn spend_rows(cost: &CostInfo) -> Vec<PanelRow> {
 // Tokens by day
 // ---------------------------------------------------------------------------
 
-fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn day_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     // "Today" is the newest entry rather than the wall clock: the core always
     // ends the window on the current date, and a long-running shell that
     // compared against `now` would keep the marker on yesterday past midnight.
@@ -1446,7 +1444,9 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
                 },
                 format_tokens(day.tokens),
             );
-            r.suffix = money(day.usd);
+            if !local {
+                r.suffix = money(day.usd);
+            }
             r.fraction = Some(if max > 0 {
                 day.tokens as f64 / max as f64
             } else {
@@ -1454,15 +1454,17 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
             });
             r.emphasized = is_today;
             r.tooltip = format!(
-                "{}\n{}\n${:.2}",
+                "{}\n{}",
                 long_date_label(&day.date),
-                tf!("{count} tokens", count = exact_tokens(day.tokens)),
-                day.usd
+                tf!("{count} tokens", count = exact_tokens(day.tokens))
             );
-            if let Some(split) = model_breakdown(&day.by_model) {
+            if !local {
+                r.tooltip.push_str(&format!("\n${:.2}", day.usd));
+            }
+            if let Some(split) = model_breakdown(&day.by_model, local) {
                 r.tooltip.push_str(&split);
             }
-            if let Some(split) = device_breakdown(&day.by_device) {
+            if let Some(split) = device_breakdown(&day.by_device, local) {
                 r.tooltip.push_str(&split);
             }
             r
@@ -1474,7 +1476,7 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
 // Tokens by model
 // ---------------------------------------------------------------------------
 
-fn model_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn model_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     let mut models: Vec<&ModelCost> = cost.monthly_models.iter().collect();
     models.sort_by_key(|m| std::cmp::Reverse(m.tokens));
     let max = models.first().map(|m| m.tokens).unwrap_or(0);
@@ -1483,13 +1485,15 @@ fn model_rows(cost: &CostInfo) -> Vec<PanelRow> {
         .into_iter()
         .map(|m| {
             let mut r = PanelRow::new(model_label(&m.model), format_tokens(m.tokens));
-            r.suffix = money(m.usd);
+            if !local {
+                r.suffix = money(m.usd);
+            }
             r.fraction = Some(if max > 0 {
                 m.tokens as f64 / max as f64
             } else {
                 0.0
             });
-            r.tooltip = model_tooltip(m);
+            r.tooltip = model_tooltip(m, local);
             r
         })
         .collect()
@@ -1517,9 +1521,11 @@ fn breakdown(title: &str, rows: &[BreakdownRow]) -> Option<String> {
 
     let mut out = format!("\n\n{title}");
     for (label, tokens, usd, note) in rows {
-        out.push_str(&format!(
-            "\n{label:<lw$}  {tokens:>tw$}  ·  {usd:>mw$}{note}"
-        ));
+        out.push_str(&format!("\n{label:<lw$}  {tokens:>tw$}"));
+        if !usd.is_empty() {
+            out.push_str(&format!("  ·  {usd:>mw$}"));
+        }
+        out.push_str(note);
     }
     Some(out)
 }
@@ -1529,14 +1535,14 @@ fn breakdown(title: &str, rows: &[BreakdownRow]) -> Option<String> {
 /// `by_device` is empty unless the fleet has more than one machine in it, and
 /// that decision lives in `fetch::attach_fleet` rather than here: a split of one
 /// restates the row it hangs off.
-fn device_breakdown(devices: &[DeviceCost]) -> Option<String> {
+fn device_breakdown(devices: &[DeviceCost], local: bool) -> Option<String> {
     let rows: Vec<BreakdownRow> = devices
         .iter()
         .map(|d| {
             (
                 d.label.clone(),
                 format_tokens(d.tokens),
-                money(d.usd),
+                if local { String::new() } else { money(d.usd) },
                 if d.partial { tr("  · partial") } else { "" },
             )
         })
@@ -1546,14 +1552,14 @@ fn device_breakdown(devices: &[DeviceCost]) -> Option<String> {
 
 /// Which models spent a day, under the day it splits. Capped and ordered by
 /// `DayModelCost::top` before it ever reaches here.
-fn model_breakdown(models: &[DayModelCost]) -> Option<String> {
+fn model_breakdown(models: &[DayModelCost], local: bool) -> Option<String> {
     let rows: Vec<BreakdownRow> = models
         .iter()
         .map(|m| {
             (
                 model_label(&m.model),
                 format_tokens(m.tokens),
-                money(m.usd),
+                if local { String::new() } else { money(m.usd) },
                 "",
             )
         })
@@ -1561,7 +1567,7 @@ fn model_breakdown(models: &[DayModelCost]) -> Option<String> {
     breakdown(tr("By model"), &rows)
 }
 
-fn model_tooltip(m: &ModelCost) -> String {
+fn model_tooltip(m: &ModelCost, local: bool) -> String {
     let mut lines = vec![m.model.clone()];
     // The split only reaches the snapshot from ccusage 16+; older caches carry
     // zeroes, and a breakdown adding up to nothing is worse than none.
@@ -1583,9 +1589,11 @@ fn model_tooltip(m: &ModelCost) -> String {
     } else {
         lines.push(tf!("{count} tokens", count = exact_tokens(m.tokens)));
     }
-    lines.push(tf!("{usd} this month", usd = format!("${:.2}", m.usd)));
+    if !local {
+        lines.push(tf!("{usd} this month", usd = format!("${:.2}", m.usd)));
+    }
     let mut out = lines.join("\n");
-    if let Some(split) = device_breakdown(&m.by_device) {
+    if let Some(split) = device_breakdown(&m.by_device, local) {
         out.push_str(&split);
     }
     out

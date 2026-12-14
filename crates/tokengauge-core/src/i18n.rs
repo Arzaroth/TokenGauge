@@ -261,6 +261,7 @@ const FRENCH: &[(&str, &str)] = &[
         "Some local transcripts could not be read",
         "Certaines transcriptions locales sont illisibles",
     ),
+    ("partial", "partiel"),
     ("{usd} · partial", "{usd} · partiel"),
     ("  · partial", "  · partiel"),
     ("This machine", "Cette machine"),

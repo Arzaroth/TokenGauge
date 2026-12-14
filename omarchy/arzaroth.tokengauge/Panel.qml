@@ -220,7 +220,7 @@ Panel {
 
     property var entry: null
     property color ink: root.foreground
-    property color glyphColor: root.accentColor
+    property color glyphColor: root.overview ? Commons.Color.accent : root.accentColor
     property real size: Style.font.body
 
     width: size
@@ -692,11 +692,11 @@ Panel {
             foreground: root.foreground
             fontFamily: root.fontFamily
 
-            iconComponent: root.overview ? null : brandIcon
+            iconComponent: brandIcon
             Component {
               id: brandIcon
               BrandMark {
-                entry: root.provider
+                entry: root.overview ? ({glyph: "󰓅"}) : root.provider
                 ink: root.markColor
                 glyphColor: root.accentColor
                 size: Style.font.display
@@ -858,16 +858,27 @@ Panel {
                   ink: summary.modelData.mark_color || root.foreground
                   size: Style.font.title
                 }
-                Text {
+                RowLayout {
                   Layout.fillWidth: true
-                  textFormat: Text.PlainText
-                  text: (summary.modelData.label || summary.modelData.provider) + (summary.modelData.plan_label ? "  " + summary.modelData.plan_label : "")
-                  color: summary.reveal ? Commons.Color.accent : root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: true
-                  elide: Text.ElideRight
+                  spacing: Style.space(8)
                   TapHandler { onTapped: root.viewDetails(summary.index) }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: summary.modelData.label || summary.modelData.provider
+                    color: summary.reveal ? Commons.Color.accent : root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    font.bold: true
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: summary.modelData.plan_label || ""
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
                 }
                 PanelActionButton {
                   opacity: summary.reveal || summary.pinned ? 1 : 0

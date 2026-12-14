@@ -44,10 +44,6 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-  # The desktop frontends install separately from the binary, so a syntax error
-  # in one of them ships without any Rust job noticing. qmllint resolves no
-  # imports here (Kirigami, Plasma and Quickshell are not installed) and exits 0
-  # on the resulting warnings - it is the syntax that is being checked.
   frontends:
     runs-on: ubuntu-latest
     steps:
@@ -85,32 +81,7 @@ jobs:
         run: scripts/build.sh
 
       - name: Lint QML
-        run: |
-          shopt -s globstar nullglob
-          files=(plasma/**/*.qml omarchy/**/*.qml)
-          if [[ ${#files[@]} -eq 0 ]]; then
-            echo "no QML found - the glob has gone stale" >&2
-            exit 1
-          fi
-          # Every import here is unresolvable in CI - Kirigami, Plasma and
-          # Quickshell are not installed - and some qmllint builds exit
-          # non-zero on those warnings while others exit 0. So the exit code
-          # is not the signal: a `[syntax]` diagnostic is. That is the failure
-          # that actually ships, since a frontend with a syntax error loads as
-          # a blank panel.
-          set +e
-          out=$(/usr/lib/qt6/bin/qmllint "${files[@]}" 2>&1)
-          status=$?
-          set -e
-          echo "$out"
-          if [[ $status -eq 126 || $status -eq 127 ]]; then
-            echo "::error::qmllint could not be run (exit $status)"
-            exit 1
-          fi
-          if grep -q '\[syntax\]' <<<"$out"; then
-            echo "::error::QML syntax error - see the [syntax] diagnostics above"
-            exit 1
-          fi
+        run: python3 tests/qml/lint.py
 
       # qmllint reads the files; this runs them. It loads each frontend's data
       # layer in a plain QML runtime with the desktop imports stubbed, and

@@ -260,6 +260,9 @@ impl App {
         let Event::Key(key) = event::read()? else {
             return Ok(());
         };
+        if key.kind == event::KeyEventKind::Release {
+            return Ok(());
+        }
         // An overlay owns the keyboard while it is up. The sync screen includes
         // `q`, because it has text fields and a typed `q` must not quit.
         match &mut self.state.overlay {
@@ -293,9 +296,9 @@ impl App {
             return Ok(());
         }
         if matches!(key.code, KeyCode::Char('r')) && self.pending_refresh.is_none() {
-            self.state.status_message = Some(tr("Refreshing…").into());
             self.pending_refresh = Some(spawn_refresh(self.config_override.clone(), true));
         }
+        self.state.status_message = None;
         let tab = self.state.active_tab;
         match key.code {
             KeyCode::Char('o') | KeyCode::Enter
@@ -394,7 +397,9 @@ impl App {
             Ok(refresh) => {
                 self.state.rows = refresh.rows;
                 self.state.errors = refresh.errors;
-                self.state.panel = refresh.panel;
+                if let Ok(config) = load_config(self.config_override.clone()) {
+                    self.state.panel = config.panel;
+                }
                 self.state.last_error = None;
             }
             Err(error) => {
@@ -422,7 +427,6 @@ impl App {
         }
         self.state.clamp_active_tab();
         self.state.last_refresh = Instant::now();
-        self.state.status_message = None;
     }
 
     /// Asks again before opening: the flag is up to 15s old, and `remuda open`

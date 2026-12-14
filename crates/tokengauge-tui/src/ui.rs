@@ -918,17 +918,10 @@ fn render_errors(frame: &mut Frame, area: Rect, state: &AppState) {
 // ---------------------------------------------------------------------------
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing: bool) {
-    let status_text = if is_refreshing {
-        tr("refreshing")
-    } else {
-        state.status_message.as_deref().unwrap_or(tr("idle"))
-    };
-    let status_color = if is_refreshing {
-        hex_to_color(&theme().yellow)
-    } else if state.status_message.is_some() {
-        Color::Yellow
-    } else {
-        Color::DarkGray
+    let (status_text, status_color) = match state.status_message.as_deref() {
+        Some(message) => (message, Color::Yellow),
+        None if is_refreshing => (tr("refreshing"), hex_to_color(&theme().yellow)),
+        None => (tr("idle"), Color::DarkGray),
     };
 
     let key = Style::default()
@@ -977,14 +970,25 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
         Span::styled("  ", sep),
         Span::styled("q", key),
         Span::styled(format!(" {}", tr("quit")), dim_s),
-        Span::styled("  ·  ", sep),
-        Span::styled(
-            status_text,
-            Style::default()
-                .fg(status_color)
-                .add_modifier(Modifier::BOLD),
-        ),
     ]);
+    let status = Span::styled(
+        status_text,
+        Style::default()
+            .fg(status_color)
+            .add_modifier(Modifier::BOLD),
+    );
+    let divider = Span::styled("  ·  ", sep);
+    let width = spans.iter().map(Span::width).sum::<usize>() + divider.width() + status.width();
+    if width > usize::from(area.width) && state.status_message.is_some() {
+        spans = vec![
+            status,
+            divider,
+            Span::styled("?", key),
+            Span::styled(format!(" {}", tr("help")), dim_s),
+        ];
+    } else {
+        spans.extend([divider, status]);
+    }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 

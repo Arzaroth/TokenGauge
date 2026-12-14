@@ -11,7 +11,15 @@ Item {
     Check { id: check; name: "plasma" }
     Widget.Service { id: service; binary: "tokengauge-waybar"; refreshSecs: 600 }
 
-    Component.onCompleted: check.run("fixtures/panel.json", function (panelJson) {
+    property string panelJson
+    property var delayed
+    property var overview
+    Component.onCompleted: check.run("fixtures/panel.json", function (json) {
+        panelJson = json
+        return startChecks()
+    })
+
+    function startChecks() {
         // Before any answer, an empty snapshot rather than a missing one, so
         // every binding under it resolves instead of throwing.
         check.equal("an empty snapshot, not a null one", service.snapshot.rows.length, 0)
@@ -35,6 +43,8 @@ Item {
         check.ok("nothing unquoted broke out", line.indexOf("; rm ") === -1)
 
         watch.answer(panelJson, "", 0)
+        var initial = Registry.running.find(p => !p.commandLine.includes("--wait-change"))
+        if (initial) initial.answer(panelJson, "", 0)
 
         // The answer landed and the source was released, so the next arming is
         // not refused by the guard that stops two waits overlapping.
@@ -98,15 +108,20 @@ Item {
             opened.answer(panelJson, "", 0)
         }
         service.live = false
+        delayed = Registry.running.find(p => !p.commandLine.includes("--panel-opened"))
 
         Registry.clear()
-        service.action("--set-primary 'codex'")
+        service.setPrimary("codex")
         var pinned = Registry.find("--set-primary")
         check.ok("repinning ran a command", pinned !== null)
         if (pinned) {
             check.ok("the read is chained behind it",
                      pinned.commandLine.indexOf("--json") > pinned.commandLine.indexOf("--set-primary"))
-            pinned.answer(panelJson, "", 0)
+            var codex = JSON.parse(panelJson)
+            codex.primary = "codex"
+            pinned.answer(JSON.stringify(codex), "", 0)
+            check.equal("details can select Claude", service.providerIndex("Claude", service.pinnedIndex), 0)
+            check.equal("the bar still follows Codex", service.pinnedIndex, 1)
         }
 
         // The recording carries the binary's defaults.
@@ -123,21 +138,29 @@ Item {
         check.equal("switch before the command answers", service.panelOptions.overview, true)
         var save = Registry.find("overview=true")
         check.ok("saving overview in the background", save !== null)
-        var overview = JSON.parse(panelJson)
+        overview = JSON.parse(panelJson)
         overview.panel_options.overview = true
         service.setPanel("overview", "false")
         check.equal("switch back while saving", service.panelOptions.overview, false)
         check.equal("only one save in flight", Registry.find("overview=false"), null)
         save.answer(JSON.stringify(overview), "", 0)
         check.equal("the first reply cannot switch views", service.panelOptions.overview, false)
-        service.saveOverview()
+        return confirmQueuedView
+    }
+
+    function confirmQueuedView() {
         Registry.find("overview=false").answer(panelJson, "", 0)
         check.equal("latest choice saved", service.pendingOverview, null)
+        if (delayed) delayed.answer(JSON.stringify(overview), "", 0)
+        check.equal("a delayed refresh cannot undo a write", service.panelOptions.overview, false)
         Registry.clear()
         service.setPanel("overview", "true")
         service.setPanel("overview", "false")
         Registry.find("overview=true").answer("", "snapshot failed", 1)
-        service.saveOverview()
+        return confirmRetry
+    }
+
+    function confirmRetry() {
         var restore = Registry.find("overview=false")
         check.ok("write the queued choice even if the previous snapshot failed", restore !== null)
         if (restore) restore.answer(panelJson, "", 0)
@@ -207,5 +230,5 @@ Item {
             check.ok("unreadable output is reported", service.lastError.indexOf("parse error") === 0)
             check.equal("and the last good snapshot stays", service.snapshot.rows.length, 2)
         }
-    })
+    }
 }

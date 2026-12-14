@@ -341,7 +341,7 @@ Item {
                 Layout.fillWidth: true
             }
             PlasmaComponents.ToolButton {
-                opacity: headerHover.hovered || activeFocus ? 1 : 0
+                opacity: Kirigami.Settings.tabletMode || headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "view-refresh"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Refresh")
@@ -355,7 +355,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
-                opacity: headerHover.hovered || activeFocus || full.historyOpen ? 1 : 0
+                opacity: Kirigami.Settings.tabletMode || headerHover.hovered || activeFocus || full.historyOpen ? 1 : 0
                 icon.name: "view-statistics"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("History")
@@ -367,7 +367,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
-                opacity: headerHover.hovered || activeFocus ? 1 : 0
+                opacity: Kirigami.Settings.tabletMode || headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "system-users"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Open remuda")
@@ -378,7 +378,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
-                opacity: headerHover.hovered || activeFocus ? 1 : 0
+                opacity: Kirigami.Settings.tabletMode || headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "list-add"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Add an account in remuda")
@@ -488,7 +488,7 @@ Item {
                         id: summary
                         visible: full.overview
                         required property var modelData
-                        readonly property bool pinned: String(root.snapshot.primary || "").toLowerCase() === modelData.provider.toLowerCase()
+                        readonly property bool pinned: String(root.primary || "").toLowerCase() === modelData.provider.toLowerCase()
                         Layout.fillWidth: true
                         HoverHandler { id: zone }
                         Kirigami.Separator { Layout.fillWidth: true }
@@ -506,7 +506,7 @@ Item {
                                 }
                             }
                             PlasmaComponents.ToolButton {
-                                opacity: summary.pinned || zone.hovered || activeFocus ? 1 : 0
+                                opacity: Kirigami.Settings.tabletMode || summary.pinned || zone.hovered || activeFocus ? 1 : 0
                                 icon.name: summary.pinned ? "rating" : "rating-unrated"
                                 text: root.t("Pin to bar")
                                 display: QQC2.AbstractButton.IconOnly
@@ -540,7 +540,7 @@ Item {
                                     Layout.preferredWidth: line.metered ? Kirigami.Units.gridUnit * 2.5 : -1
                                     textFormat: Text.PlainText
                                     text: line.modelData.value
-                                    opacity: !line.metered || zone.hovered || detail.activeFocus || line.modelData.tone === "critical" ? 1 : 0
+                                    opacity: Kirigami.Settings.tabletMode || !line.metered || zone.hovered || detail.activeFocus || line.modelData.tone === "critical" ? 1 : 0
                                     color: root.toneColor(line.modelData.tone)
                                     horizontalAlignment: Text.AlignRight
                                 }
@@ -938,16 +938,16 @@ Item {
                 PlasmaComponents.RadioButton {
                     visible: full.settingsOpen
                     text: root.t("Highest usage")
-                    checked: !root.snapshot.primary
-                    onToggled: if (checked) root.action("--set-primary highest")
+                    checked: !root.primary
+                    onToggled: if (checked) root.pin("highest")
                 }
                 Repeater {
                     model: full.settingsOpen ? root.rows : []
                     PlasmaComponents.RadioButton {
                         required property var modelData
                         text: modelData.label || modelData.provider
-                        checked: root.snapshot.primary === modelData.provider.toLowerCase()
-                        onToggled: if (checked) root.action("--set-primary " + modelData.provider.toLowerCase())
+                        checked: root.primary === modelData.provider.toLowerCase()
+                        onToggled: if (checked) root.pin(modelData.provider)
                     }
                 }
                 Kirigami.Separator {

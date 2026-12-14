@@ -131,6 +131,14 @@ pub(crate) fn json_snapshot(
                         .map(|p| serde_json::Value::from(p.to_string_lossy().into_owned()))
                         .unwrap_or(serde_json::Value::Null),
                 );
+                map.insert(
+                    "overview".into(),
+                    serde_json::json!(tokengauge_core::panel::overview(r)),
+                );
+                map.insert(
+                    "can_launch".into(),
+                    config.launch.command(&r.provider).is_some().into(),
+                );
                 map.insert("glyph".into(), icon.glyph.into());
                 // What the refresh control says on hover. Resolved on every
                 // render like the reset countdowns, for the same reason: the
@@ -158,10 +166,14 @@ pub(crate) fn json_snapshot(
                 // The panel layout, resolved once in the core. Every frontend
                 // that draws a panel walks this list rather than deciding its
                 // own section order, labels and number formatting.
+                let panel = tokengauge_core::panel_spec(r, &config.panel);
+                map.insert(
+                    "token_tabs".into(),
+                    serde_json::json!(tokengauge_core::panel::token_tabs(&panel)),
+                );
                 map.insert(
                     "panel".into(),
-                    serde_json::to_value(tokengauge_core::panel_spec(r, &config.panel))
-                        .unwrap_or_default(),
+                    serde_json::to_value(panel).unwrap_or_default(),
                 );
                 // The second screen: every range resolved, so switching one is
                 // a click in an open pane rather than another `--json`.
@@ -244,6 +256,7 @@ pub(crate) fn json_snapshot(
         // already drawn with them; this is only so a toggle reads its state.
         "strings": tokengauge_core::i18n::strings(),
         "panel_options": {
+            "overview": config.panel.overview,
             "active_credential_only": config.panel.active_credential_only,
             "plans_total": config.panel.plans_total,
             "language": config.panel.language,

@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 MouseArea {
     id: compact
 
-    readonly property var row: root.rows.length > 0 ? root.rows[root.selectedIndex] : null
+    readonly property var row: root.selRow
     readonly property var bar: root.bar(row)
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
 

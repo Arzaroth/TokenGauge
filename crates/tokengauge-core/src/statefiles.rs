@@ -318,24 +318,39 @@ pub fn notify_state_path(cache_file: &Path) -> PathBuf {
 
 /// Marks that the one-time history backfill has been attempted.
 ///
-/// Its presence is the whole state, and it is written whether the read found
-/// anything or not: a machine with no transcripts to backfill must not re-walk
-/// the whole tree on every fetch forever looking for them.
+/// Timestamp-only markers predate Local and cover the original readers.
 pub fn backfill_marker_path(cache_file: &Path) -> PathBuf {
     let parent = cache_file.parent().unwrap_or_else(|| Path::new("."));
     parent.join("tokengauge-backfilled")
 }
 
-pub fn backfill_done(cache_file: &Path) -> bool {
-    backfill_marker_path(cache_file).exists()
+fn backfill_coverage(cache_file: &Path) -> (bool, bool) {
+    let Ok(stamp) = fs::read_to_string(backfill_marker_path(cache_file)) else {
+        return (false, false);
+    };
+    let local = stamp.lines().any(|line| line == "local");
+    (!local || stamp.lines().any(|line| line == "cloud"), local)
 }
 
-pub fn mark_backfilled(cache_file: &Path) {
+pub fn backfill_done(cache_file: &Path, providers: &[&str]) -> bool {
+    let (cloud, local) = backfill_coverage(cache_file);
+    (cloud || providers == ["local"]) && (local || !providers.contains(&"local"))
+}
+
+pub fn mark_backfilled(cache_file: &Path, providers: &[&str]) {
     let path = backfill_marker_path(cache_file);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ok();
     }
-    fs::write(&path, chrono::Utc::now().to_rfc3339()).ok();
+    let (cloud, local) = backfill_coverage(cache_file);
+    let mut stamp = chrono::Utc::now().to_rfc3339();
+    if cloud || providers != ["local"] {
+        stamp.push_str("\ncloud");
+    }
+    if local || providers.contains(&"local") {
+        stamp.push_str("\nlocal");
+    }
+    fs::write(&path, stamp).ok();
     fs::remove_file(backfill_retry_path(cache_file)).ok();
 }
 
@@ -354,8 +369,12 @@ pub fn backfill_retry_path(cache_file: &Path) -> PathBuf {
 }
 
 /// Not done, and not deferred past `now`.
-pub fn backfill_due(cache_file: &Path, now: chrono::DateTime<chrono::Utc>) -> bool {
-    if backfill_done(cache_file) {
+pub fn backfill_due(
+    cache_file: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+    providers: &[&str],
+) -> bool {
+    if backfill_done(cache_file, providers) {
         return false;
     }
     fs::read_to_string(backfill_retry_path(cache_file))
@@ -499,16 +518,43 @@ pub(crate) mod tests {
     /// A backfill whose read had gaps waits an hour before reading again, and
     /// a whole one ends the wait for good.
     #[test]
+    fn backfill_tracks_each_reader_group() {
+        let root = cache_test_dir("backfill-groups");
+        let cache = root.join("cache");
+        mark_backfilled(&cache, &["local"]);
+        assert!(backfill_done(&cache, &["local"]));
+        assert!(!backfill_done(&cache, &["claude"]));
+        assert!(!backfill_done(&cache, &["local", "claude"]));
+        mark_backfilled(&cache, &["claude"]);
+        assert!(backfill_done(&cache, &["local", "claude"]));
+        fs::write(backfill_marker_path(&cache), "2026-01-01").unwrap();
+        assert!(backfill_done(&cache, &["codex"]));
+        assert!(!backfill_done(&cache, &["codex", "local"]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_deferred_backfill_waits_its_hour() {
         let root = cache_test_dir("backfill-retry");
         let cache = root.join("tokengauge-usage.json");
         let now = chrono::Utc::now();
-        assert!(backfill_due(&cache, now));
+        assert!(backfill_due(&cache, now, &["claude"]));
         defer_backfill(&cache, now + chrono::Duration::hours(1));
-        assert!(!backfill_due(&cache, now));
-        assert!(backfill_due(&cache, now + chrono::Duration::hours(2)));
-        mark_backfilled(&cache);
-        assert!(!backfill_due(&cache, now + chrono::Duration::hours(2)));
+        assert!(!backfill_due(&cache, now, &["claude"]));
+        assert!(backfill_due(
+            &cache,
+            now + chrono::Duration::hours(2),
+            &["claude"]
+        ));
+        mark_backfilled(&cache, &["claude"]);
+        assert!(backfill_due(&cache, now, &["claude", "local"]));
+        mark_backfilled(&cache, &["claude", "local"]);
+        assert!(!backfill_due(&cache, now, &["claude", "local"]));
+        assert!(!backfill_due(
+            &cache,
+            now + chrono::Duration::hours(2),
+            &["claude"]
+        ));
         assert!(!backfill_retry_path(&cache).exists());
         let _ = fs::remove_dir_all(&root);
     }

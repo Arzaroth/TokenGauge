@@ -67,8 +67,11 @@ with no frontend code:
 
 ## Who takes part
 
-Claude, Codex, Kimi and Grok (the natively read providers). GLM, OpenRouter,
-opencode Go and Cursor have no per-call events and cannot sync yet.
+Claude, Codex, Kimi, Grok and Local have native transcript readers. Enabling
+Local includes its buckets in fleet sync by default. To keep them on the
+current machine, set `local = false` under `[sync.providers]` before enabling
+Local. Published data omits the whole-day fingerprint on dates that include
+excluded providers. Other providers lack per-call events for sync.
 
 ## Sources
 

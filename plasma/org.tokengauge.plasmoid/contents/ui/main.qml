@@ -25,27 +25,19 @@ PlasmoidItem {
     // user has not picked one, so the pin still leads.
     property string selectedProviderId: ""
 
-    readonly property int selectedIndex: {
-        for (var i = 0; i < rows.length; i++)
-            if (String(rows[i].provider) === selectedProviderId)
-                return i
-        // Nothing chosen, or the chosen provider has gone: follow the pin. The
-        // compact view reports its percentage, and opening the panel on a
-        // different provider reads as a bug.
-        var pinned = String(snapshot.primary || "").toLowerCase()
-        if (pinned !== "")
-            for (var j = 0; j < rows.length; j++)
-                if (String(rows[j].provider).toLowerCase() === pinned)
-                    return j
-        return 0
-    }
+    property string wheelProviderId: ""
+    readonly property int compactIndex: service.providerIndex(wheelProviderId, service.pinnedIndex)
+    readonly property int selectedIndex: service.providerIndex(selectedProviderId, compactIndex)
+    readonly property string primary: service.primary
+    onPrimaryChanged: wheelProviderId = ""
 
     // Step the selection by one row, wrapping. Used by the compact view's wheel.
     function stepSelection(delta) {
         var n = rows.length
         if (n === 0) return
-        var next = ((selectedIndex + delta) % n + n) % n
-        root.selectedProviderId = String(rows[next].provider)
+        var next = ((compactIndex + delta) % n + n) % n
+        root.wheelProviderId = String(rows[next].provider)
+        root.selectedProviderId = root.wheelProviderId
     }
 
     readonly property string waybarBin: Plasmoid.configuration.waybarBinary || "tokengauge-waybar"
@@ -58,7 +50,7 @@ PlasmoidItem {
     readonly property alias updating: root.service.updating
 
     // Row shown in the panel / hovered.
-    readonly property var selRow: rows.length > 0 ? rows[selectedIndex] : null
+    readonly property var selRow: rows.length > 0 ? rows[compactIndex] : null
 
     Plasmoid.icon: "utilities-system-monitor"
     toolTipMainText: selRow ? ((selRow.bar_tooltip && selRow.bar_tooltip.title)
@@ -94,6 +86,8 @@ PlasmoidItem {
     // already call.
     function t(english, first, second) { return root.service.t(english, first, second) }
     function reload() { root.service.reload() }
+    function launch(provider) { root.service.launch(provider) }
+    function pin(provider) { root.service.setPrimary(provider) }
     function action(flag) { root.service.action(flag) }
     function applyUpdate() { root.service.applyUpdate() }
     function openSyncSetup() { root.service.openSyncSetup() }

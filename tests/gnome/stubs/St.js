@@ -42,6 +42,8 @@ class Actor {
         child.parent = null;
     }
 
+    get_children() { return this.children; }
+    has_key_focus() { return !!this.focused; }
     destroy_all_children() {
         for (const child of this.children.splice(0))
             child.destroy();

@@ -174,6 +174,33 @@ test('the token breakdowns draw every row, and what follows them still draws', (
     assert.equal(Harness.byStyle(box, 'tokengauge-bar-fill').length, days.rows.length);
 });
 
+test('token tabs swap only the breakdown without fetching another snapshot', () => {
+    const sample = JSON.parse(panelJson);
+    const row = sample.rows[0];
+    row.token_tabs = ['Day', 'Model', 'Device'].map((label, index) => {
+        const value = 'tokens_by_' + label.toLowerCase();
+        const heading = index ? 'TOKENS · THIS MONTH' : 'TOKENS · 7 DAYS';
+        const rows = Array.from({length: index + 1}, () => ({label, value: '1K', fraction: 1}));
+        row.panel.push({id: value, title: label, kind: 'bars', rows});
+        return {value, label, heading};
+    });
+
+    const {indicator} = enabled();
+    answer(JSON.stringify(sample));
+    const menu = open(indicator);
+    const requests = Harness.running.length;
+    const bars = () => Harness.byStyle(menu, 'tokengauge-bar-row').length;
+    assert.equal(bars(), 1);
+    labelledTabs(menu).find(b => b.label === 'Model').click();
+    assert.equal(bars(), 2);
+    labelledTabs(menu).find(b => b.label === 'Device').click();
+    assert.equal(bars(), 3);
+    answer(JSON.stringify(sample));
+    assert.equal(bars(), 3);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-meter').length, 2);
+    assert.equal(Harness.running.length, requests);
+});
+
 test('the panel scrolls inside a share of the screen, from the top on every open', () => {
     const {indicator} = enabled();
     answer();
@@ -450,6 +477,31 @@ test('an open menu re-renders on a short cycle that asks no provider anything', 
     assert.ok(armed.includes(30000), `no 30s render cycle: ${armed}`);
 });
 
+test('polls and revision events leave a pending overview write in charge', () => {
+    const {indicator} = enabled();
+    answer();
+    open(indicator);
+    answer();
+    indicator._setOverview(true);
+    const save = Harness.find('overview=true');
+    const before = Harness.running.length;
+    Harness.monitors[0].changed();
+    Harness.fireTimeouts();
+    assert.equal(Harness.running.length, before);
+    assert.equal(indicator._pendingOverview, true);
+    indicator._action('--set-primary', 'codex');
+    assert.equal(Harness.find('--set-primary'), null);
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    save.answer(JSON.stringify(sample));
+    assert.equal(indicator._pendingOverview, null);
+    assert.equal(indicator._overview(), true);
+    sample.primary = 'codex';
+    Harness.find('--set-primary').answer(JSON.stringify(sample));
+    assert.equal(indicator._overview(), true);
+    assert.equal(indicator._snapshot.primary, 'codex');
+});
+
 test('a refresh in flight is not cancelled by a poll', () => {
     const {indicator} = enabled();
     answer();
@@ -500,6 +552,8 @@ test('the remuda button shows only while remuda serves, and opens it through the
     assert.ok(button, 'no remuda button while remuda serves');
 
     button.click();
+    assert.equal(Harness.find('--open=remuda'), null, 'the first tap reveals an invisible action');
+    button.click();
     const asked = Harness.find('--open=remuda');
     assert.ok(asked, 'the button ran no command');
     assert.ok(!asked.argv[2].includes('serve.url'), asked.argv[2]);
@@ -523,5 +577,74 @@ test('the add-account button shows only while remuda serves, and leaves the rest
     assert.ok(button, 'no add-account button while remuda serves');
 
     button.click();
+    assert.equal(Harness.find('--open=remuda-add'), null);
+    button.click();
     assert.ok(Harness.find('--open=remuda-add'), 'the button ran no command');
+});
+
+test('overview reveals quiet limits by zone and launches the chosen provider', () => {
+    const {indicator} = enabled();
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    const row = sample.rows[1];
+    row.can_launch = true;
+    row.overview = [{label: 'Weekly', value: '38%', tone: 'good', fraction: .38, marker: .5, reset: '1d', tooltip: 'Weekly · 38% used\nEven pace (tick) · 50%'}];
+    const body = JSON.stringify(sample);
+    answer(body);
+    const menu = open(indicator);
+    answer(body);
+    const summaries = Harness.byStyle(menu, 'tokengauge-summary');
+    assert.equal(summaries.length, sample.rows.length);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-section').length, 0);
+    const area = summaries[1];
+    const value = Harness.byStyle(area, 'tokengauge-meter-value')[0];
+    assert.equal(value.opacity, 0);
+    area.hover = true;
+    area.emit('notify::hover');
+    assert.equal(value.opacity, 255);
+    const meter = area.children[1];
+    meter.setHover(true);
+    assert.equal(Main.layoutManager.uiGroup.children.at(-1)?.text, row.overview[0].tooltip);
+    meter.setHover(false);
+    Harness.byStyle(area, 'tokengauge-icon-button').find(b => b.child?.icon_name === 'utilities-terminal-symbolic').click();
+    assert.ok(Harness.find('--launch').argv[2].includes(`--launch '${row.provider}'`));
+    answer(body);
+    Harness.byStyle(menu, 'tokengauge-summary')[1].children[0].children[0].click();
+    assert.equal(indicator._selectedProviderId, row.provider);
+    const saving = Harness.find('overview=false');
+    assert.ok(saving);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-summary').length, 0);
+    indicator._setOverview(true);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-summary').length, sample.rows.length);
+    saving.answer(panelJson);
+    assert.equal(indicator._overview(), true);
+    Harness.find('overview=true').answer(body);
+    assert.equal(indicator._pendingOverview, null);
+    indicator._setOverview(false);
+    Harness.find('overview=false').answer('', 'read-only', 1);
+    assert.equal(indicator._overview(), true);
+    assert.equal(indicator._lastError, 'read-only');
+});
+
+test('a saved view survives unreadable or stale snapshots and queued pins run in order', () => {
+    const {indicator} = enabled();
+    answer();
+    indicator._setOverview(true);
+    indicator._action('--set-primary', 'claude');
+    indicator._action('--set-primary', 'codex');
+    Harness.find('overview=true').answer('bad json');
+    assert.equal(indicator._overview(), true);
+    assert.match(indicator._lastError, /parse error/);
+    const first = Harness.find('--set-primary');
+    assert.match(first.argv[2], /--set-primary 'claude'/);
+    first.answer(panelJson);
+    assert.equal(indicator._overview(), true);
+    const last = Harness.find('--set-primary');
+    assert.match(last.argv[2], /--set-primary 'codex'/);
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    sample.primary = 'codex';
+    last.answer(JSON.stringify(sample));
+    assert.equal(indicator._savedOverview, null);
+    assert.equal(indicator._snapshot.primary, 'codex');
 });

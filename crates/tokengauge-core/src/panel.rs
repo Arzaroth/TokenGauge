@@ -223,6 +223,45 @@ pub struct Section {
     pub note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct TokenTab {
+    pub value: &'static str,
+    pub label: &'static str,
+    pub heading: &'static str,
+}
+
+pub fn token_tabs(sections: &[Section]) -> Vec<TokenTab> {
+    let mut tabs = Vec::new();
+    for section in sections {
+        let (label, heading) = match section.id {
+            "tokens_by_day" => (tr("Day"), tr("TOKENS · 7 DAYS")),
+            "tokens_by_model" => (tr("Model"), tr("TOKENS · THIS MONTH")),
+            "tokens_by_device" => (tr("Device"), tr("TOKENS · THIS MONTH")),
+            _ => continue,
+        };
+        tabs.push(TokenTab {
+            value: section.id,
+            label,
+            heading,
+        });
+    }
+    if tabs.len() < 2 {
+        tabs.clear();
+    }
+    tabs
+}
+
+pub fn selected_token_tab(tabs: &[TokenTab], preferred: &str) -> Option<usize> {
+    if tabs.is_empty() {
+        return None;
+    }
+    Some(
+        tabs.iter()
+            .position(|tab| tab.value == preferred)
+            .unwrap_or(0),
+    )
+}
+
 /// Section ids in canonical order. A frontend that renders the panel renders
 /// these, in this order, skipping the ones the spec omits for lack of data.
 /// `limits` repeats once per credential when a provider has several, each
@@ -257,12 +296,20 @@ pub struct SyncNote {
 /// rather than emitted empty, so a frontend can render the list blindly.
 pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     let mut out = Vec::new();
+    let local = row.provider.eq_ignore_ascii_case("local");
 
     if !row.credentials.is_empty() {
         out.extend(credential_sections(&row.credentials, options));
     } else {
         // First, because it says whether to believe anything under it.
-        let status = status_rows(row, None);
+        let mut status = status_rows(row, None);
+        if local {
+            if let Some(note) = row.cost.as_ref().and_then(|cost| cost.sync_note.as_ref()) {
+                status.push(sync_row(note));
+            } else if status.is_empty() && row.cost.is_none() {
+                status.push(PanelRow::new(tr("No local usage yet"), ""));
+            }
+        }
         if !status.is_empty() {
             out.push(Section {
                 id: "status",
@@ -290,11 +337,15 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     // A provider can have one without the other: a plan sells a window and a
     // reader prices its transcripts, while a prepaid provider sells a balance
     // and writes nothing to read.
-    let cost_rows = cost_rows(
-        row.cost.as_ref(),
-        row.credits.map(|b| (b, row.credit_unit)),
-        row.credit_limit.as_ref(),
-    );
+    let cost_rows = if local {
+        Vec::new()
+    } else {
+        cost_rows(
+            row.cost.as_ref(),
+            row.credits.map(|b| (b, row.credit_unit)),
+            row.credit_limit.as_ref(),
+        )
+    };
     if !cost_rows.is_empty() {
         out.push(Section {
             id: "cost",
@@ -307,7 +358,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     }
 
     if let Some(cost) = row.cost.as_ref() {
-        let days = day_rows(cost);
+        let days = day_rows(cost, local);
         if !days.is_empty() {
             out.push(Section {
                 id: "tokens_by_day",
@@ -319,7 +370,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let models = model_rows(cost);
+        let models = model_rows(cost, local);
         if !models.is_empty() {
             out.push(Section {
                 id: "tokens_by_model",
@@ -334,7 +385,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let devices = device_rows(cost);
+        let devices = device_rows(cost, local);
         if !devices.is_empty() {
             out.push(Section {
                 id: "tokens_by_device",
@@ -356,7 +407,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
 
 /// Present exactly when this provider is fleet-merged, which is what makes a
 /// mixed per-provider setup readable without inventing a marker for it.
-fn device_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn device_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     let max = cost.by_device.first().map(|d| d.tokens).unwrap_or(0);
     let now_ms = crate::now_ms();
     cost.by_device
@@ -367,6 +418,9 @@ fn device_rows(cost: &CostInfo) -> Vec<PanelRow> {
             // and on waybar and GNOME never a tooltip either. A marker put
             // anywhere else is invisible on every surface, so it rides here.
             r.suffix = match () {
+                _ if local && device.partial => tr("partial").into(),
+                _ if local && !device.is_local => ago(device.updated_at_ms, now_ms),
+                _ if local => String::new(),
                 _ if device.partial => tf!("{usd} · partial", usd = money(device.usd)),
                 _ if !device.is_local => {
                     format!(
@@ -577,6 +631,166 @@ fn status_rows(row: &ProviderRow, credential: Option<&str>) -> Vec<PanelRow> {
 // ---------------------------------------------------------------------------
 // Limits
 // ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OverviewLine {
+    pub label: String,
+    pub value: String,
+    pub tone: Tone,
+    pub fraction: Option<f64>,
+    pub marker: Option<f64>,
+    pub tooltip: String,
+    pub reset: String,
+}
+
+impl OverviewLine {
+    fn message(label: &str, value: &str, tone: Tone) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            tone,
+            fraction: None,
+            marker: None,
+            tooltip: String::new(),
+            reset: String::new(),
+        }
+    }
+
+    pub fn text(&self, width: usize) -> String {
+        let bar = self
+            .fraction
+            .map(|fill| {
+                let mark = self
+                    .marker
+                    .map(|m| (m * width.saturating_sub(1) as f64).round() as usize);
+                (0..width)
+                    .map(|i| {
+                        if Some(i) == mark {
+                            '│'
+                        } else if i < (fill * width as f64).round() as usize {
+                            '█'
+                        } else {
+                            '░'
+                        }
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        format!("{:<10} {:>4} {bar} {}", self.label, self.value, self.reset)
+            .trim_end()
+            .to_string()
+    }
+}
+
+pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
+    let credential = row.credential.as_ref();
+    if let Some(state) = credential.and_then(|c| c.state) {
+        return vec![OverviewLine::message(
+            &state_row(state).label,
+            "",
+            Tone::Critical,
+        )];
+    }
+    if !row.credentials.is_empty() && credential.and_then(|c| c.active) != Some(true) {
+        return vec![OverviewLine::message(tr("No active login"), "", Tone::Warn)];
+    }
+    let mut lines: Vec<_> = status_rows(row, None)
+        .into_iter()
+        .map(|r| OverviewLine::message(&r.label, &r.value, Tone::Warn))
+        .collect();
+    lines.extend(windows(row).into_iter().map(|w| {
+        let used = f64::from(w.used);
+        let remaining = w
+            .resets_at
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes());
+        let reset = remaining
+            .map(|mins| {
+                if mins < 1 {
+                    tr("now").into()
+                } else {
+                    crate::fmt::format_duration(mins, 2)
+                }
+            })
+            .unwrap_or_else(|| {
+                if w.reset == "\u{2014}" {
+                    String::new()
+                } else {
+                    w.reset.into()
+                }
+            });
+        let marker = w
+            .pace
+            .map(|pace| (used.min(100.) - pace.delta_percent).clamp(0., 100.) / 100.);
+        let mut tooltip = vec![format!(
+            "{} · {}",
+            w.label,
+            tf!("{percent}% used", percent = w.used)
+        )];
+        if let Some(position) = marker {
+            tooltip.push(tf!(
+                "Even pace (tick) · {percent}%",
+                percent = (position * 100.).round() as u8
+            ));
+        }
+        let countdown = if remaining.is_some_and(|mins| mins > 0) {
+            tf!("in {duration}", duration = reset)
+        } else {
+            reset.clone()
+        };
+        let mut timing = vec![reset_footnote(w.used, &countdown)];
+        if let Some(pace) = w.pace {
+            timing.push(pace.badge());
+        }
+        timing.retain(|part| !part.is_empty());
+        if !timing.is_empty() {
+            tooltip.push(timing.join(" · "));
+        }
+        OverviewLine {
+            label: w.label.into(),
+            value: format!("{}%", w.used),
+            tone: Tone::for_percent(w.used),
+            fraction: Some((used / 100.).min(1.)),
+            marker,
+            tooltip: tooltip.join("\n"),
+            reset,
+        }
+    }));
+    if lines.iter().all(|l| l.fraction.is_none()) {
+        if let Some(cap) = &row.credit_limit
+            && let Some(percent) = cap.used_percent()
+        {
+            let label = credit_limit_title(cap.kind);
+            lines.push(OverviewLine {
+                label: label.into(),
+                value: format!("{percent}%"),
+                tone: Tone::for_percent(percent),
+                fraction: Some(f64::from(percent.min(100)) / 100.),
+                marker: None,
+                reset: cap.resets.clone().unwrap_or_default(),
+                tooltip: format!("{label} · {}", tf!("{percent}% used", percent = percent)),
+            });
+        }
+        if let Some(balance) = row.credits {
+            lines.extend(
+                cost_rows(None, Some((balance, row.credit_unit)), None)
+                    .into_iter()
+                    .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
+            );
+        } else if lines.is_empty() {
+            lines.push(OverviewLine::message(
+                if row.provider.eq_ignore_ascii_case("local") {
+                    tr("Self-hosted")
+                } else {
+                    tr("No limits reported")
+                },
+                "",
+                Tone::Dim,
+            ));
+        }
+    }
+    lines
+}
 
 /// One window a row reports, before it is drawn.
 struct Window<'a> {
@@ -1225,7 +1439,7 @@ fn spend_rows(cost: &CostInfo) -> Vec<PanelRow> {
 // Tokens by day
 // ---------------------------------------------------------------------------
 
-fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn day_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     // "Today" is the newest entry rather than the wall clock: the core always
     // ends the window on the current date, and a long-running shell that
     // compared against `now` would keep the marker on yesterday past midnight.
@@ -1251,7 +1465,9 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
                 },
                 format_tokens(day.tokens),
             );
-            r.suffix = money(day.usd);
+            if !local {
+                r.suffix = money(day.usd);
+            }
             r.fraction = Some(if max > 0 {
                 day.tokens as f64 / max as f64
             } else {
@@ -1259,15 +1475,17 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
             });
             r.emphasized = is_today;
             r.tooltip = format!(
-                "{}\n{}\n${:.2}",
+                "{}\n{}",
                 long_date_label(&day.date),
-                tf!("{count} tokens", count = exact_tokens(day.tokens)),
-                day.usd
+                tf!("{count} tokens", count = exact_tokens(day.tokens))
             );
-            if let Some(split) = model_breakdown(&day.by_model) {
+            if !local {
+                r.tooltip.push_str(&format!("\n${:.2}", day.usd));
+            }
+            if let Some(split) = model_breakdown(&day.by_model, local) {
                 r.tooltip.push_str(&split);
             }
-            if let Some(split) = device_breakdown(&day.by_device) {
+            if let Some(split) = device_breakdown(&day.by_device, local) {
                 r.tooltip.push_str(&split);
             }
             r
@@ -1279,7 +1497,7 @@ fn day_rows(cost: &CostInfo) -> Vec<PanelRow> {
 // Tokens by model
 // ---------------------------------------------------------------------------
 
-fn model_rows(cost: &CostInfo) -> Vec<PanelRow> {
+fn model_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     let mut models: Vec<&ModelCost> = cost.monthly_models.iter().collect();
     models.sort_by_key(|m| std::cmp::Reverse(m.tokens));
     let max = models.first().map(|m| m.tokens).unwrap_or(0);
@@ -1288,13 +1506,15 @@ fn model_rows(cost: &CostInfo) -> Vec<PanelRow> {
         .into_iter()
         .map(|m| {
             let mut r = PanelRow::new(model_label(&m.model), format_tokens(m.tokens));
-            r.suffix = money(m.usd);
+            if !local {
+                r.suffix = money(m.usd);
+            }
             r.fraction = Some(if max > 0 {
                 m.tokens as f64 / max as f64
             } else {
                 0.0
             });
-            r.tooltip = model_tooltip(m);
+            r.tooltip = model_tooltip(m, local);
             r
         })
         .collect()
@@ -1322,9 +1542,11 @@ fn breakdown(title: &str, rows: &[BreakdownRow]) -> Option<String> {
 
     let mut out = format!("\n\n{title}");
     for (label, tokens, usd, note) in rows {
-        out.push_str(&format!(
-            "\n{label:<lw$}  {tokens:>tw$}  ·  {usd:>mw$}{note}"
-        ));
+        out.push_str(&format!("\n{label:<lw$}  {tokens:>tw$}"));
+        if !usd.is_empty() {
+            out.push_str(&format!("  ·  {usd:>mw$}"));
+        }
+        out.push_str(note);
     }
     Some(out)
 }
@@ -1334,14 +1556,14 @@ fn breakdown(title: &str, rows: &[BreakdownRow]) -> Option<String> {
 /// `by_device` is empty unless the fleet has more than one machine in it, and
 /// that decision lives in `fetch::attach_fleet` rather than here: a split of one
 /// restates the row it hangs off.
-fn device_breakdown(devices: &[DeviceCost]) -> Option<String> {
+fn device_breakdown(devices: &[DeviceCost], local: bool) -> Option<String> {
     let rows: Vec<BreakdownRow> = devices
         .iter()
         .map(|d| {
             (
                 d.label.clone(),
                 format_tokens(d.tokens),
-                money(d.usd),
+                if local { String::new() } else { money(d.usd) },
                 if d.partial { tr("  · partial") } else { "" },
             )
         })
@@ -1351,14 +1573,14 @@ fn device_breakdown(devices: &[DeviceCost]) -> Option<String> {
 
 /// Which models spent a day, under the day it splits. Capped and ordered by
 /// `DayModelCost::top` before it ever reaches here.
-fn model_breakdown(models: &[DayModelCost]) -> Option<String> {
+fn model_breakdown(models: &[DayModelCost], local: bool) -> Option<String> {
     let rows: Vec<BreakdownRow> = models
         .iter()
         .map(|m| {
             (
                 model_label(&m.model),
                 format_tokens(m.tokens),
-                money(m.usd),
+                if local { String::new() } else { money(m.usd) },
                 "",
             )
         })
@@ -1366,7 +1588,7 @@ fn model_breakdown(models: &[DayModelCost]) -> Option<String> {
     breakdown(tr("By model"), &rows)
 }
 
-fn model_tooltip(m: &ModelCost) -> String {
+fn model_tooltip(m: &ModelCost, local: bool) -> String {
     let mut lines = vec![m.model.clone()];
     // The split only reaches the snapshot from ccusage 16+; older caches carry
     // zeroes, and a breakdown adding up to nothing is worse than none.
@@ -1388,9 +1610,11 @@ fn model_tooltip(m: &ModelCost) -> String {
     } else {
         lines.push(tf!("{count} tokens", count = exact_tokens(m.tokens)));
     }
-    lines.push(tf!("{usd} this month", usd = format!("${:.2}", m.usd)));
+    if !local {
+        lines.push(tf!("{usd} this month", usd = format!("${:.2}", m.usd)));
+    }
     let mut out = lines.join("\n");
-    if let Some(split) = device_breakdown(&m.by_device) {
+    if let Some(split) = device_breakdown(&m.by_device, local) {
         out.push_str(&split);
     }
     out
@@ -1595,6 +1819,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn overview_uses_the_current_reset_and_cap_only_seats() {
+        let mut r = row();
+        r.session_resets_at =
+            Some((chrono::Utc::now() + chrono::Duration::seconds(25)).to_rfc3339());
+        let line = &overview(&r)[0];
+        assert_eq!(line.reset, "now");
+        assert!(line.tooltip.contains("Resets now"));
+        r.session_used = None;
+        r.weekly_used = None;
+        r.credit_limit = Some(CreditLimit {
+            kind: CreditLimitKind::OnDemand,
+            used: 100.,
+            limit: 100.,
+            resets: Some("monthly".into()),
+        });
+        let line = &overview(&r)[0];
+        assert_eq!(line.value, "100%");
+        assert_eq!(line.fraction, Some(1.));
+        assert_eq!(line.tone, Tone::Critical);
+        assert!(!line.tooltip.contains('$'));
+    }
+
+    #[test]
+    fn overview_keeps_the_active_limits_and_stale_state_without_spend() {
+        let mut r = row();
+        r.cost = Some(cost());
+        r.stale = true;
+        r.session_used = Some(95);
+        r.session_pace = Some(crate::UsagePace {
+            stage: crate::PaceStage::Ahead,
+            delta_percent: 8.,
+            projected_percent: 100.,
+            eta_seconds: Some(600),
+            will_last_to_reset: false,
+            early: false,
+        });
+        let lines = overview(&r);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].label, "Stale");
+        assert_eq!(lines[1].value, "95%");
+        assert_eq!(lines[1].tone, Tone::Critical);
+        assert_eq!(lines[1].marker, Some(0.87));
+        assert_eq!(lines[0].tooltip, "");
+        assert_eq!(
+            lines[1].tooltip,
+            "Session · 95% used\nEven pace (tick) · 87%\nResets in 15m · empty in 10m"
+        );
+        assert_eq!(lines[2].reset, "in 4d");
+        assert_eq!(lines[2].tooltip, "Weekly (all) · 16% used\nResets in 4d");
+        r.credentials = vec![row()];
+        assert_eq!(overview(&r)[0].label, "No active login");
+    }
+
     fn cost() -> CostInfo {
         CostInfo {
             today_usd: 312.21,
@@ -1676,6 +1954,63 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn local_usage_keeps_sync_failures_and_device_qualifications_without_spend() {
+        let mut r = row();
+        r.provider = "Local".into();
+        let mut usage = cost();
+        let note = usage.sync_note.as_mut().unwrap();
+        note.detail = "offline".into();
+        note.tone = Tone::Critical;
+        let mut peer = usage.by_device[1].clone();
+        peer.partial = false;
+        usage.by_device.push(peer);
+        r.cost = Some(usage);
+        let sections = panel_spec(&r);
+        assert_eq!(sections[0].id, "status");
+        assert_eq!(sections[0].rows[0].suffix, "offline");
+        assert!(!sections.iter().any(|s| s.id == "cost"));
+        let devices = &sections
+            .iter()
+            .find(|s| s.id == "tokens_by_device")
+            .unwrap()
+            .rows;
+        assert!(devices[0].suffix.is_empty());
+        assert_eq!(devices[1].suffix, tr("partial"));
+        assert!(!devices[2].suffix.is_empty());
+        for section in sections.iter().filter(|s| s.id.starts_with("tokens_by_")) {
+            for line in &section.rows {
+                assert!(!line.suffix.contains('$') && !line.tooltip.contains('$'));
+            }
+        }
+    }
+
+    #[test]
+    fn token_tabs_follow_available_sections_and_fall_back_by_id() {
+        let mut r = row();
+        assert!(token_tabs(&panel_spec(&r)).is_empty());
+        r.cost = Some(cost());
+        let mut spec = panel_spec(&r);
+        let tabs = token_tabs(&spec);
+        assert_eq!(
+            tabs.iter().map(|tab| tab.value).collect::<Vec<_>>(),
+            ["tokens_by_day", "tokens_by_model", "tokens_by_device"]
+        );
+        assert_ne!(tabs[0].heading, tabs[1].heading);
+        assert_eq!(tabs[1].heading, tabs[2].heading);
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_device"), Some(2));
+
+        spec.retain(|section| section.id != "tokens_by_model");
+        let tabs = token_tabs(&spec);
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_device"), Some(1));
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_model"), Some(0));
+
+        spec.retain(|section| section.id != "tokens_by_device");
+        let tabs = token_tabs(&spec);
+        assert!(tabs.is_empty());
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_day"), None);
     }
 
     #[test]

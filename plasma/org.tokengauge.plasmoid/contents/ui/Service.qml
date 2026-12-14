@@ -65,10 +65,28 @@ Item {
                 }
                 rearmWatch.restart()
             }
+            var stale = service.requests[source] !== service.generation
+            delete service.requests[source]
+            var saving = source === service.preferenceSource
+            if (saving) {
+                service.generation++
+                if (data["exit code"] === 0) {
+                    if (service.savingOverview !== null)
+                        service.savedOverview = service.savingOverview
+                    if (service.savingPrimary !== "")
+                        service.savedPrimary = service.savingPrimary
+                }
+            } else if (stale) {
+                return
+            }
             if (data["exit code"] === 0) {
                 try {
                     var parsed = JSON.parse(data.stdout)
                     service.snapshot = parsed
+                    if (parsed.panel_options && parsed.panel_options.overview === service.savedOverview)
+                        service.savedOverview = null
+                    if (String(parsed.primary || "highest").toLowerCase() === service.savedPrimary)
+                        service.savedPrimary = ""
                     service.lastError = ""
                 } catch (e) {
                     service.lastError = "parse error: " + e
@@ -76,7 +94,23 @@ Item {
             } else {
                 service.lastError = ((data.stderr || "") + "").trim() || ("exit " + data["exit code"])
             }
+            if (saving) {
+                service.preferenceSource = ""
+                if (service.pendingOverview === service.savingOverview) service.pendingOverview = null
+                if (service.pendingPrimary === service.savingPrimary) service.pendingPrimary = ""
+                service.savingOverview = null
+                service.savingPrimary = ""
+                Qt.callLater(service.savePending)
+            }
         }
+    }
+
+    property int generation: 0
+    property var requests: ({})
+    function request(source) {
+        if (requests[source] !== undefined) return
+        requests[source] = generation
+        exec.connectSource(source)
     }
 
     function shellQuote(s) {
@@ -92,16 +126,16 @@ Item {
 
     // `;`, not `&&`: a binary older than this applet refuses the flag, and the panel
     // still has to read the snapshot.
-    onLiveChanged: if (live) exec.connectSource(cmd(service.binary + " --panel-opened >/dev/null 2>&1; " + service.binary + " --json"))
+    onLiveChanged: if (live) request(cmd(service.binary + " --panel-opened >/dev/null 2>&1; " + service.binary + " --json"))
 
     // Refresh the snapshot.
     function reload() {
-        exec.connectSource(cmd(service.binary + " --json"))
+        request(cmd(service.binary + " --json"))
     }
 
     // Run an action flag, then refresh the snapshot.
     function action(flag) {
-        exec.connectSource(cmd(service.binary + " " + flag + " && " + service.binary + " --json"))
+        request(cmd(service.binary + " " + flag + " && " + service.binary + " --json"))
     }
 
     readonly property bool remudaServing: !!(snapshot.remuda && snapshot.remuda.serving)
@@ -117,9 +151,29 @@ Item {
         return out
     }
 
+    property var pendingOverview: null
+    property string preferenceSource: ""
+    property var savingOverview: null
+    property var savedOverview: null
+    property string pendingPrimary: ""
+    property string savingPrimary: ""
+    property string savedPrimary: ""
+    readonly property string primary: {
+        var name = pendingPrimary || savedPrimary || snapshot.primary || ""
+        return name === "highest" ? "" : name
+    }
+
+    function providerIndex(chosen, fallback) {
+        var rows = snapshot.rows || []
+        for (var i = 0; i < rows.length; i++)
+            if (String(rows[i].provider).toLowerCase() === chosen.toLowerCase()) return i
+        return fallback
+    }
+    readonly property int pinnedIndex: providerIndex(primary, 0)
     readonly property var panelOptions: {
         var o = snapshot.panel_options || {}
         return {
+            overview: pendingOverview !== null ? pendingOverview : savedOverview !== null ? savedOverview : o.overview === true,
             active_credential_only: o.active_credential_only === true,
             plans_total: o.plans_total === "absolute" ? "absolute" : "weighted",
             split_bars: o.split_bars !== false,
@@ -127,8 +181,36 @@ Item {
         }
     }
 
+    function launch(provider) {
+        action("--launch=" + shellQuote(String(provider)))
+    }
+
     function setPanel(key, value) {
+        if (key === "overview") {
+            pendingOverview = value === "true"
+            savePending()
+            return
+        }
         action("--set-panel " + shellQuote(key + "=" + value))
+    }
+
+    function setPrimary(provider) {
+        pendingPrimary = provider.toLowerCase()
+        savePending()
+    }
+
+    function savePending() {
+        if (preferenceSource !== "") return
+        var flag
+        if (pendingOverview !== null) {
+            savingOverview = pendingOverview
+            flag = "--set-panel " + shellQuote("overview=" + savingOverview)
+        } else if (pendingPrimary !== "") {
+            savingPrimary = pendingPrimary
+            flag = "--set-primary " + shellQuote(savingPrimary)
+        } else return
+        preferenceSource = cmd(binary + " " + flag + " && { " + binary + " --json || :; }")
+        request(preferenceSource)
     }
 
     function openRemuda() {
@@ -149,7 +231,7 @@ Item {
             return
         service.watchSource = cmd(service.binary + " --wait-change --wait-timeout 300 && "
                                   + service.binary + " --json")
-        exec.connectSource(service.watchSource)
+        request(service.watchSource)
     }
 
     Timer {
@@ -168,7 +250,7 @@ Item {
         // stderr so a failed update surfaces its error via lastError.
         var updateSource = cmd(service.binary + " --update >/dev/null && " + service.binary + " --json")
         service.updateSource = updateSource
-        exec.connectSource(updateSource)
+        request(updateSource)
     }
 
     // Opens the TUI's sync screen in a terminal. `--sync-setup` returns as soon
@@ -177,7 +259,7 @@ Item {
     // compound command exits 0 whatever setup did, so "no terminal found" would
     // never reach lastError.
     function openSyncSetup() {
-        exec.connectSource(cmd(service.binary + " --sync-setup >/dev/null && "
+        request(cmd(service.binary + " --sync-setup >/dev/null && "
                                + service.binary + " --json"))
     }
 

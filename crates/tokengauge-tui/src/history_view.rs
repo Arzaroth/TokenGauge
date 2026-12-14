@@ -188,6 +188,9 @@ impl HistoryView {
         let Some(series) = self.series() else {
             return Paragraph::new(Line::default());
         };
+        if let Some(summary) = &series.token_summary {
+            return Paragraph::new(summary.clone());
+        }
         Paragraph::new(Line::from(vec![
             Span::styled(series.total_usd.clone(), Style::default().fg(Color::White)),
             Span::styled(
@@ -335,6 +338,7 @@ mod tests {
                         points: vec![point("1 Aug", "$10.00", 1.0, false)],
                         total_usd: "$10.00".into(),
                         total_tokens: "1.0M".into(),
+                        token_summary: None,
                         average_usd: "$10.00".into(),
                         empty: false,
                     },
@@ -347,6 +351,7 @@ mod tests {
                         ],
                         total_usd: "$133.30".into(),
                         total_tokens: "12.0M".into(),
+                        token_summary: None,
                         average_usd: "$92.10".into(),
                         empty: false,
                     },

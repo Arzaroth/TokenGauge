@@ -24,6 +24,8 @@ pub struct AppState {
     pub status_message: Option<String>,
     pub spinner_index: usize,
     pub active_tab: usize,
+    pub token_tab: &'static str,
+    pub reveal_tokens: bool,
     /// Lines scrolled off the top of the detail pane. It has no room to spare,
     /// and a provider with several credentials draws more than fits.
     pub detail_offset: u16,
@@ -64,6 +66,8 @@ impl AppState {
             status_message: None,
             spinner_index: 0,
             active_tab: 0,
+            token_tab: "",
+            reveal_tokens: false,
             detail_offset: 0,
             detail_page: 1,
             initial_provider: None,
@@ -109,6 +113,7 @@ pub struct App {
     config_override: Option<PathBuf>,
     pending_refresh: Option<Receiver<Result<RefreshResult>>>,
     last_cache_poll: Instant,
+    last_launch_key: Option<Instant>,
     should_quit: bool,
 }
 
@@ -152,6 +157,7 @@ impl App {
             config_override,
             pending_refresh,
             last_cache_poll: Instant::now(),
+            last_launch_key: None,
             should_quit: false,
         }
     }
@@ -256,6 +262,9 @@ impl App {
         let Event::Key(key) = event::read()? else {
             return Ok(());
         };
+        if key.kind == event::KeyEventKind::Release {
+            return Ok(());
+        }
         // An overlay owns the keyboard while it is up. The sync screen includes
         // `q`, because it has text fields and a typed `q` must not quit.
         match &mut self.state.overlay {
@@ -289,11 +298,60 @@ impl App {
             return Ok(());
         }
         if matches!(key.code, KeyCode::Char('r')) && self.pending_refresh.is_none() {
-            self.state.status_message = Some(tr("Refreshing…").into());
             self.pending_refresh = Some(spawn_refresh(self.config_override.clone(), true));
         }
+        if key.code == KeyCode::Char('x')
+            && !accept_launch(key, &mut self.last_launch_key, Instant::now())
+        {
+            return Ok(());
+        }
+        self.state.status_message = None;
         let tab = self.state.active_tab;
         match key.code {
+            KeyCode::Char('o') | KeyCode::Enter
+                if self.state.rows.len() > 1
+                    && (key.code != KeyCode::Enter || self.state.panel.overview) =>
+            {
+                let path = self
+                    .config_override
+                    .clone()
+                    .unwrap_or_else(tokengauge_core::default_config_path);
+                let next = !self.state.panel.overview;
+                match tokengauge_core::config_set_panel(
+                    &path,
+                    "overview",
+                    if next { "true" } else { "false" },
+                ) {
+                    Ok(()) => {
+                        self.state.panel.overview = next;
+                        self.state.detail_offset = 0;
+                        tokengauge_core::bump_revision(&self.state.cache_file);
+                        #[cfg(unix)]
+                        tokengauge_core::signal_daemon_reload();
+                    }
+                    Err(e) => self.state.status_message = Some(e.to_string()),
+                }
+            }
+            KeyCode::Char('t') if !self.state.panel.overview || self.state.rows.len() == 1 => {
+                if let Some(row) = self.state.rows.get(tab) {
+                    let spec = tokengauge_core::panel_spec(row, &self.state.panel);
+                    let tabs = tokengauge_core::panel::token_tabs(&spec);
+                    if let Some(index) =
+                        tokengauge_core::panel::selected_token_tab(&tabs, self.state.token_tab)
+                    {
+                        self.state.token_tab = tabs[(index + 1) % tabs.len()].value;
+                        self.state.reveal_tokens = true;
+                    }
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some(row) = self.state.rows.get(self.state.active_tab) {
+                    self.state.status_message = load_config(self.config_override.clone())
+                        .and_then(|cfg| cfg.launch.start(&row.provider))
+                        .err()
+                        .map(|e| e.to_string());
+                }
+            }
             KeyCode::Char('?') => self.state.overlay = Overlay::Help,
             KeyCode::Char('J') => {
                 self.state.detail_offset = self.state.detail_offset.saturating_add(3)
@@ -346,7 +404,9 @@ impl App {
             Ok(refresh) => {
                 self.state.rows = refresh.rows;
                 self.state.errors = refresh.errors;
-                self.state.panel = refresh.panel;
+                if let Ok(config) = load_config(self.config_override.clone()) {
+                    self.state.panel = config.panel;
+                }
                 self.state.last_error = None;
             }
             Err(error) => {
@@ -374,7 +434,6 @@ impl App {
         }
         self.state.clamp_active_tab();
         self.state.last_refresh = Instant::now();
-        self.state.status_message = None;
     }
 
     /// Asks again before opening: the flag is up to 15s old, and `remuda open`
@@ -407,6 +466,44 @@ impl App {
     }
 }
 
+fn accept_launch(key: KeyEvent, last: &mut Option<Instant>, now: Instant) -> bool {
+    if !key.modifiers.is_empty() || key.kind == event::KeyEventKind::Release {
+        return false;
+    }
+    let previous = last.replace(now);
+    key.kind == event::KeyEventKind::Press
+        && previous.is_none_or(|at| now.duration_since(at) >= Duration::from_millis(750))
+}
+
 fn should_exit(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Esc | KeyCode::Char('q'))
+}
+
+#[test]
+fn only_a_deliberate_launch_key_starts_a_session() {
+    let now = Instant::now();
+    let mut last = None;
+    let key = KeyEvent::new(KeyCode::Char('x'), event::KeyModifiers::NONE);
+    for modifiers in [event::KeyModifiers::CONTROL, event::KeyModifiers::ALT] {
+        assert!(!accept_launch(
+            KeyEvent { modifiers, ..key },
+            &mut last,
+            now
+        ));
+    }
+    assert!(accept_launch(key, &mut last, now));
+    assert!(!accept_launch(
+        KeyEvent {
+            kind: event::KeyEventKind::Repeat,
+            ..key
+        },
+        &mut last,
+        now
+    ));
+    assert!(!accept_launch(
+        key,
+        &mut last,
+        now + Duration::from_millis(450)
+    ));
+    assert!(accept_launch(key, &mut last, now + Duration::from_secs(2)));
 }

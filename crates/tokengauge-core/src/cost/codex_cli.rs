@@ -59,6 +59,7 @@ struct Record {
 
 #[derive(Debug, Deserialize)]
 struct Payload {
+    model_provider: Option<String>,
     #[serde(default, rename = "type")]
     kind: String,
     /// `turn_context` and `session_meta` carry the model in flight.
@@ -399,6 +400,7 @@ pub(super) fn read_file(
     // Set only by a subagent rollout. See trap 6.
     let mut subagent_start: Option<u64> = None;
     let mut login: Option<String> = None;
+    let mut runtime = String::new();
 
     for line in contents.lines() {
         let Ok(record) = serde_json::from_str::<Record>(line) else {
@@ -474,6 +476,9 @@ pub(super) fn read_file(
         };
 
         if record.kind == "session_meta" {
+            if let Some(provider) = &payload.model_provider {
+                runtime.clone_from(provider);
+            }
             if let Some(id) = payload.id.as_deref().filter(|id| !id.is_empty()) {
                 session_id = id.to_string();
             }
@@ -608,7 +613,10 @@ pub(super) fn read_file(
     }
     // The provider is settled by the model, which may have arrived late.
     for event in events[appended_from..].iter_mut() {
-        if let Some(provider) = model_to_provider(&event.model) {
+        if super::local::self_hosted(&runtime, &event.model) {
+            event.provider = "local";
+            event.login = None;
+        } else if let Some(provider) = model_to_provider(&event.model) {
             event.provider = provider;
         }
     }
@@ -688,6 +696,26 @@ mod tests {
         let events = read(&lines);
         let one: Vec<bool> = events.iter().map(|e| e.one_request).collect();
         assert_eq!(one, [true, true, false]);
+    }
+
+    #[test]
+    fn local_rollouts_keep_their_runtime_even_with_a_cloud_model_name() {
+        let lines = [
+            r#"{"type":"session_meta","payload":{"id":"offline","model_provider":"lmstudio"}}"#,
+            CONTEXT,
+            &token_count("2026-05-11T06:18:00.000Z", 100, 4, 10),
+        ]
+        .join("\n");
+        let events = read(&lines);
+        assert_eq!(events[0].provider, "local");
+        assert_eq!(events[0].tokens.total(), 110);
+        let result = super::super::TranscriptRead {
+            events,
+            ..Default::default()
+        };
+        let read = result.with_local(&crate::ProvidersConfig::default());
+        assert!(read.events.is_empty());
+        assert!(read.ccusage_overlap.contains("codex"));
     }
 
     #[test]

@@ -5,6 +5,21 @@ resolved once, in `crates/tokengauge-core/src/panel.rs`, and every frontend only
 draws it. The parity rule this serves is the first hard rule in `CLAUDE.md`
 ("Frontend parity"); the per-frontend side is [frontends.md](frontends.md).
 
+## Overview
+
+`panel::overview` produces each row's `overview` array. Each `OverviewLine`
+carries a label, value, tone, optional fill fraction and pace marker, and a
+compact reset. A meter's `tooltip` includes the full reset, the tick's even
+pace percentage and the projected usage or time to exhaustion when known.
+The tick tracks elapsed time in the window. The active login supplies limits. A stale snapshot, unusable
+login, prepaid balance or lack of limits can produce a message line. Details
+keeps the full `panel` array, including other logins.
+
+`[panel] overview` selects the compact view when at least two rows are
+available. The initial config template sets it to true. A missing key means
+false for compatibility. Switching views persists the choice via the same
+config writer as `--set-panel overview=true` or `overview=false`.
+
 ## What it produces
 
 `panel_spec(&ProviderRow, &PanelConfig)` returns an ordered `Vec<Section>`, each
@@ -22,6 +37,13 @@ directly; QML and JS frontends read it off the `panel` field of each row in
 Canonical sections, in order (`panel::SECTION_IDS`), each dropped when it has no
 data: `status`, `plans`, `limits`, `cost`, `tokens_by_day`, `tokens_by_model`,
 `tokens_by_device`.
+
+`panel::token_tabs` derives a row's `token_tabs` from the sections present.
+With at least two breakdowns, each tab carries a section ID in `value`, a
+localized `label` and a `heading` naming the time range. Otherwise the list
+is empty. Interactive panels remember the selected ID locally and show the
+first available tab if that ID is absent. All sections stay in `panel` for
+static renderers and older clients.
 
 - A section may carry a `note`: a dim line under its title that wraps, drawn
   by every frontend (`every_panel_frontend_draws_the_section_note`). Something

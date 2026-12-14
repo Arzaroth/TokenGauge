@@ -220,7 +220,11 @@ pub(crate) fn render_output(
     } else {
         format!("   {text_inner}")
     };
-    let selected = selected_provider_for_tooltip(config, rows);
+    let selected = if config.panel.overview {
+        None
+    } else {
+        selected_provider_for_tooltip(config, rows)
+    };
     let tooltip_rows: Vec<&ProviderRow> = match selected {
         Some(idx) => vec![&rows[idx]],
         None => rows.iter().collect(),
@@ -473,13 +477,36 @@ pub(crate) fn format_tooltip_with_errors(
     left_verb: &str,
     options: &PanelConfig,
 ) -> String {
+    let mut has_marker = false;
     let cards: Vec<String> = rows
         .iter()
-        .map(|row| format_provider_card(row, options))
+        .map(|row| {
+            if !options.overview || rows.len() == 1 {
+                return format_provider_card(row, options);
+            }
+            let mut lines = vec![format_header(row)];
+            for line in tokengauge_core::panel::overview(row) {
+                has_marker |= line.marker.is_some();
+                lines.push(format!(
+                    "<span foreground=\"{}\">{}</span>",
+                    tone_color(line.tone),
+                    pango_escape(&line.text(14))
+                ));
+            }
+            lines.push(pango_escape(&tokengauge_core::refresh_hint(
+                row.updated_iso.as_deref(),
+                tokengauge_core::now_ms(),
+            )));
+            format!("<tt>{}</tt>", lines.join("\n"))
+        })
         .chain(errors.iter().map(format_error_card))
         .collect();
     let cards_refs: Vec<&str> = cards.iter().map(String::as_str).collect();
-    format_tooltip_from_cards(&cards_refs, refreshing, left_verb)
+    let mut tooltip = format_tooltip_from_cards(&cards_refs, refreshing, left_verb);
+    if has_marker {
+        tooltip.push_str(&format!("\n<tt>  {}</tt>", pango_escape(tr("│ Even pace"))));
+    }
+    tooltip
 }
 
 pub(crate) fn format_tooltip_from_cards(

@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::*;
 use anyhow::{Context, anyhow};
 use std::io::Read;
-use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::thread;
@@ -262,6 +261,22 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
     }
 
     let mut report = ccusage_handle.join().unwrap_or_default();
+    let local_disabled = !ccusage_enabled || matches!(config.cost_source, CostSource::Ccusage);
+    if (report.local_incomplete || local_disabled)
+        && let Some(local) = payloads
+            .iter_mut()
+            .find(|p| p.provider.eq_ignore_ascii_case("local"))
+    {
+        local.stale = true;
+        local.stale_reason = Some(
+            if local_disabled {
+                crate::i18n::tr("Enable cost tracking with Auto or Native for Local usage")
+            } else {
+                crate::i18n::tr("Some local transcripts could not be read")
+            }
+            .into(),
+        );
+    }
     // Only now are the provider windows known, and the session figures are
     // measured against the real one rather than an inferred block.
     cost::anchor_burn_rates(&mut report, &payloads);
@@ -486,7 +501,11 @@ fn native_costs(
     // Once, before the first fetch leaves the store holding a fortnight: read
     // back as far as the store can hold, so the first history chart is worth
     // opening instead of a week of bars on an empty year.
-    if crate::statefiles::backfill_due(&config.cache_file, chrono::Utc::now()) {
+    if crate::statefiles::backfill_due(
+        &config.cache_file,
+        chrono::Utc::now(),
+        &config.providers.enabled_providers(),
+    ) {
         sync::backfill(config, today);
     }
 
@@ -494,8 +513,11 @@ fn native_costs(
         mut events,
         since,
         gaps,
-    } = cost::read_window(today, config.credentials.store_root());
-    let outcome = sync::refresh(config, &events, since, &gaps);
+        local_incomplete,
+        local_only_gaps,
+        ccusage_overlap,
+    } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
+    let outcome = sync::refresh_scoped(config, &events, since, &gaps, local_only_gaps);
     outcome.left_out.drop_from(&mut events);
     events.retain(|event| !outcome.held.contains(&event.provider));
     events.extend(outcome.events);
@@ -513,6 +535,8 @@ fn native_costs(
             sync::note(&outcome.status, config.refresh_secs, now_ms()),
         );
     }
+    report.local_incomplete = local_incomplete;
+    report.ccusage_overlap = ccusage_overlap;
     report.sync = outcome.status;
     report
 }
@@ -576,7 +600,11 @@ fn missing_providers(report: &NativeCostReport, enabled: &[&str]) -> HashSet<Str
     enabled
         .iter()
         .map(|p| p.to_lowercase())
-        .filter(|p| !report.costs.contains_key(p))
+        .filter(|p| {
+            p != "local"
+                && !report.ccusage_overlap.contains(p.as_str())
+                && !report.costs.contains_key(p)
+        })
         .collect()
 }
 
@@ -599,6 +627,7 @@ pub struct CostDiagnostics {
     /// must agree. Cost can differ legitimately if the two rate against
     /// different price data.
     pub native: HashMap<String, (u64, f64)>,
+    pub ccusage_overlap: HashSet<&'static str>,
     pub ccusage: Option<HashMap<String, (u64, f64)>>,
 }
 
@@ -624,6 +653,9 @@ impl CostDiagnostics {
         let providers: std::collections::BTreeSet<&String> =
             self.native.keys().chain(ccusage.keys()).collect();
         for provider in providers {
+            if provider == "local" || self.ccusage_overlap.contains(provider.as_str()) {
+                continue;
+            }
             let mine = self.native.get(provider).map(|(t, _)| *t);
             let theirs = ccusage.get(provider).map(|(t, _)| *t);
             match (mine, theirs) {
@@ -652,15 +684,14 @@ impl CostDiagnostics {
 /// can be compared. This is what keeps the dependency earning its keep: a
 /// transcript format change shows up here as drift rather than as a number
 /// that quietly stopped growing.
-pub fn diagnose_costs(
-    source: CostSource,
-    cache_file: &Path,
-    timeout: Duration,
-    compare: bool,
-) -> CostDiagnostics {
+pub fn diagnose_costs(config: &TokenGaugeConfig, compare: bool) -> CostDiagnostics {
+    let cache_file = &config.cache_file;
+    let timeout = Duration::from_secs(config.ccusage_timeout_secs.max(1));
     let today = Local::now().date_naive();
     let started = Instant::now();
-    let report = cost::fetch_native(cache_file, timeout, today, None);
+    let read =
+        cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
+    let report = cost::rate(&read.events, cache_file, timeout, today);
     let elapsed = started.elapsed();
 
     let month_totals = |costs: &HashMap<String, CostInfo>| -> HashMap<String, (u64, f64)> {
@@ -676,14 +707,16 @@ pub fn diagnose_costs(
     let (prices, price_source) = cost::pricing::load_with_source(cache_file, timeout, false);
 
     CostDiagnostics {
-        source,
+        source: config.cost_source,
         events: report.events,
         elapsed,
-        roots: cost::transcript_roots(),
+        roots: cost::transcript_roots(&config.providers),
         prices: prices.len(),
         price_source,
         native: month_totals(&report.costs),
-        ccusage: compare.then(|| month_totals(&fetch_ccusage_costs(timeout))),
+        ccusage_overlap: read.ccusage_overlap,
+        ccusage: (compare && config.providers.enabled_providers() != ["local"])
+            .then(|| month_totals(&fetch_ccusage_costs(timeout))),
         unpriced: report.unpriced,
     }
 }
@@ -1191,6 +1224,18 @@ mod tests {
         // And with nothing comparable at all, there is no verdict to give.
         let empty = diagnostics(&[], &[("glm", 900)]);
         assert!(empty.worst_token_drift().is_none());
+    }
+
+    #[test]
+    fn local_calls_cannot_be_compared_or_added_twice() {
+        let mut comparison = diagnostics(&[("local", 110)], &[("codex", 110)]);
+        comparison.ccusage_overlap.insert("codex");
+        assert!(comparison.worst_token_drift().is_none());
+        let report = NativeCostReport {
+            ccusage_overlap: comparison.ccusage_overlap,
+            ..Default::default()
+        };
+        assert!(missing_providers(&report, &["local", "codex"]).is_empty());
     }
 
     #[test]

@@ -124,6 +124,8 @@ pub struct HistorySeries {
     /// same reason [`crate::payload::CostInfo::avg_daily_cost`] leaves today
     /// out: a half-finished step would dilute its own baseline.
     pub average_usd: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_summary: Option<String>,
     /// Nothing was spent anywhere in the range.
     pub empty: bool,
 }
@@ -182,7 +184,11 @@ pub fn history_panel(
     if !unpriced.is_empty() {
         notes.push(unpriced_note(&unpriced));
     }
-    if let (Some(earliest), Some(oldest)) = (archive.earliest(), month_starts(today, 12).first()) {
+    if provider.eq_ignore_ascii_case("local") {
+        notes.push(crate::i18n::tr("Local history shows tokens").into());
+    } else if let (Some(earliest), Some(oldest)) =
+        (archive.earliest(), month_starts(today, 12).first())
+    {
         let oldest_key = crate::cost::pricing::month_key(*oldest);
         if oldest_key.as_str() < earliest {
             notes.push(format!(
@@ -259,7 +265,17 @@ fn build_series(
     let walk = store.totals_by_step(provider, (from, today), offset, step, prices, archive);
     let totals = walk.steps;
 
-    let peak = totals.values().map(|(_, usd)| *usd).fold(0.0_f64, f64::max);
+    let quantity = |tokens: u64, usd: f64| {
+        if provider.eq_ignore_ascii_case("local") {
+            tokens as f64
+        } else {
+            usd
+        }
+    };
+    let peak = totals
+        .values()
+        .map(|&(tokens, usd)| quantity(tokens, usd))
+        .fold(0.0_f64, f64::max);
     let last = starts.len().saturating_sub(1);
 
     let points: Vec<HistoryPoint> = starts
@@ -289,7 +305,11 @@ fn build_series(
                 key,
                 usd: money(usd),
                 tokens: format_tokens(tokens),
-                fraction: if peak > 0.0 { usd / peak } else { 0.0 },
+                fraction: if peak > 0.0 {
+                    quantity(tokens, usd) / peak
+                } else {
+                    0.0
+                },
                 partial,
                 tone: if partial { Tone::Dim } else { Tone::Normal },
             }
@@ -313,7 +333,23 @@ fn build_series(
         0.0
     };
 
+    let token_summary = provider.eq_ignore_ascii_case("local").then(|| {
+        let sum: u64 = points[..completed]
+            .iter()
+            .filter_map(|p| totals.get(&p.key))
+            .map(|(tokens, _)| *tokens)
+            .sum();
+        let average = sum.checked_div(completed as u64).unwrap_or_default();
+        format!(
+            "{} {}  ·  {} {}",
+            format_tokens(total_tokens),
+            crate::i18n::tr("tokens"),
+            crate::i18n::tr("avg"),
+            format_tokens(average)
+        )
+    });
     let series = HistorySeries {
+        token_summary,
         id: range.id(),
         label: range.label(),
         points,
@@ -418,6 +454,27 @@ mod tests {
 
     fn day(text: &str) -> NaiveDate {
         text.parse().expect("date")
+    }
+
+    #[test]
+    fn local_history_averages_completed_steps_in_tokens() {
+        let mut yesterday = bucket("2026-08-24", 290);
+        yesterday.provider = "local".into();
+        let mut today = bucket("2026-08-25", 210);
+        today.provider = "local".into();
+        let store = store_with(vec![yesterday, today]);
+        let panel = history_panel(
+            &store,
+            "local",
+            day("2026-08-25"),
+            utc(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+        );
+        assert_eq!(
+            panel.series[0].token_summary.as_deref(),
+            Some("500 tokens  ·  avg 10")
+        );
     }
 
     #[test]

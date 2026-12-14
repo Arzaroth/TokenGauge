@@ -35,11 +35,17 @@ omarchy plugin enable arzaroth.tokengauge --section centerEnd
 Omarchy takes `left`, `centerBegin`, `center`, `centerEnd`, `tray` and
 `right`; `centerEnd` is the group to the right of the clock.
 
-Omarchy ships its own `omarchy.agents` widget. Drop it with
-`omarchy plugin disable omarchy.agents` once this one is in the bar.
+You can run TokenGauge alongside Omarchy's `omarchy.agents` widget. Keep it
+enabled if you use it to download, start or share models. TokenGauge can
+[count self-hosted tokens](../../README.md#local-usage) independently.
 
 ## Panel
 
+- **Overview** compares the active limits and resets of multiple providers.
+  Hover a row for percentages and the pin button. Critical percentages stay
+  visible. The tick marks usage at an even pace. Hover the meter for the
+  exact figures, reset and forecast. Select a name or meter for Details. The terminal button starts a
+  session with the current login. See [launcher settings](../../README.md#overview-and-sessions).
 - **Hero** - the provider and the plan it runs on, with refresh, history,
   remuda (while its page is serving) and settings buttons. Hovering refresh
   says when the snapshot was last written.
@@ -73,8 +79,16 @@ Omarchy ships its own `omarchy.agents` widget. Drop it with
   minus its rotate-and-persist: scrolling here moves the panel's own selection
   and leaves `config.toml` alone. The hover is this widget's own - Waybar's
   tooltip is the whole panel rather than a summary of it.
-- Panel header: refresh, history, remuda, settings.
-- Panel: `h`/`l` switch provider, `j`/`k` scroll, `r` or Enter refresh, `u` and
+- Hover the header to reveal refresh, history and remuda.
+- Press `o` to toggle Overview and `x` to launch a session. In Overview, use
+  the arrows or `h`/`j`/`k`/`l` to select a provider and Enter to open Details.
+- Sessions use the same window class as the Omarchy Agents panel
+  (`org.omarchy.agent`). To use regular terminal placement, set
+  `window = "terminal"` under `[launch]` in TokenGauge's `config.toml`.
+- In Details, click **Day**, **Model** or **Device** or press `t` to cycle
+  through the available token breakdowns. Day covers the past seven days.
+  Model and Device cover the current month.
+- In Details, `h`/`l` switch provider, `j`/`k` scroll, `r` or Enter refresh, `u` and
   `s` open the active provider's usage dashboard and status page, `.` toggles
   history, `,` toggles settings, `m` opens remuda while it serves, Tab moves to
   the neighboring bar panel, Esc closes. `u` and `s` mean what they mean in the

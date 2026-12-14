@@ -897,10 +897,18 @@ impl FleetStore {
         let taking_part =
             |name: &str| syncable(name) && providers.iter().any(|p| p.eq_ignore_ascii_case(name));
 
+        let mut excluded_days = BTreeSet::new();
         let buckets: Vec<Bucket> = slice
             .buckets
             .iter()
-            .filter(|bucket| bucket.hour >= floor && taking_part(&bucket.provider))
+            .filter(|bucket| {
+                if taking_part(&bucket.provider) {
+                    bucket.hour >= floor
+                } else {
+                    excluded_days.insert(bucket.hour.utc_date());
+                    false
+                }
+            })
             .cloned()
             .collect();
         let covers_from = slice.covers_from.unwrap_or(floor).max(floor);
@@ -917,7 +925,7 @@ impl FleetStore {
             days: slice
                 .days
                 .iter()
-                .filter(|day| day.date >= floor_date)
+                .filter(|day| day.date >= floor_date && !excluded_days.contains(&day.date))
                 .cloned()
                 .collect(),
             adopted: slice.adopted.clone(),
@@ -1308,7 +1316,7 @@ impl FleetStore {
                         continue;
                     }
                     tokens += bucket.tokens.total();
-                    if let Some(price) = prices.get(&bucket.model) {
+                    if let Some(price) = prices.for_provider(&bucket.provider, &bucket.model) {
                         usd += price.cost(&bucket.tokens);
                     }
                 }
@@ -1393,7 +1401,7 @@ impl FleetStore {
                     .or_insert((TokenCounts::default(), 0, Some(TypeCosts::default())));
                 entry.0.add(&bucket.tokens);
                 entry.1 += bucket.sessions;
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => {
                         if let Some(usd) = entry.2.as_mut() {
                             usd.add(&price.cost_by_type(&bucket.tokens));
@@ -1477,7 +1485,7 @@ impl FleetStore {
                 // A group is one model on one date, so it is priced or it is
                 // not - and an unpriced model has to reach the file as a gap
                 // rather than as a row claiming the tokens were free.
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => {
                         if let Some(usd) = entry.1.as_mut() {
                             *usd += price.cost(&bucket.tokens);
@@ -1550,7 +1558,7 @@ impl FleetStore {
                     .or_insert_with(|| prices.as_of(archive, &month));
                 let entry = out.steps.entry(step.key(date)).or_default();
                 entry.0 += bucket.tokens.total();
-                match table.get(&bucket.model) {
+                match table.for_provider(&bucket.provider, &bucket.model) {
                     Some(price) => entry.1 += price.cost(&bucket.tokens),
                     // Counted, not rated. Collected rather than swallowed: the
                     // bar is drawn from the money, so a step carrying one of
@@ -2417,6 +2425,60 @@ mod tests {
         assert_eq!(published.providers, vec!["claude".to_string()]);
         assert_eq!(published.buckets.len(), 1);
         assert_eq!(published.buckets[0].provider, "claude");
+    }
+
+    #[test]
+    fn local_gaps_leave_cloud_requests_available_for_rating() {
+        let root = std::env::temp_dir().join(format!("tg-local-gap-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let config = crate::TokenGaugeConfig {
+            cache_file: root.join("cache.json"),
+            ..Default::default()
+        };
+        let now = chrono::Utc::now();
+        let at = Hour::containing(now);
+        let mut cloud = event("claude", "opus", at, 200, Some(1));
+        cloud.one_request = true;
+        let local = event("local", "gpt", at, 100, Some(2));
+        let outcome = crate::sync::refresh_scoped(
+            &config,
+            &[cloud, local],
+            now.date_naive().pred_opt().unwrap(),
+            &[root.join("pi")],
+            true,
+        );
+        assert_eq!(outcome.held, ["local"]);
+        assert_eq!(outcome.events.len(), 1);
+        assert_eq!(outcome.events[0].provider, "local");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn excluded_providers_leave_no_daily_fingerprint() {
+        let mut store = FleetStore::new();
+        store.upsert_local(
+            &device("a"),
+            hour("2026-08-01T00"),
+            &[
+                event("claude", "opus", hour("2026-08-24T11"), 10, Some(1)),
+                event("local", "gpt", hour("2026-08-24T11"), 10, Some(2)),
+                event("local", "gpt", hour("2026-08-23T11"), 10, Some(3)),
+                event("claude", "opus", hour("2026-08-22T11"), 10, Some(4)),
+            ],
+            1,
+        );
+        let published = store
+            .contribution(
+                "a",
+                hour("2026-08-25T15").start(),
+                &["claude".into()],
+                WIRE_RETENTION_DAYS,
+            )
+            .unwrap();
+        assert_eq!(published.buckets.len(), 2);
+        assert!(published.buckets.iter().all(|b| b.provider == "claude"));
+        assert_eq!(published.days.len(), 1);
+        assert_eq!(published.days[0].date.to_string(), "2026-08-22");
     }
 
     #[test]

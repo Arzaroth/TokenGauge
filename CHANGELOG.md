@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Overview shows the active limits, balances and reset times for all your
+  providers together. Select a provider to see its plans and costs. Hover a
+  meter to see exact usage, the even-pace marker and the forecast when available.
+- Start an installed agent from the panel or with `tokengauge --launch`.
+  Omarchy uses the Agents window class by default. Set `window = "terminal"`
+  under `[launch]` for regular terminal placement.
+- Enable Local to count self-hosted tokens from Pi, Codex and OpenCode without
+  adding API charges. Local usage is off by default.
+
+### Changed
+
+- The panel switches between Overview and Details immediately while it saves
+  your choice. New configurations start in Overview with multiple providers.
+- Day, Model and Device share one tabbed breakdown in Details. Press `t` in
+  the TUI or Omarchy panel to cycle through them. Waybar shows every
+  breakdown together in Details and keeps Overview compact.
+
 ### Fixed
 
 - The Omarchy plugin ships a `qmldir`, so Quickshell no longer warns that the plugin folder is outside its config folder.

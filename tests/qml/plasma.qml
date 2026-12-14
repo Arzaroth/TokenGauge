@@ -11,7 +11,15 @@ Item {
     Check { id: check; name: "plasma" }
     Widget.Service { id: service; binary: "tokengauge-waybar"; refreshSecs: 600 }
 
-    Component.onCompleted: check.run("fixtures/panel.json", function (panelJson) {
+    property string panelJson
+    property var delayed
+    property var overview
+    Component.onCompleted: check.run("fixtures/panel.json", function (json) {
+        panelJson = json
+        return startChecks()
+    })
+
+    function startChecks() {
         // Before any answer, an empty snapshot rather than a missing one, so
         // every binding under it resolves instead of throwing.
         check.equal("an empty snapshot, not a null one", service.snapshot.rows.length, 0)
@@ -35,6 +43,8 @@ Item {
         check.ok("nothing unquoted broke out", line.indexOf("; rm ") === -1)
 
         watch.answer(panelJson, "", 0)
+        var initial = Registry.running.find(p => !p.commandLine.includes("--wait-change"))
+        if (initial) initial.answer(panelJson, "", 0)
 
         // The answer landed and the source was released, so the next arming is
         // not refused by the guard that stops two waits overlapping.
@@ -98,20 +108,68 @@ Item {
             opened.answer(panelJson, "", 0)
         }
         service.live = false
+        delayed = Registry.running.find(p => !p.commandLine.includes("--panel-opened"))
 
         Registry.clear()
-        service.action("--set-primary 'codex'")
+        service.setPrimary("codex")
         var pinned = Registry.find("--set-primary")
         check.ok("repinning ran a command", pinned !== null)
         if (pinned) {
             check.ok("the read is chained behind it",
                      pinned.commandLine.indexOf("--json") > pinned.commandLine.indexOf("--set-primary"))
-            pinned.answer(panelJson, "", 0)
+            var codex = JSON.parse(panelJson)
+            codex.primary = "codex"
+            pinned.answer(JSON.stringify(codex), "", 0)
+            check.equal("details can select Claude", service.providerIndex("Claude", service.pinnedIndex), 0)
+            check.equal("the bar still follows Codex", service.pinnedIndex, 1)
         }
 
         // The recording carries the binary's defaults.
+        Registry.clear()
+        service.launch("Codex")
+        var launch = Registry.find("--launch")
+        check.ok("start the row's CLI", launch && launch.commandLine.indexOf("Codex") !== -1)
+        if (launch) launch.answer(panelJson, "", 0)
+        check.equal("legacy snapshot opens details", service.panelOptions.overview, false)
         check.equal("split bars default on", service.panelOptions.split_bars, true)
         check.equal("weighted by default", service.panelOptions.plans_total, "weighted")
+        Registry.clear()
+        service.setPanel("overview", "true")
+        check.equal("switch before the command answers", service.panelOptions.overview, true)
+        var save = Registry.find("overview=true")
+        check.ok("saving overview in the background", save !== null)
+        overview = JSON.parse(panelJson)
+        overview.panel_options.overview = true
+        service.setPanel("overview", "false")
+        check.equal("switch back while saving", service.panelOptions.overview, false)
+        check.equal("only one save in flight", Registry.find("overview=false"), null)
+        save.answer(JSON.stringify(overview), "", 0)
+        check.equal("the first reply cannot switch views", service.panelOptions.overview, false)
+        return confirmQueuedView
+    }
+
+    function confirmQueuedView() {
+        Registry.find("overview=false").answer(panelJson, "", 0)
+        check.equal("latest choice saved", service.pendingOverview, null)
+        if (delayed) delayed.answer(JSON.stringify(overview), "", 0)
+        check.equal("a delayed refresh cannot undo a write", service.panelOptions.overview, false)
+        Registry.clear()
+        service.setPanel("overview", "true")
+        service.setPanel("overview", "false")
+        Registry.find("overview=true").answer("", "snapshot failed", 1)
+        return confirmRetry
+    }
+
+    function confirmRetry() {
+        var restore = Registry.find("overview=false")
+        check.ok("write the queued choice even if the previous snapshot failed", restore !== null)
+        if (restore) restore.answer(panelJson, "", 0)
+        check.equal("queued choice settles", service.pendingOverview, null)
+        Registry.clear()
+        service.setPanel("overview", "true")
+        Registry.find("overview=true").answer("", "read-only", 1)
+        check.equal("failed writes restore the saved view", service.panelOptions.overview, false)
+        check.ok("failed writes report an error", service.lastError !== "")
         Registry.clear()
         service.setPanel("split_bars", "false")
         var option = Registry.find("--set-panel")
@@ -121,8 +179,9 @@ Item {
             check.ok("and the read is chained behind it",
                      option.commandLine.indexOf("--json") > option.commandLine.indexOf("--set-panel"))
             var flipped = JSON.parse(panelJson)
-            flipped.panel_options = { active_credential_only: true, plans_total: "absolute", split_bars: false }
+            flipped.panel_options = { overview: true, active_credential_only: true, plans_total: "absolute", split_bars: false }
             option.answer(JSON.stringify(flipped), "", 0)
+            check.equal("overview selected", service.panelOptions.overview, true)
             check.equal("the switch reads the new state", service.panelOptions.split_bars, false)
             check.equal("and the total its mode", service.panelOptions.plans_total, "absolute")
         }
@@ -171,5 +230,25 @@ Item {
             check.ok("unreadable output is reported", service.lastError.indexOf("parse error") === 0)
             check.equal("and the last good snapshot stays", service.snapshot.rows.length, 2)
         }
-    })
+
+        Registry.clear()
+        service.setPanel("overview", "true")
+        Registry.find("overview=true").answer("bad json", "", 0)
+        check.equal("a successful write survives bad JSON", service.panelOptions.overview, true)
+        service.setPrimary("codex")
+        service.setPrimary("claude")
+        check.equal("one pin write at a time", Registry.find("claude"), null)
+        Registry.find("--set-primary").answer(panelJson, "", 0)
+        check.equal("stale view ignored", service.panelOptions.overview, true)
+        check.equal("latest pin stays visible", service.primary, "claude")
+        return confirmPin
+    }
+
+    function confirmPin() {
+        var last = Registry.find("claude")
+        check.ok("the second pin ran", last !== null)
+        if (last) last.answer(JSON.stringify(overview), "", 0)
+        check.equal("view reconciled", service.savedOverview, null)
+        check.equal("pin reconciled", service.savedPrimary, "")
+    }
 }

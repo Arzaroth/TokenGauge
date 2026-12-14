@@ -35,6 +35,7 @@ pub use report::{
     DeviceLine, DeviceStatus, Finding, OverlapNote, SkippedObject, SyncReport, SyncStatus,
     describe, findings, note,
 };
+pub(crate) use run::refresh_scoped;
 pub use run::{
     BackfillOutcome, SyncOutcome, adopt, backfill, forget, local_device_id, refresh,
     test_round_trip,

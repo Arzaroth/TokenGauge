@@ -118,6 +118,8 @@ mod gui {
         /// itself. The weekly one went with the tooltip that re-derived it.
         session_used: Option<u8>,
         panel: Vec<Section>,
+        overview: Vec<tokengauge_core::panel::OverviewLine>,
+        can_launch: bool,
         /// Every range, resolved by the core. The second screen behind the
         /// History button draws one of these and formats none of it.
         history: HistoryPanel,
@@ -165,7 +167,8 @@ mod gui {
         }
     }
 
-    fn to_row(r: &ProviderRow, history: &HistoryInputs, options: &PanelConfig) -> Row {
+    fn to_row(r: &ProviderRow, history: &HistoryInputs, config: &TokenGaugeConfig) -> Row {
+        let options = &config.panel;
         Row {
             provider: r.provider.clone(),
             plan: r.plan_label.clone(),
@@ -178,6 +181,8 @@ mod gui {
             bar_tooltip: tokengauge_core::bar_tooltip(r, options),
             session_used: r.session_used,
             panel: panel_spec(r, options),
+            overview: tokengauge_core::panel::overview(r),
+            can_launch: config.launch.command(&r.provider).is_some(),
             history: history.panel(&r.provider),
         }
     }
@@ -186,6 +191,8 @@ mod gui {
     struct Snapshot {
         rows: Vec<Row>,
         errors: Vec<String>,
+        launch_error: Option<String>,
+        launching: bool,
         fetching: bool,
         /// The providers currently enabled in the config. The settings pane
         /// draws a switch for every entry in `PROVIDERS` and tests membership
@@ -194,6 +201,8 @@ mod gui {
         primary: String,
         /// The `[panel]` options, for the settings pane's switches to read.
         panel: PanelConfig,
+        pending_overview: Option<bool>,
+        overview_request: u64,
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -220,13 +229,14 @@ mod gui {
         PanelOpened,
         SetProvider(String, bool),
         SetPrimary(String),
-        SetPanel(&'static str, &'static str),
+        SetPanel(&'static str, &'static str, Option<u64>),
     }
 
     pub struct TrayApp {
         shared: Arc<Mutex<Snapshot>>,
         action_tx: mpsc::Sender<Action>,
         selected: usize,
+        token_tab: &'static str,
         settings_open: bool,
         /// The history screen, and which range it is showing. A second screen
         /// over the panel like the settings pane: exactly one of the three is
@@ -343,6 +353,7 @@ mod gui {
                 shared,
                 action_tx,
                 selected: 0,
+                token_tab: "",
                 settings_open: false,
                 history_open: false,
                 history_range: 0,
@@ -488,6 +499,14 @@ mod gui {
                                     self.history_open = false;
                                 }
                             }
+                            let zone = egui::Rect::from_min_size(
+                                ui.max_rect().min,
+                                egui::vec2(ui.max_rect().width(), 32.),
+                            );
+                            let reveal = ui.rect_contains_pointer(zone)
+                                || self.history_open
+                                || ui.memory(|m| m.focused().is_some());
+                            ui.set_opacity(if reveal { 1. } else { 0. });
                             // No glyph on this one. egui's bundled fonts carry
                             // the gear and the refresh arrow above, but not the
                             // chart emoji, and a tofu box in the header is the
@@ -551,6 +570,9 @@ mod gui {
                                 });
                             }
 
+                            if let Some(error) = &snap.launch_error {
+                                ui.label(RichText::new(error).color(RED));
+                            }
                             if self.settings_open {
                                 self.settings_pane(ui, &snap);
                             } else if self.history_open {
@@ -558,6 +580,10 @@ mod gui {
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.history_pane(ui, row);
                                 }
+                            } else if snap.pending_overview.unwrap_or(snap.panel.overview)
+                                && snap.rows.len() > 1
+                            {
+                                self.overview(ui, &snap);
                             } else {
                                 self.provider_tabs(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
@@ -585,6 +611,132 @@ mod gui {
     }
 
     impl TrayApp {
+        fn start_button(&self, ui: &mut egui::Ui, row: &Row) -> bool {
+            if !row.can_launch {
+                return false;
+            }
+            let mut snap = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let response = ui
+                .add_enabled(!snap.launching, egui::Button::new(">_").small())
+                .on_hover_text(tr("Start session"));
+            if response.clicked() {
+                snap.launching = true;
+                snap.launch_error = None;
+                let shared = self.shared.clone();
+                let path = self.cfg_path.clone();
+                let provider = row.provider.clone();
+                let ctx = ui.ctx().clone();
+                thread::spawn(move || {
+                    let result =
+                        load_config(Some(path)).and_then(|cfg| cfg.launch.start(&provider));
+                    let mut snap = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    snap.launching = false;
+                    snap.launch_error = result.err().map(|e| e.to_string());
+                    ctx.request_repaint();
+                });
+            }
+            response.has_focus()
+        }
+
+        fn set_overview(&self, ui: &egui::Ui, overview: bool) {
+            let value = if overview { "true" } else { "false" };
+            let mut snap = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let request = snap.overview_request.wrapping_add(1);
+            if self
+                .action_tx
+                .send(Action::SetPanel("overview", value, Some(request)))
+                .is_ok()
+            {
+                snap.overview_request = request;
+                snap.pending_overview = Some(overview);
+                ui.ctx().request_repaint();
+            }
+        }
+
+        fn overview(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
+            for (index, row) in snap.rows.iter().enumerate() {
+                ui.push_id(index, |ui| {
+                    let zone = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), 30. + row.overview.len() as f32 * 25.),
+                    );
+                    let hover = ui.rect_contains_pointer(zone);
+                    let mut focus = false;
+                    ui.horizontal(|ui| {
+                        let details = ui.button(
+                            RichText::new(tokengauge_core::provider_label(&row.provider)).strong(),
+                        );
+                        focus = details.has_focus();
+                        if details.clicked() {
+                            self.selected = index;
+                            self.set_overview(ui, false);
+                        }
+                        if let Some(plan) = &row.plan {
+                            ui.label(RichText::new(plan).small().color(SUB));
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            focus |= self.start_button(ui, row);
+                            let pinned = snap.primary.eq_ignore_ascii_case(&row.provider);
+                            let mut star = RichText::new(if pinned { "★" } else { "☆" });
+                            if !hover && !focus && !pinned {
+                                star = star.weak();
+                            }
+                            let pin = ui.small_button(star).on_hover_text(tr("Pin to bar"));
+                            focus |= pin.has_focus();
+                            if pin.clicked() {
+                                let _ = self.action_tx.send(Action::SetPrimary(if pinned {
+                                    "highest".into()
+                                } else {
+                                    row.provider.to_lowercase()
+                                }));
+                            }
+                        });
+                    });
+                    for line in &row.overview {
+                        ui.horizontal(|ui| {
+                            let color = tone_color(line.tone);
+                            let Some(fraction) = line.fraction else {
+                                ui.label(
+                                    RichText::new(format!("{} {}", line.label, line.value))
+                                        .color(color),
+                                );
+                                return;
+                            };
+                            ui.add_sized([85., 18.], egui::Label::new(&line.label).truncate());
+                            let value = if hover || focus || line.tone == Tone::Critical {
+                                &line.value
+                            } else {
+                                ""
+                            };
+                            ui.add_sized(
+                                [38., 18.],
+                                egui::Label::new(RichText::new(value).color(color)),
+                            );
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2((ui.available_width() - 86.).max(1.), 5.),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(rect, 2., CARD);
+                            let mut filled = rect;
+                            filled.set_width(rect.width() * fraction as f32);
+                            ui.painter().rect_filled(filled, 2., color);
+                            if let Some(marker) = line.marker {
+                                ui.painter().vline(
+                                    rect.left() + rect.width() * marker as f32,
+                                    rect.expand(3.).y_range(),
+                                    (2., SUB),
+                                );
+                            }
+                            ui.label(RichText::new(&line.reset).small().color(SUB));
+                        })
+                        .response
+                        .on_hover_text(&line.tooltip);
+                    }
+                    ui.separator();
+                });
+            }
+        }
+
         /// One chip per provider. Hidden with a single provider, where a tab
         /// strip is just a label repeating the card header below it.
         fn provider_tabs(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
@@ -592,6 +744,9 @@ mod gui {
                 return;
             }
             ui.horizontal_wrapped(|ui| {
+                if !self.history_open && ui.button(tr("Overview")).clicked() {
+                    self.set_overview(ui, true);
+                }
                 for (i, row) in snap.rows.iter().enumerate() {
                     let active = i == self.selected;
                     let chip = egui::Button::new(
@@ -618,6 +773,7 @@ mod gui {
                             .size(16.0)
                             .strong(),
                     );
+                    self.start_button(ui, row);
                     if row.stale {
                         ui.label(RichText::new("stale").small().color(PEACH));
                     }
@@ -628,17 +784,38 @@ mod gui {
                     }
                 });
 
+                let tabs = tokengauge_core::panel::token_tabs(&row.panel);
+                let active = tokengauge_core::panel::selected_token_tab(&tabs, self.token_tab)
+                    .map(|index| tabs[index]);
                 for section in &row.panel {
+                    let tabbed = tabs.iter().any(|tab| tab.value == section.id);
+                    if tabbed && active.is_some_and(|tab| tab.value != section.id) {
+                        continue;
+                    }
                     ui.add_space(10.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(section.title.as_str())
-                                .small()
-                                .strong()
-                                .color(SUB),
-                        )
-                        .wrap(),
-                    );
+                    if let Some(selected) = active.filter(|_| tabbed) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(selected.heading).small().strong().color(SUB));
+                            for tab in &tabs {
+                                if ui
+                                    .selectable_label(tab.value == selected.value, tab.label)
+                                    .clicked()
+                                {
+                                    self.token_tab = tab.value;
+                                }
+                            }
+                        });
+                    } else {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(section.title.as_str())
+                                    .small()
+                                    .strong()
+                                    .color(SUB),
+                            )
+                            .wrap(),
+                        );
+                    }
                     if let Some(note) = &section.note {
                         ui.add(
                             egui::Label::new(RichText::new(note.as_str()).small().color(SUB))
@@ -707,10 +884,12 @@ mod gui {
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(format!(
-                        "{}  \u{b7}  {} tokens  \u{b7}  avg {}",
-                        series.total_usd, series.total_tokens, series.average_usd
-                    ))
+                    RichText::new(series.token_summary.clone().unwrap_or_else(|| {
+                        format!(
+                            "{}  \u{b7}  {} tokens  \u{b7}  avg {}",
+                            series.total_usd, series.total_tokens, series.average_usd
+                        )
+                    }))
                     .color(TEXT),
                 );
 
@@ -888,7 +1067,7 @@ mod gui {
                     // Same reason as the provider switches: the fetch thread
                     // only rewrites the snapshot once it has gone round.
                     self.shared.lock().unwrap_or_else(|e| e.into_inner()).panel = panel;
-                    let _ = self.action_tx.send(Action::SetPanel(key, value));
+                    let _ = self.action_tx.send(Action::SetPanel(key, value, None));
                 }
             });
             ui.add_space(8.0);
@@ -1464,7 +1643,7 @@ mod gui {
         let history = HistoryInputs::load(&config);
         let rows = payload_to_rows_with_costs(payloads, &costs)
             .iter()
-            .map(|r| to_row(r, &history, &config.panel))
+            .map(|r| to_row(r, &history, &config))
             .collect();
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
         s.rows = rows;
@@ -1523,7 +1702,7 @@ mod gui {
                     let history = HistoryInputs::load(&config);
                     let rows = payload_to_rows_with_costs(result.payloads, &result.costs)
                         .iter()
-                        .map(|r| to_row(r, &history, &config.panel))
+                        .map(|r| to_row(r, &history, &config))
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.rows = rows;
@@ -1568,17 +1747,22 @@ mod gui {
                     && load_config(Some(cfg_path.clone()))
                         .is_ok_and(|config| panel_open_wants_fetch(&config)));
             for action in queued {
+                let view = match &action {
+                    Action::SetPanel("overview", value, Some(request)) => {
+                        Some((*value == "true", *request))
+                    }
+                    _ => None,
+                };
                 let result = match action {
                     Action::SetProvider(name, enable) => {
                         config_set_oauth_provider(&cfg_path, &name, enable)
                     }
-                    // "highest" is the absence of a pin, not a provider name.
                     Action::SetPrimary(name) => {
                         config_set_primary(&cfg_path, (name != "highest").then_some(name.as_str()))
                     }
                     // Nothing refetches for a panel option, so the other
                     // frontends hear about it only through the revision.
-                    Action::SetPanel(key, value) => config_set_panel(&cfg_path, key, value)
+                    Action::SetPanel(key, value, _) => config_set_panel(&cfg_path, key, value)
                         .inspect(|()| {
                             if let Ok(config) = load_config(Some(cfg_path.clone())) {
                                 tokengauge_core::bump_revision(&config.cache_file);
@@ -1589,6 +1773,15 @@ mod gui {
                         }),
                     Action::Refresh | Action::PanelOpened => Ok(()),
                 };
+                if let Some((overview, request)) = view {
+                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    if result.is_ok() {
+                        s.panel.overview = overview;
+                    }
+                    if s.overview_request == request {
+                        s.pending_overview = None;
+                    }
+                }
                 if let Err(e) = result {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.errors = vec![format!("config: {e}")];

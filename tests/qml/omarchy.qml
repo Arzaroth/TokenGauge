@@ -10,7 +10,15 @@ Item {
     Check { id: check; name: "omarchy" }
     Widget.Usage { id: usage }
 
-    Component.onCompleted: check.run("fixtures/panel.json", function (panelJson) {
+    property string panelJson
+    property var recorded
+    property var overview
+    Component.onCompleted: check.run("fixtures/panel.json", function (json) {
+        panelJson = json
+        return startChecks()
+    })
+
+    function startChecks() {
         // Before any answer, no snapshot and no rows - the widget draws its
         // empty state rather than indexing into nothing.
         check.equal("no snapshot yet", usage.snapshot, null)
@@ -38,7 +46,7 @@ Item {
         // Against the recording rather than literals, for the same reason the
         // version is: adding a provider moved `allProviders` from 5 to 6 and
         // turned this suite red over a number no reader of it can act on.
-        var recorded = JSON.parse(panelJson)
+        recorded = JSON.parse(panelJson)
         check.equal("the snapshot landed", usage.rows.length, recorded.rows.length)
         check.equal("the first row is the pinned one", usage.primary, recorded.primary)
         check.equal("the provider list is the full one",
@@ -121,7 +129,74 @@ Item {
             pinned.answer(panelJson, "", 0)
         }
 
+        Registry.clear()
+        usage.launch("Codex")
+        var launch = Registry.find("--launch")
+        check.ok("start the row's CLI", launch && launch.command[2].indexOf("Codex") !== -1)
+        if (launch) launch.answer(panelJson, "", 0)
+        check.equal("legacy snapshot opens details", usage.panelOptions.overview, false)
         check.equal("split bars default on", usage.panelOptions.split_bars, true)
+        Registry.clear()
+        usage.setPanel("overview", "true")
+        check.equal("switch before the command answers", usage.panelOptions.overview, true)
+        var save = Registry.find("overview=true")
+        check.ok("saving overview in the background", save !== null)
+        overview = JSON.parse(panelJson)
+        overview.panel_options.overview = true
+        usage.setPanel("overview", "false")
+        check.equal("switch back while saving", usage.panelOptions.overview, false)
+        check.equal("only one save in flight", Registry.find("overview=false"), null)
+        save.answer(JSON.stringify(overview), "", 0)
+        check.equal("the first reply cannot switch views", usage.panelOptions.overview, false)
+        return confirmQueuedView
+    }
+
+    function confirmQueuedView() {
+        Registry.find("overview=false").answer(panelJson, "", 0)
+        check.equal("latest choice saved", usage.pendingOverview, null)
+        Registry.clear()
+        usage.setPanel("overview", "true")
+        usage.setPanel("overview", "false")
+        Registry.find("overview=true").answer("", "snapshot failed", 1)
+        return confirmRetry
+    }
+
+    function confirmRetry() {
+        var restore = Registry.find("overview=false")
+        check.ok("write the queued choice even if the previous snapshot failed", restore !== null)
+        if (restore) restore.answer(panelJson, "", 0)
+        check.equal("queued choice settles", usage.pendingOverview, null)
+        Registry.clear()
+        usage.setPanel("overview", "true")
+        Registry.find("overview=true").answer("", "read-only", 1)
+        check.equal("failed writes restore the saved view", usage.panelOptions.overview, false)
+        check.ok("failed writes report an error", usage.lastError !== "")
+        Registry.clear()
+        usage.reload()
+        var refresh = Registry.find("--json")
+        usage.setPanel("overview", "true")
+        check.equal("a busy snapshot cannot block a switch", usage.panelOptions.overview, true)
+        check.equal("no concurrent write", Registry.find("overview=true"), null)
+        refresh.answer(panelJson, "", 0)
+        return queuePin
+    }
+
+    function queuePin() {
+        usage.setPrimary("codex")
+        check.equal("queue pin during save", Registry.find("--set-primary"), null)
+        usage.launch("Claude")
+        var start = Registry.find("--launch")
+        check.ok("can launch during a view write", start !== null)
+        start.answer("", "", 0)
+        Registry.find("overview=true").answer(JSON.stringify(overview), "", 0)
+        check.equal("queued choice confirmed", usage.panelOptions.overview, true)
+        return confirmPin
+    }
+
+    function confirmPin() {
+        var pinAfterSave = Registry.find("--set-primary")
+        check.ok("pin runs after the view save", pinAfterSave !== null)
+        if (pinAfterSave) pinAfterSave.answer(JSON.stringify(overview), "", 0)
         Registry.clear()
         usage.setPanel("plans_total", "absolute")
         var option = Registry.find("--set-panel")
@@ -131,8 +206,9 @@ Item {
             check.ok("the option is quoted", line.indexOf("'plans_total=absolute'") !== -1)
             check.ok("and the read is chained behind it", line.indexOf("--json") > line.indexOf("--set-panel"))
             var flipped = JSON.parse(panelJson)
-            flipped.panel_options = { active_credential_only: false, plans_total: "absolute", split_bars: true }
+            flipped.panel_options = { overview: true, active_credential_only: false, plans_total: "absolute", split_bars: true }
             option.answer(JSON.stringify(flipped), "", 0)
+            check.equal("overview selected", usage.panelOptions.overview, true)
             check.equal("the switch reads the new state", usage.panelOptions.plans_total, "absolute")
         }
 
@@ -176,5 +252,27 @@ Item {
             check.equal("and the last good snapshot stays",
                         usage.rows.length, recorded.rows.length)
         }
-    })
+
+        Registry.clear()
+        usage.setPrimary("codex")
+        check.equal("pin selected immediately", usage.primary, "codex")
+        usage.setPrimary("highest")
+        check.equal("a second click unpins immediately", usage.primary, "")
+        usage.setPanel("language", "en")
+        usage.setPanel("language", "fr")
+        Registry.find("--set-primary").answer(panelJson, "", 0)
+        check.equal("old pin reply cannot undo a second click", usage.primary, "")
+        return confirmUnpin
+    }
+
+    function confirmUnpin() {
+        Registry.find("highest").answer(panelJson, "", 0)
+        return confirmLanguage
+    }
+
+    function confirmLanguage() {
+        var last = Registry.find("language=fr")
+        check.ok("last queued language ran", last !== null)
+        if (last) last.answer(panelJson, "", 0)
+    }
 }

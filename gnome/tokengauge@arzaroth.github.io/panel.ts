@@ -39,6 +39,12 @@ export interface SectionRow {
     tooltip: string;
 }
 
+export interface TokenTab {
+    value: string;
+    label: string;
+    heading: string;
+}
+
 export interface Section {
     id: string;
     title: string;
@@ -69,6 +75,7 @@ export interface HistorySeries {
     total_usd: string;
     total_tokens: string;
     average_usd: string;
+    token_summary?: string;
     empty: boolean;
 }
 
@@ -121,6 +128,16 @@ export interface UpdateStatus {
 }
 
 export interface Row {
+    overview?: Array<{
+        label: string;
+        value: string;
+        tone: Tone;
+        fraction: number | null;
+        marker: number | null;
+        tooltip?: string;
+        reset: string;
+    }>;
+    can_launch?: boolean;
     provider: string;
     label: string;
     glyph: string;
@@ -132,6 +149,7 @@ export interface Row {
     updated: string | null;
     bar: Bar;
     panel: Section[];
+    token_tabs?: TokenTab[];
     history: HistoryPanel;
     refresh_hint: string;
     bar_tooltip: BarTooltip;
@@ -159,6 +177,7 @@ export function translate(english: string): string {
 export type Language = 'auto' | 'en' | 'fr';
 
 export interface PanelOptions {
+    overview: boolean;
     active_credential_only: boolean;
     plans_total: PlansTotal;
     split_bars: boolean;
@@ -166,6 +185,7 @@ export interface PanelOptions {
 }
 
 export const DEFAULT_PANEL_OPTIONS: PanelOptions = {
+    overview: false,
     active_credential_only: false,
     plans_total: 'weighted',
     split_bars: true,

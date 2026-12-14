@@ -25,6 +25,7 @@ pub mod claude_code;
 pub mod codex_cli;
 pub mod grok_cli;
 pub mod kimi_cli;
+mod local;
 pub mod pricing;
 pub mod remuda;
 
@@ -195,6 +196,8 @@ pub struct NativeCostReport {
     /// `--doctor`: an unpriced model must read as a gap, never as $0 spent.
     pub unpriced: Vec<String>,
     pub events: usize,
+    pub local_incomplete: bool,
+    pub ccusage_overlap: HashSet<&'static str>,
     /// What the last fleet-sync cycle did, when sync is on.
     pub sync: crate::sync::SyncStatus,
 }
@@ -242,6 +245,37 @@ pub struct TranscriptRead {
     /// events are missing, not zero, so a read with any is not authoritative
     /// for anything.
     pub gaps: Vec<PathBuf>,
+    pub local_incomplete: bool,
+    pub local_only_gaps: bool,
+    pub ccusage_overlap: HashSet<&'static str>,
+}
+
+impl TranscriptRead {
+    pub(crate) fn with_local(mut self, providers: &crate::ProvidersConfig) -> Self {
+        for event in self.events.iter().filter(|e| e.provider == "local") {
+            self.ccusage_overlap
+                .insert(crate::ccusage::model_to_provider(&event.model).unwrap_or("codex"));
+        }
+        if providers.is_enabled("local") {
+            if providers.enabled_providers() == ["local"] {
+                self.events.retain(|event| event.provider == "local");
+            }
+            let previous = self.gaps.len();
+            let start = self.events.len();
+            local::read(&mut self);
+            self.ccusage_overlap.extend(
+                self.events[start..]
+                    .iter()
+                    .filter_map(|e| crate::ccusage::model_to_provider(&e.model)),
+            );
+            self.local_only_gaps = previous == 0 && !self.gaps.is_empty();
+            self.local_incomplete |= self.gaps.len() > previous;
+        } else {
+            self.events.retain(|event| event.provider != "local");
+            self.local_incomplete = false;
+        }
+        self
+    }
 }
 
 /// Read every transcript in the window.
@@ -288,6 +322,10 @@ pub fn rate_with_prices(
 ) -> (NativeCostReport, pricing::PriceTable) {
     if events.is_empty() {
         return (NativeCostReport::default(), pricing::PriceTable::default());
+    }
+    if events.iter().all(|e| e.provider == "local") {
+        let prices = pricing::PriceTable::default();
+        return (build_report(events, &prices, today), prices);
     }
     let (prices, source) = pricing::load_with_source(cache_file, timeout, true);
     let report = build_report(events, &prices, today);
@@ -421,6 +459,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut firsts,
         &mut gaps,
     );
+    let before_codex = gaps.len();
     events.extend(codex_cli::read_events(
         &roots.codex,
         since,
@@ -428,6 +467,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut firsts,
         &mut gaps,
     ));
+    let local_incomplete = gaps.len() > before_codex;
     events.extend(kimi_cli::read_events(
         &roots.kimi,
         since,
@@ -453,6 +493,8 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         events,
         since,
         gaps,
+        local_incomplete,
+        ..Default::default()
     }
 }
 
@@ -498,7 +540,7 @@ pub fn build_report(
         .unwrap_or_else(|| Utc::now() - ChronoDuration::days(WEEKLY_HISTORY_DAYS as i64));
 
     for event in events {
-        let usd = match prices.get(&event.model) {
+        let usd = match prices.for_provider(event.provider, &event.model) {
             Some(price) if event.one_request => price
                 .at_tier(event.service_tier)
                 .cost_of_request(&event.tokens),
@@ -619,6 +661,8 @@ pub fn build_report(
         recent,
         unpriced,
         events: events.len(),
+        local_incomplete: false,
+        ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),
     }
 }
@@ -734,8 +778,20 @@ fn into_model_costs(models: HashMap<&str, Totals>) -> (f64, u64, Vec<ModelCost>)
 }
 
 /// Freshness of the last native read, for `--doctor`.
-pub fn transcript_roots() -> Vec<PathBuf> {
-    Roots::discover().all()
+pub fn transcript_roots(providers: &crate::ProvidersConfig) -> Vec<PathBuf> {
+    let mut roots = if providers.enabled_providers() == ["local"] {
+        codex_cli::roots()
+    } else {
+        Roots::discover().all()
+    };
+    if providers.is_enabled("local") {
+        roots.extend(local::pi_sessions().filter(|path| path.is_dir()));
+        let db = crate::opencode::database_path();
+        if db.is_file() {
+            roots.push(db);
+        }
+    }
+    roots
 }
 
 #[cfg(test)]

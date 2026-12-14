@@ -213,6 +213,37 @@ fn opening_a_panel_over_a_stale_snapshot_leaves_the_fetch_to_the_read() {
 }
 
 #[test]
+fn waybar_overview_keeps_the_pin_and_compares_both_providers() {
+    let machine = Machine::with(
+        &[("claude", true), ("codex", true)],
+        Some("claude"),
+        "weekly",
+    );
+    machine.seed();
+    let bar = || {
+        let (code, out, err) = machine.run(&["--waybar"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let before = bar();
+    let detail = before["tooltip"].as_str().unwrap();
+    assert!(
+        !detail.contains("Codex") && detail.contains("$12.5"),
+        "{detail}"
+    );
+    assert_eq!(machine.run(&["--set-panel", "overview=true"]).0, 0);
+    let after = bar();
+    assert_eq!(before["text"], after["text"]);
+    let tip = after["tooltip"].as_str().unwrap();
+    assert!(tip.contains("Claude") && tip.contains("Codex"), "{tip}");
+    assert!(tip.contains("12%") && tip.contains("44%"), "{tip}");
+    assert!(
+        !tip.contains("83%") && !tip.contains('$') && !tip.to_lowercase().contains("tokens"),
+        "{tip}"
+    );
+}
+
+#[test]
 fn the_panel_and_its_table_follow_the_language_setting() {
     let machine = Machine::with(&[("claude", true)], Some("claude"), "weekly");
     machine.seed();
@@ -484,6 +515,7 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
             "active_credential_only": false,
             "plans_total": "weighted",
             "language": "auto",
+            "overview": false,
             "split_bars": true,
         })
     );
@@ -519,6 +551,17 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
             );
         }
     }
+    let before_toggle = std::fs::read_to_string(&revision).unwrap();
+    let (code, _, _) = machine.run(&["--set-panel", "overview=true"]);
+    assert_eq!(code, 0);
+    let summary = machine.json();
+    assert_eq!(summary["panel_options"]["overview"], true);
+    assert_eq!(
+        row(&summary, "codex")["overview"][0]["value"],
+        row(&summary, "codex")["bar_tooltip"]["lines"][0]["value"]
+    );
+    assert_eq!(summary["panel_options"]["plans_total"], "absolute");
+    assert_ne!(std::fs::read_to_string(&revision).unwrap(), before_toggle);
 }
 
 /// Repinning is config work, not a fetch, and every frontend has to hear about
@@ -822,4 +865,178 @@ fn filetime_set(path: &Path, when: std::time::SystemTime) {
         .expect("the cache file");
     file.set_times(std::fs::FileTimes::new().set_modified(when))
         .expect("backdating the write");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn launching_uses_the_selected_cli_and_literal_arguments() {
+    let machine = Machine::with(
+        &[("claude", true), ("codex", true)],
+        Some("codex"),
+        "weekly",
+    );
+    machine.seed();
+    use std::os::unix::fs::PermissionsExt;
+    let terminal = machine.root.join("fake-term");
+    std::fs::write(
+        &terminal,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\n/bin/mv args.tmp args\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = machine.root.join("config.toml");
+    let mut contents = std::fs::read_to_string(&config).unwrap();
+    contents.push_str(&format!(
+        "\n[launch]\nwindow = 'terminal'\ndirectory = {:?}\ncodex = ['/bin/echo', 'one two', '$(false)']\nclaude = ''\n",
+        machine.root
+    ));
+    let helper = machine.root.join("omarchy-launch-tui");
+    std::fs::copy(&terminal, &helper).unwrap();
+    let run = |arg: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+        cmd.env("TERMINAL", &terminal)
+            .env("OMARCHY_PATH", &machine.root)
+            .env("PATH", &machine.root);
+        machine.run_in(cmd, &[arg])
+    };
+    let check = |expected: &str| {
+        let (code, _, err) = run("--launch");
+        assert_eq!(code, 0, "{err}");
+        let out = machine.root.join("args");
+        for _ in 0..100 {
+            if out.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            format!("{expected}\n/bin/echo\none two\n$(false)\n")
+        );
+        std::fs::remove_file(out).unwrap();
+    };
+    std::fs::write(&config, &contents).unwrap();
+    assert_ne!(run("--launch=claude").0, 0);
+    assert_ne!(run("--launch=/bin/echo").0, 0);
+    check("-e");
+    std::fs::write(&config, contents.replace("window = 'terminal'", "")).unwrap();
+    check("--app-id=org.omarchy.agent");
+    std::fs::write(&config, contents.replace("'terminal'", "'agent'")).unwrap();
+    check("--app-id=org.omarchy.agent");
+    std::fs::remove_file(helper).unwrap();
+    check("-e");
+    let mut seed: Value = serde_json::from_slice(&std::fs::read(machine.cache()).unwrap()).unwrap();
+    seed["payloads"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["provider"] == "claude");
+    seed["errors"] = serde_json::json!([{"provider":"codex","message":"offline","raw":"offline"}]);
+    std::fs::write(machine.cache(), serde_json::to_vec(&seed).unwrap()).unwrap();
+    assert!(
+        machine.json()["errors"]
+            .as_array()
+            .is_some_and(|errors| !errors.is_empty())
+    );
+    check("-e");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
+    let machine = Machine::with(&[("local", false)], None, "weekly");
+    let config = machine.root.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        text.replace("ccusage_enabled = false", "cost_source = \"native\""),
+    )
+    .unwrap();
+    let sessions = machine.root.join(".pi/agent/sessions/test");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let entry = serde_json::json!({
+        "type": "message", "id": "test", "timestamp": chrono::Utc::now(),
+        "message": {
+            "role": "assistant", "provider": "omarchy-local", "model": "gpt-4o",
+            "usage": {"input": 1000, "output": 100, "cacheRead": 100}
+        }
+    });
+    std::fs::write(sessions.join("pi.jsonl"), entry.to_string()).unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+        cmd.env_clear().env("PATH", "/usr/bin");
+        let (code, out, err) = machine.run_in(cmd, args);
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    run(&["--set-provider", "local=true"]);
+    let mut doctor = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    doctor.env_clear().env("PATH", "/usr/bin");
+    let (_, output, _) = machine.run_in(doctor, &["--doctor"]);
+    assert!(
+        output.contains("1 events read") && output.contains(".pi/agent/sessions"),
+        "{output}"
+    );
+    let snapshot: Value = serde_json::from_str(&run(&["--json"])).unwrap();
+    assert_eq!(providers_in(&snapshot), ["local"]);
+    let local = row(&snapshot, "local");
+    assert_eq!(local["overview"][0]["label"], "Self-hosted");
+    let tabs = local["token_tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(tabs[0]["value"], "tokens_by_day");
+    assert_eq!(tabs[1]["value"], "tokens_by_model");
+    assert!(section(local, "tokens_by_day")["rows"].is_array());
+    assert_eq!(
+        section(local, "tokens_by_model")["rows"][0]["value"],
+        "1.2K"
+    );
+    assert!(
+        local["panel"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|section| !matches!(section["id"].as_str(), Some("limits" | "cost")))
+    );
+}
+
+#[test]
+fn local_reports_disabled_tracking_instead_of_a_fresh_zero() {
+    let machine = Machine::with(&[("local", true)], None, "weekly");
+    let snapshot = machine.json();
+    let local = row(&snapshot, "local");
+    assert_eq!(local["stale"], true);
+    assert!(
+        section(local, "status")
+            .to_string()
+            .contains("Auto or Native")
+    );
+}
+
+#[test]
+fn a_broken_local_database_is_not_an_empty_history() {
+    let machine = Machine::with(&[("local", true)], None, "weekly");
+    let config = machine.root.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        text.replace("ccusage_enabled = false", r#"cost_source = "native""#),
+    )
+    .unwrap();
+    let db = machine.root.join("data/opencode/opencode.db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    std::fs::write(db, "invalid db").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    cmd.env_clear().env("PATH", "/usr/bin");
+    let (code, out, err) = machine.run_in(cmd, &["--json"]);
+    assert_eq!(code, 0, "{err}");
+    let snapshot: Value = serde_json::from_str(&out).unwrap();
+    let local = row(&snapshot, "local");
+    assert_eq!(local["stale"], true);
+    let status = section(local, "status");
+    assert!(
+        status["rows"][0]["badge"]
+            .as_str()
+            .unwrap()
+            .contains("local transcripts")
+    );
+    assert!(!status.to_string().contains("No local usage yet"));
 }

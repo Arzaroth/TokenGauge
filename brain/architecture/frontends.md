@@ -20,6 +20,29 @@ frontends install separately from the binary (`--install-frontend`, the
 `scripts/install-*.sh`), so a gap there is invisible from the crate that grew a
 feature.
 
+## Views and session launch
+
+The desktop panels use provider names to open Details, a view switch to
+return to Overview and a terminal button to start the provider's CLI. Secondary
+header actions appear to the left of the persistent buttons on hover. Hover
+a meter for its pace tooltip. Critical percentages stay visible. The panels
+switch between cached views immediately while the preference saves in the
+background. Rapid switches keep the latest selection on screen. In the TUI,
+Enter opens Details from Overview, `o` toggles the view, and `x` starts a
+session for the selected provider. Waybar renders
+Overview in its tooltip and can bind a click to `tokengauge --launch`. Both
+text surfaces always show the numbers.
+
+Core's `launch::LaunchConfig` resolves the provider ID to an executable and
+arguments, applies the optional working directory and selects a terminal.
+The JSON frontends receive only `can_launch` and pass the provider ID to
+`--launch`. With no ID, the binary uses the bar selection or the first row.
+Launching leaves credential selection to the CLI. In an Omarchy environment,
+the default `[launch]` setting `window = "agent"` uses `omarchy-launch-tui`
+with `--app-id=org.omarchy.agent`. The provider command and arguments still
+come from TokenGauge. Setting `window = "terminal"` or missing the helper
+keeps the standard terminal launch path.
+
 ## Per-surface notes
 
 - **Terminal.** Plain `tokengauge` prints a table (`table.rs`): a line per

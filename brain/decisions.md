@@ -324,6 +324,13 @@ carry on in, and hours whose print never reached this store. See
 
 ## Panel and frontends
 
+- **[Overview](features/provider-overview.md) stays compact on every surface.**
+  Waybar has no clickable tabs. Its Details tooltip stacks all breakdowns so
+  users can inspect them without changing the purpose of Overview.
+- **[Session launch](features/session-launch.md) leaves authentication to the CLI.**
+  Omarchy's terminal helper supplies the window class. Using it directly keeps
+  account selection and command permissions under the user's control.
+
 - **One panel spec, resolved in core; frontends own chrome only.** Five toolkits
   each growing their own thresholds, labels and formatters drifted every time (the
   TUI's copies of `Tone::for_pace`, `for_trend`, labels and money formatter all

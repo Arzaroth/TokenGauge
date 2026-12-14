@@ -48,11 +48,17 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     /// Empty means nothing chosen, so the pin still leads.
     declare _selectedProviderId: string;
     declare _updating: boolean;
+    declare _pendingOverview: boolean | null;
+    declare _savingOverview: boolean;
+    declare _writing: boolean;
+    declare _savedOverview: boolean | null;
+    declare _writes: Array<() => void>;
     /// The history screen is a second screen over the panel: a year of bars
     /// does not belong above the limit gauges. Every range is already on the
     /// row, so cycling one is a re-render rather than another `--json`.
     declare _historyOpen: boolean;
     declare _historyRange: number;
+    declare _tokenTab: string;
     declare _cancellable: Gio.Cancellable | null;
     declare _requestId: number;
     declare _timeoutId: number;
@@ -78,8 +84,14 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._lastError = '';
         this._selectedProviderId = '';
         this._updating = false;
+        this._pendingOverview = null;
+        this._savingOverview = false;
+        this._writing = false;
+        this._savedOverview = null;
+        this._writes = [];
         this._historyOpen = false;
         this._historyRange = 0;
+        this._tokenTab = '';
         this._cancellable = null;
         this._requestId = 0;
         this._timeoutId = 0;
@@ -207,31 +219,43 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             try {
                 [, stdout, stderr] = source!.communicate_utf8_finish(result);
             } catch (e) {
-                onSettled?.();
                 if (!isCurrent())
                     return;
+                onSettled?.();
                 if (!isCancelled(e)) {
                     this._lastError = `${e}`;
                     this._render();
                 }
                 return;
             }
-            onSettled?.();
-            if (!isCurrent())
-                return;
-            onDone(source!.get_successful(), stdout ?? '', stderr ?? '');
+            try {
+                if (isCurrent())
+                    onDone(source!.get_successful(), stdout ?? '', stderr ?? '');
+            } finally {
+                if (isCurrent())
+                    onSettled?.();
+            }
         });
     }
 
-    _refreshSnapshot(command: string, onSettled: (() => void) | null = null): void {
+    _refreshSnapshot(command: string, onSettled: (() => void) | null = null, view: boolean | null = null, write = false): void {
+        if (this._writing) {
+            this._writes.push(() => this._refreshSnapshot(command, onSettled, view, true));
+            return;
+        }
+        this._writing = write;
         this._run(command, (successful, stdout, stderr) => {
             if (!successful) {
                 this._lastError = (stderr || '').trim() || _('snapshot command failed');
                 this._render();
                 return;
             }
+            if (view !== null)
+                this._savedOverview = view;
             try {
                 this._snapshot = JSON.parse(stdout) as Panel.Snapshot;
+                if (this._snapshot.panel_options?.overview === this._savedOverview)
+                    this._savedOverview = null;
                 Panel.setStrings(this._snapshot.strings);
                 this._lastError = '';
             } catch (e) {
@@ -239,7 +263,12 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             }
             this._watchRevision();
             this._render();
-        }, onSettled);
+        }, () => {
+            this._writing = false;
+            onSettled?.();
+            if (!this._writing)
+                this._writes.shift()?.();
+        });
     }
 
     // Watch the few bytes the binary rewrites after every fetch, so a fetch by
@@ -286,13 +315,15 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     }
 
     _reload(): void {
+        if (this._writing)
+            return;
         this._refreshSnapshot(`${shellQuote(this._binary())} --json`);
     }
 
     _action(flag: string, arg?: string): void {
         const bin = shellQuote(this._binary());
         const suffix = arg === undefined ? '' : ` ${shellQuote(arg)}`;
-        this._refreshSnapshot(`${bin} ${flag}${suffix} && ${bin} --json`);
+        this._refreshSnapshot(`${bin} ${flag}${suffix} && ${bin} --json`, null, null, flag.startsWith('--set-'));
     }
 
     // `--sync-setup` returns as soon as it has spawned a terminal, so the
@@ -514,6 +545,11 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         if (this._snapshot.update?.available)
             this._content.add_child(this._updateBanner());
 
+        if (this._overview()) {
+            for (const row of this._rows)
+                this._content.add_child(this._summary(row));
+            return;
+        }
         if (this._rows.length > 0)
             this._content.add_child(this._tabStrip());
 
@@ -531,8 +567,13 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             // The core hands over an ordered list of sections, each naming its
             // own kind; one builder per kind draws it. A new section in the
             // core appears here with no edit to this file.
-            for (const section of row.panel || [])
-                this._content.add_child(this._section(section));
+            const tabs = row.token_tabs ?? [];
+            const active = tabs.find(tab => tab.value === this._tokenTab) ?? tabs[0];
+            for (const section of row.panel || []) {
+                const tabbed = tabs.some(tab => tab.value === section.id);
+                if (!tabbed || section.id === active?.value)
+                    this._content.add_child(this._section(section, tabbed ? tabs : []));
+            }
 
             this._content.add_child(this._pinSection());
         }
@@ -574,7 +615,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
 
         screen.add_child(label(
-            `${current.total_usd}  ·  ${current.total_tokens} ${_('tokens')}` +
+            current.token_summary ?? `${current.total_usd}  ·  ${current.total_tokens} ${_('tokens')}` +
             `  ·  ${_('avg')} ${current.average_usd}`,
             'tokengauge-card-title'));
 
@@ -608,16 +649,119 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             can_focus: true,
         });
         button.accessible_name = tooltip;
-        button.connect('clicked', onClick);
+        button.connect('clicked', () => {
+            if (button.opacity === 0 && !button.has_key_focus()) {
+                button.opacity = 255;
+                return;
+            }
+            onClick();
+        });
         // An icon theme draws these however it likes - Adwaita's browser is a
         // leaf - so a pointer is told what each one does, not just a screen
         // reader. `hint` adds what the icon cannot show at all.
         return attachTooltip(button, hint ? `${tooltip}\n${hint}` : tooltip);
     }
 
+    _overview(): boolean {
+        return !this._historyOpen && this._rows.length > 1 &&
+            (this._pendingOverview ?? this._savedOverview ?? !!this._snapshot.panel_options?.overview);
+    }
+
+    _setOverview(overview: boolean): void {
+        this._pendingOverview = overview;
+        verticalAdjustment(this._scroll).value = 0;
+        this._render();
+        if (this._savingOverview)
+            return;
+        const bin = shellQuote(this._binary());
+        this._savingOverview = true;
+        this._refreshSnapshot(`${bin} --set-panel overview=${overview} && { ${bin} --json || :; }`, () => {
+            this._savingOverview = false;
+            const next = this._pendingOverview;
+            this._pendingOverview = null;
+            if (next !== null && next !== overview) {
+                this._setOverview(next);
+                return;
+            }
+            if (next !== null && next !== this._overview())
+                this._render();
+        }, overview, true);
+    }
+
+    _start(row: Panel.Row): St.Button {
+        return this._iconButton('utilities-terminal-symbolic', _('Start session') + ' · ' + row.label,
+            () => this._action('--launch', row.provider));
+    }
+
+    _reveal(zone: St.BoxLayout, items: Clutter.Actor[], focus?: Clutter.Actor[]): void {
+        zone.reactive = true;
+        zone.track_hover = true;
+        const buttons = focus ?? zone.get_children().filter(child => child instanceof St.Button);
+        const update = () => {
+            const visible = zone.hover || buttons.some(button => button.has_key_focus());
+            for (const item of items)
+                item.opacity = visible ? 255 : 0;
+        };
+        zone.connect('notify::hover', update);
+        for (const button of buttons) {
+            button.connect('key-focus-in', update);
+            button.connect('key-focus-out', update);
+        }
+        update();
+    }
+
+    _summary(row: Panel.Row): St.BoxLayout {
+        const area = box(true, {style_class: 'tokengauge-summary', x_expand: true});
+        const title = box(false, {style_class: 'tokengauge-card'});
+        const icon = this._providerIcon(row, 18);
+        if (icon)
+            title.add_child(icon);
+        title.add_child(label(row.label, 'tokengauge-card-title'));
+        title.add_child(label(row.plan_label || '', 'tokengauge-dim'));
+        const details = new St.Button({child: title, can_focus: true, x_expand: true,
+            x_align: Clutter.ActorAlign.START, style_class: 'tokengauge-icon-button'});
+        details.connect('clicked', () => {
+            this._selectedProviderId = row.provider;
+            this._setOverview(false);
+        });
+        const pinned = this._snapshot.primary?.toLowerCase() === row.provider.toLowerCase();
+        const pin = this._iconButton(pinned ? 'starred-symbolic' : 'non-starred-symbolic',
+            _('Pin to bar'), () => this._action('--set-primary', pinned ? 'highest' : row.provider));
+        const actions = box(false, {style_class: 'tokengauge-header'});
+        actions.add_child(pin);
+        if (row.can_launch)
+            actions.add_child(this._start(row));
+        const top = box(false, {x_expand: true});
+        top.add_child(details);
+        top.add_child(actions);
+        area.add_child(top);
+        const reveal: Clutter.Actor[] = pinned ? [] : [pin];
+        for (const line of row.overview || []) {
+            const meter = box(false, {style_class: 'tokengauge-card', x_expand: true});
+            const color = this._toneColor(line.tone);
+            meter.add_child(label(line.label, line.fraction === null ? 'tokengauge-dim' :
+                'tokengauge-dim tokengauge-overview-label'));
+            const value = label(line.value, 'tokengauge-meter-value', 'color: ' + color + ';');
+            meter.add_child(value);
+            if (line.fraction !== null) {
+                value.style_class += ' tokengauge-overview-value';
+                if (line.tone !== 'critical')
+                    reveal.push(value);
+                const track = new St.Widget({style_class: 'tokengauge-overview-track',
+                    layout_manager: new Clutter.BinLayout(), x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+                track.add_child(barFill(line.fraction, 3, 'tokengauge-meter-fill', 'color: ' + color + ';', line.marker));
+                meter.add_child(track);
+                meter.add_child(label(line.reset, 'tokengauge-dim tokengauge-overview-reset'));
+            }
+            area.add_child(attachTooltip(meter, line.tooltip || ''));
+        }
+        this._reveal(area, reveal, [details, ...actions.get_children()]);
+        return area;
+    }
+
     _header(): St.BoxLayout {
         const header = box(false, {style_class: 'tokengauge-header', x_expand: true});
-        header.add_child(label('TokenGauge', 'tokengauge-title'));
+        header.add_child(label(this._overview() ? _('Overview') : 'TokenGauge', 'tokengauge-title'));
         header.add_child(spacer());
         header.add_child(this._iconButton('view-refresh-symbolic', _('Refresh'),
             () => this._action('--refresh'),
@@ -651,6 +795,11 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                     this._action('--open=remuda-add');
                 }));
         }
+        if (!this._historyOpen)
+            this._reveal(header, header.get_children().slice(2));
+        if (this._rows.length > 1 && !this._historyOpen)
+            header.add_child(this._iconButton('view-list-symbolic', this._overview() ? _('Details') : _('Overview'),
+                () => this._setOverview(!this._overview())));
         header.add_child(this._iconButton('emblem-system-symbolic', _('Settings'),
             () => {
                 popupOf(this).close();
@@ -719,6 +868,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         if (subtitle)
             text.add_child(label(subtitle, 'tokengauge-dim'));
         card.add_child(text);
+        if (row.can_launch)
+            card.add_child(this._start(row));
         if (row.stale)
             card.add_child(label(_('stale'), 'tokengauge-dim', `color: ${this._theme().yellow};`));
         return card;
@@ -736,9 +887,29 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
     }
 
-    _section(section: Panel.Section): St.BoxLayout {
+    _section(section: Panel.Section, tabs: Panel.TokenTab[]): St.BoxLayout {
         const box_ = box(true, {style_class: 'tokengauge-section', x_expand: true});
-        box_.add_child(label(section.title, 'tokengauge-section-title'));
+        const active = tabs.find(tab => tab.value === section.id);
+        if (active) {
+            const strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
+            strip.add_child(label(active.heading, 'tokengauge-section-title'));
+            strip.add_child(spacer());
+            for (const tab of tabs) {
+                const button = new St.Button({
+                    style_class: tab === active ? 'tokengauge-tab tokengauge-tab-active' : 'tokengauge-tab',
+                    label: tab.label,
+                    can_focus: true,
+                });
+                button.connect('clicked', () => {
+                    this._tokenTab = tab.value;
+                    this._render();
+                });
+                strip.add_child(button);
+            }
+            box_.add_child(strip);
+        } else {
+            box_.add_child(label(section.title, 'tokengauge-section-title'));
+        }
         if (section.note)
             box_.add_child(label(section.note, 'tokengauge-dim tokengauge-section-note'));
         for (const row of section.rows) {
@@ -878,6 +1049,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             this._settingsChangedId = 0;
         }
         this._stopWatchingRevision();
+        this._pendingOverview = null;
+        this._writes = [];
         this._cancel();
         super.destroy();
     }

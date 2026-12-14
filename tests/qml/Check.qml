@@ -27,13 +27,7 @@ Item {
         var xhr = new XMLHttpRequest()
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
-            try {
-                body(xhr.responseText)
-            } catch (e) {
-                failures += 1
-                console.warn("THREW in " + name + ": " + e + "\n" + (e.stack || ""))
-            }
-            done()
+            step(function() { return body(xhr.responseText) })
         }
         xhr.open("GET", Qt.resolvedUrl(fixture))
         xhr.send()
@@ -78,6 +72,20 @@ Item {
                 xhr.send()
             })(which, files[which])
         }
+    }
+
+    function step(body) {
+        try {
+            var next = body()
+            if (typeof next === "function") {
+                Qt.callLater(function() { check.step(next) })
+                return
+            }
+        } catch (e) {
+            failures += 1
+            console.warn("THREW in " + name + ": " + e + "\n" + (e.stack || ""))
+        }
+        done()
     }
 
     function done() {

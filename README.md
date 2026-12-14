@@ -10,6 +10,8 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 
 ## Features
 
+- **[Overview and sessions](#overview-and-sessions)** let you compare active limits across providers and start an installed agent in a terminal.
+- **[Local usage](#local-usage)** counts self-hosted tokens from Pi, Codex and OpenCode. Enable it when you want these sessions in your history.
 - **Waybar module**: bar + percentage per provider with brand-colored icons, and a pango-markup tooltip that *is* the waybar panel - every section below, drawn with text bars
 - **TUI dashboard** (ratatui): per-provider sidebar, Session / Weekly / Sonnet-only / Tertiary windows, Extra usage rates, cost breakdown
 - **Spend history**: a second screen with 30 days, 90 days or 12 months as a chart, on every frontend that has room for one. Past months are rated at the prices that were in effect, not at today's. See [Spend history](#spend-history).
@@ -17,7 +19,7 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 - **One panel, five surfaces**: the waybar tooltip, the KDE Plasma applet, the GNOME extension, the Quickshell widget and the tray window (Windows and the macOS menu bar) all render the same sections in the same order - LIMITS, COST, TOKENS BY DAY, TOKENS BY MODEL, TOKENS BY DEVICE - from a single layout resolved in `tokengauge-core`. Hovering the icon gets the same summary on the four that have one - Plasma, GNOME, Quickshell and the tray - each limit window with its tier, then one money line; the waybar module has no icon to hover, because its tooltip already is the panel. See [CLAUDE.md](CLAUDE.md) for the parity rule.
 - **KDE Plasma 6 applet**: native panel widget (QML plasmoid) - brand-icon + percent in the panel, click-to-open popup with provider tabs, tier-tinted usage bars, cost rows, per-day and per-model token bars, and an inline settings pane (toggle OAuth providers, pin the bar). Shares the same config, cache, and daemon as the Waybar module; the Waybar module keeps working untouched.
 - **Native cost tracking**: today, month, 7-day rolling, per-model split, burn rate $/hr anchored to the provider's real session window, 7-day chart, today's spend vs the average of the prior days
-- **Multi-provider**: Claude, Codex, Kimi, Grok, GLM (z.ai), OpenRouter, opencode Go, Cursor, Copilot, Antigravity, DeepSeek, MiniMax and Muse
+- **Multi-provider**: Claude, Codex, Kimi, Grok, GLM (z.ai), OpenRouter, opencode Go, Cursor, Copilot, Antigravity, DeepSeek, MiniMax, Muse and Local
 - **Several plans at one vendor**: with [remuda](https://github.com/Arzaroth/remuda) keeping your logins, every one of them gets its own limits in the panel, the active one first, and the plans are added up by their multiplier. See [Several plans per provider](#several-plans-per-provider).
 - **GNOME Shell extension**: panel indicator for GNOME 45+ mirroring the Plasma applet - brand icon + percent in the panel, click-to-open popup with provider tabs, tier-tinted usage bars, cost rows, per-day and per-model token bars, and pin-to-bar, plus an Adwaita preferences window for the provider toggles. Shares the same config, cache, and daemon as the Waybar module.
 - **Pace tracking**: every usage window - including Claude's model-scoped weeklies like `Fable only` - projects where it lands at reset from how fast it has been filling lately (`ends ~16%`, or `empty in 2h 15m` when it runs out first), read off a history of each window TokenGauge keeps beside its snapshot, shown next to each reset on every frontend (hidden until 3% of the window has elapsed)
@@ -44,6 +46,7 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 | Antigravity | CLI | `antigravity = true` | `agy`'s sign-in (Secret Service keyring, or `~/.gemini/antigravity-cli/antigravity-oauth-token`) |
 | DeepSeek | API key | `deepseek = true` | `DEEPSEEK_API_KEY`, or the key opencode or pi saved |
 | Muse | CLI | `muse = true` | `muse login` (`MUSE_AUTH_PATH`, or `~/.config/muse/auth.json`) |
+| Local | Self-hosted | `local = true` | No login required. Reads Pi, Codex and OpenCode transcripts. |
 | MiniMax | API key | `minimax = true` | `MINIMAX_API_KEY` (`MINIMAX_REGION=cn` for China), or the key opencode or pi saved |
 
 All providers are read-only: TokenGauge never refreshes a token. Codex refreshes its own. For CLI-backed credentials, re-run the respective CLI (`claude`, `kimi`, `grok login`, `cursor-agent`) when a token expires. For env-key providers, update the variable instead: `KIMI_CODE_API_KEY` for Kimi (when set, it takes precedence over the CLI token), `Z_AI_API_KEY` (legacy `ZAI_API_TOKEN`) for GLM, `OPENROUTER_API_KEY` for OpenRouter and `OPENCODE_API_KEY` for opencode Go (when set, it takes precedence over the key opencode stored).
@@ -125,6 +128,77 @@ month` the month's cost, across machines when fleet sync is on. It is
 coloured on a terminal unless `NO_COLOR` is set. Waybar runs
 `tokengauge --waybar` for its payload.
 
+## Overview and sessions
+
+With two or more providers, choose **Overview** to compare the active login at
+each provider. Each bar shows usage, a pace marker when available and time to
+reset. Providers without limits show a balance or status. Select a provider
+name to see its plans, costs and token breakdown. With one provider you always
+get details.
+
+In Details, choose **Day** for the past seven days or **Model** and **Device**
+for the current month. The tabs switch instantly from the same snapshot and
+keep your selection across providers where available. A single breakdown
+appears on its own. In Details, the static Waybar tooltip shows all breakdowns together.
+Overview keeps just the provider summaries.
+
+On desktop, hover a provider to see exact percentages and the pin control.
+Critical percentages stay visible. Hover a meter for its reset and forecast.
+The vertical tick marks even pace. Halfway through a week, it sits at 50%.
+If the fill extends past the tick, you have used a larger share of the
+allowance than the share of time elapsed. The forecast uses recent usage
+when available. Hover the header to reveal secondary actions. Waybar and
+the TUI keep the numbers visible in text.
+
+The view is shared across frontends. Newly generated configs start in
+Overview. Existing configs keep Details until you switch. You can also use
+`tokengauge --set-panel overview=true` or `overview=false`. The Waybar tooltip
+follows this choice while the bar keeps its pinned provider.
+
+The terminal button starts a session with the CLI's current login. TokenGauge
+looks for `claude`, `codex`, `kimi`, `grok`, `copilot`, `cursor-agent` and `agy`.
+The button appears when it can find a launcher. To start the bar selection
+from Waybar, bind a click to `tokengauge --launch`. To pick a specific provider,
+use `tokengauge --launch=codex`.
+
+On Omarchy, sessions open with the Agents panel's window class
+(`org.omarchy.agent`) by default. This lets Hyprland apply the same placement
+rules. The CLI keeps its usual permissions. Set `window = "terminal"` under
+`[launch]` for regular terminal placement. Other desktops and systems without
+`omarchy-launch-tui` use the regular terminal automatically.
+
+Use an executable name or a list of literal arguments in `config.toml`.
+An empty string disables the provider's launcher. The optional directory
+applies to all sessions.
+
+```toml
+[launch]
+window = "agent"
+directory = "/home/me/repos/my-project"
+codex = ["codex", "--profile", "work"]
+claude = "claude"
+grok = ""
+```
+
+## Local usage
+
+If fleet sync is enabled, it shares Local model names and token counts by
+default. For machine-only tracking, set `local = false` under
+`[sync.providers]` **before enabling Local**. The first refresh can publish
+existing history immediately.
+
+Run `tokengauge --set-provider local=true` or set `local = true` under
+`[providers]`. Leave `ccusage_enabled = true` and use `cost_source = "auto"`
+or `"native"` for transcript tracking.
+
+TokenGauge identifies self-hosted sessions by the runtime recorded in Pi,
+Codex or OpenCode. Recognized IDs include Ollama, LM Studio, llama.cpp,
+vLLM and Omarchy's local and shared runtimes. Custom provider IDs may go
+unrecognized. Local shows tokens by day and model, with history scaled by
+tokens. Local usage adds no API charges.
+
+Use your model manager to install, start, stop or share models.
+
 ## Mouse + keyboard
 
 ### Waybar mouse buttons
@@ -144,6 +218,9 @@ terminal TUI. The waybar panel itself is the tooltip - hover the module.
 
 | Key | Action |
 |-----|--------|
+| `o` / Enter | Toggle Overview / open the selected provider's details |
+| `t` | Cycle Day, Model and Device in Details |
+| `x` | Start a session for the selected provider |
 | `r` | Refresh now |
 | `h` / `l` / `j` / `k` / arrows / Tab / Shift-Tab | Previous / next provider tab |
 | `J` / `K` / PgDn / PgUp | Scroll the panel (three lines, or a page) |
@@ -386,8 +463,8 @@ codex = true
 
 GLM cannot sync yet: it has no transcript reader of its own - its spend is read
 only when the plan is driven through Claude Code - and sync buckets per-call
-events, so there is nothing behind it to bucket. Claude, Codex, Kimi and Grok all
-take part.
+events, so there is nothing behind it to bucket. Claude, Codex, Kimi, Grok and Local
+take part when enabled.
 
 ### Checking on it
 
@@ -431,9 +508,9 @@ seat, whatever the seat tier is called. Codex plans weigh against Plus: Pro 100,
 known multiplier (Claude or ChatGPT Enterprise, ChatGPT Free) is left out of it
 and marked `not in total`.
 
-Four `[panel]` options change how this is drawn, from `config.toml`, from
-`tokengauge --set-panel KEY=VALUE`, or from the settings pane of the Plasma,
-GNOME, Omarchy and tray panels:
+You can adjust these four `[panel]` options in `config.toml`, with
+`tokengauge --set-panel KEY=VALUE`, or in the settings pane of the Plasma,
+GNOME, Omarchy and tray panels.
 
 ```toml
 [panel]

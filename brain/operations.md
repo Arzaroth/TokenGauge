@@ -17,13 +17,18 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 pnpm install --frozen-lockfile && pnpm typecheck && scripts/build.sh
+python3 tests/qml/lint.py
 tests/qml/run.sh
 tests/gnome/run.sh
 ```
 
-Plus `qmllint` over `plasma/**/*.qml omarchy/**/*.qml` (a `[syntax]` diagnostic
-is the failure, see `Lint QML` in `ci.yml`), a `node --check` of the compiled
-GNOME JavaScript, and a JSON parse of the frontend manifests.
+The QML check runs Qt 6's `/usr/lib/qt6/bin/qmllint` with a 30-second
+timeout per file. The unqualified `qmllint` on PATH can be a different
+version. Keep the Omarchy root type qualified as `Ui.Panel` so the linter
+can distinguish it from the plugin's own `Panel.qml` without Omarchy installed.
+
+CI also runs `node --check` on the compiled GNOME JavaScript and parses
+the frontend manifests as JSON.
 
 - `build-windows` and `build-macos` jobs build, test and clippy what Linux cannot
   compile (the tray, the keychain path, `cfg(windows)` / `cfg(target_os = "macos")`

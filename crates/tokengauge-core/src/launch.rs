@@ -16,6 +16,134 @@ use crate::TokenGaugeConfig;
 /// named `kitty` and never chmod'd answered for the terminal.
 pub use selvedge::proc::which;
 
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LaunchConfig {
+    pub directory: Option<PathBuf>,
+    pub window: LaunchWindow,
+    #[serde(flatten)]
+    pub commands: std::collections::HashMap<String, AgentCommand>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchWindow {
+    #[default]
+    Agent,
+    Terminal,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AgentCommand {
+    Program(String),
+    Args(Vec<String>),
+}
+
+impl LaunchConfig {
+    pub fn command(&self, provider: &str) -> Option<Command> {
+        let id = crate::provider_meta(provider)?.id;
+        let (program, args): (&str, &[String]) = match self.commands.get(id) {
+            Some(AgentCommand::Program(s)) => (s, &[]),
+            Some(AgentCommand::Args(words)) => {
+                let (program, args) = words.split_first()?;
+                (program, args)
+            }
+            None => (
+                match id {
+                    "codex" | "claude" | "kimi" | "grok" | "copilot" => id,
+                    "cursor" => "cursor-agent",
+                    "antigravity" => "agy",
+                    _ => return None,
+                },
+                &[],
+            ),
+        };
+        if program.trim().is_empty() {
+            return None;
+        }
+        let exe = selvedge::proc::installed(program).or_else(|| which(program));
+        #[cfg(windows)]
+        let exe = exe.or_else(|| which(&format!("{program}.cmd")))?;
+        #[cfg(not(windows))]
+        let exe = exe?;
+        #[cfg(windows)]
+        let mut cmd = {
+            use std::os::windows::process::CommandExt;
+            let mut cmd = Command::new(exe);
+            cmd.creation_flags(0x00000010).args(args);
+            cmd
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            #[cfg(target_os = "macos")]
+            if std::env::var("TERMINAL").is_err() {
+                let mut script = shell_quote(exe.to_str()?);
+                for arg in args {
+                    script.push(' ');
+                    script.push_str(&shell_quote(arg));
+                }
+                if let Some(dir) = &self.directory {
+                    script = format!("cd {} && {script}", shell_quote(dir.to_str()?));
+                }
+                let mut cmd = Command::new("sh");
+                cmd.args(["-c", &terminal_app_command(&script)]);
+                return Some(cmd);
+            }
+            let mut cmd = self.session_terminal()?;
+            cmd.arg(exe).args(args);
+            cmd
+        };
+        if let Some(dir) = &self.directory {
+            cmd.current_dir(dir);
+        }
+        Some(cmd)
+    }
+
+    #[cfg(not(windows))]
+    fn session_terminal(&self) -> Option<Command> {
+        #[cfg(target_os = "linux")]
+        if self.window == LaunchWindow::Agent
+            && std::env::var_os("OMARCHY_PATH").is_some_and(|path| !path.is_empty())
+            && let Some(helper) = which("omarchy-launch-tui")
+        {
+            let mut cmd = Command::new(helper);
+            cmd.arg("--app-id=org.omarchy.agent");
+            return Some(cmd);
+        }
+        let term = terminal()?;
+        let mut cmd = Command::new(&term);
+        cmd.args(run_flag(&term).split_whitespace());
+        Some(cmd)
+    }
+
+    pub fn start(&self, provider: &str) -> anyhow::Result<()> {
+        let mut cmd = self
+            .command(provider)
+            .ok_or_else(|| anyhow::anyhow!("no usable launcher for {provider}"))?;
+        #[cfg(target_os = "macos")]
+        if std::env::var("TERMINAL").is_err() {
+            let output = cmd.output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "Terminal ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            return Ok(());
+        }
+        #[cfg(not(windows))]
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = cmd.spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
 /// The shell command that opens the TUI, honouring `[waybar] tui_command`.
 pub fn tui_command(config: &TokenGaugeConfig) -> String {
     tui_command_with(config, &[])

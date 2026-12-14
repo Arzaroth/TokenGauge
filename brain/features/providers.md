@@ -1,6 +1,6 @@
 # Providers
 
-The eight coding-CLI vendors TokenGauge reads. A provider is one row of
+A provider is one row of
 `PROVIDER_META` in `providers.rs`: adding one is a row there plus a fetcher
 module (and a reader in `cost/` if it writes transcripts). Every one is
 read-only: TokenGauge never refreshes a token except Codex's in-place refresh of
@@ -21,6 +21,10 @@ its live `auth.json`.
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
 | Muse | `MUSE_AUTH_PATH`, `~/.config/muse/auth.json` (`muse login`) | Session, Weekly | no | no | none |
+| Local | none | none | Pi, Codex and OpenCode | no | none |
+
+Local is an opt-in transcript source. Its provider row requires no API call.
+See [cost readers](../architecture/cost.md#readers) for runtime detection.
 
 Notes:
 

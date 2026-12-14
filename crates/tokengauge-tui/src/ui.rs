@@ -121,9 +121,9 @@ fn render_header(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
 fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
     if state.rows.is_empty() && state.errors.is_empty() {
         let message = state
-            .status_message
+            .last_error
             .as_deref()
-            .or(state.last_error.as_deref())
+            .or(state.status_message.as_deref())
             .unwrap_or(tr("No providers returned"));
         let block = Block::default()
             .borders(Borders::ALL)
@@ -157,6 +157,8 @@ fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
             .style(Style::default().fg(Color::Red))
             .block(block);
         frame.render_widget(paragraph, usage_area);
+    } else if state.panel.overview && state.rows.len() > 1 {
+        render_overview(frame, usage_area, state);
     } else if usage_area.width < NARROW_BREAKPOINT {
         // Narrow mode: hide sidebar, show only the active provider's detail.
         render_detail(frame, usage_area, state);
@@ -170,6 +172,46 @@ fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
     if has_errors {
         render_errors(frame, with_errors[1], state);
     }
+}
+
+fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
+    let width = usize::from(area.width.saturating_sub(34)).min(48);
+    let mut has_marker = false;
+    let items: Vec<_> = state
+        .rows
+        .iter()
+        .map(|row| {
+            let mut lines = vec![Line::styled(
+                format!(
+                    "{}  {}",
+                    tokengauge_core::provider_label(&row.provider),
+                    row.plan_label.as_deref().unwrap_or_default()
+                ),
+                Style::default().add_modifier(Modifier::BOLD),
+            )];
+            for line in tokengauge_core::panel::overview(row) {
+                has_marker |= width > 0 && line.marker.is_some();
+                lines.push(Line::styled(
+                    line.text(width),
+                    Style::default().fg(tone_color(line.tone)),
+                ));
+            }
+            ListItem::new(lines)
+        })
+        .collect();
+    let mut block = section_block(tr("Overview"));
+    if has_marker {
+        block = block.title(Line::from(tr("│ Even pace")).right_aligned());
+    }
+    let list = List::new(items)
+        .block(block)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    frame.render_stateful_widget(
+        list,
+        area,
+        &mut ListState::default().with_selected(Some(state.active_tab)),
+    );
 }
 
 fn render_sidebar(frame: &mut Frame, area: Rect, state: &mut AppState) {
@@ -224,13 +266,43 @@ fn render_sidebar(frame: &mut Frame, area: Rect, state: &mut AppState) {
     frame.render_stateful_widget(list, area, &mut list_state);
 }
 
+fn select_token_tab(spec: &mut Vec<Section>, preferred: &str) {
+    let tabs = tokengauge_core::panel::token_tabs(spec);
+    let Some(active) = tokengauge_core::panel::selected_token_tab(&tabs, preferred) else {
+        return;
+    };
+    spec.retain_mut(|section| {
+        if !tabs.iter().any(|tab| tab.value == section.id) {
+            return true;
+        }
+        if section.id != tabs[active].value {
+            return false;
+        }
+        let labels = tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                if index == active {
+                    format!("[{}]", tab.label)
+                } else {
+                    tab.label.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("  ");
+        section.title = format!("t  {labels}   {}", tabs[active].heading);
+        true
+    });
+}
+
 fn render_detail(frame: &mut Frame, area: Rect, state: &mut AppState) {
     let row = &state.rows[state.active_tab];
     let title = detail_title_line(row);
     // The core resolves the whole panel: which sections exist, in what order,
     // and every string in them. This frontend picks a shape per kind and loops,
     // so a section added in panel.rs reaches the terminal with no edit here.
-    let spec = panel_spec(row, &state.panel);
+    let mut spec = panel_spec(row, &state.panel);
+    select_token_tab(&mut spec, state.token_tab);
 
     let mut block = Block::default()
         .borders(Borders::ALL)
@@ -239,6 +311,13 @@ fn render_detail(frame: &mut Frame, area: Rect, state: &mut AppState) {
         .border_style(Style::default().fg(dim()));
     let inner = block.inner(area);
     let total: u16 = spec.iter().map(|s| section_height(s, inner.width)).sum();
+    if std::mem::take(&mut state.reveal_tokens) {
+        state.detail_offset = spec
+            .iter()
+            .take_while(|s| s.id != state.token_tab)
+            .map(|s| section_height(s, inner.width))
+            .sum();
+    }
     let window = scroll_window(total, inner.height, state.detail_offset);
     state.detail_offset = window.offset;
     state.detail_page = inner.height.max(1);
@@ -839,17 +918,10 @@ fn render_errors(frame: &mut Frame, area: Rect, state: &AppState) {
 // ---------------------------------------------------------------------------
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing: bool) {
-    let status_text = if is_refreshing {
-        tr("refreshing")
-    } else {
-        state.status_message.as_deref().unwrap_or(tr("idle"))
-    };
-    let status_color = if is_refreshing {
-        hex_to_color(&theme().yellow)
-    } else if state.status_message.is_some() {
-        Color::Yellow
-    } else {
-        Color::DarkGray
+    let (status_text, status_color) = match state.status_message.as_deref() {
+        Some(message) => (message, Color::Yellow),
+        None if is_refreshing => (tr("refreshing"), hex_to_color(&theme().yellow)),
+        None => (tr("idle"), Color::DarkGray),
     };
 
     let key = Style::default()
@@ -862,6 +934,10 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
         Span::styled("j/k", key),
         Span::styled(format!(" {}", tr("select")), dim_s),
         Span::styled("  ", sep),
+        Span::styled("o", key),
+        Span::styled(format!(" {}  ", tr("Overview")), dim_s),
+        Span::styled("x", key),
+        Span::styled(format!(" {}  ", tr("Start session")), dim_s),
         Span::styled("J/K", key),
         Span::styled(format!(" {}", tr("scroll")), dim_s),
         Span::styled("  ", sep),
@@ -888,27 +964,49 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
             Span::styled("  ", sep),
         ]);
     }
-    spans.extend([
+    let essential = [
         Span::styled("?", key),
         Span::styled(format!(" {}", tr("help")), dim_s),
         Span::styled("  ", sep),
         Span::styled("q", key),
         Span::styled(format!(" {}", tr("quit")), dim_s),
-        Span::styled("  ·  ", sep),
-        Span::styled(
-            status_text,
-            Style::default()
-                .fg(status_color)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
+    ];
+    let status = Span::styled(
+        status_text,
+        Style::default()
+            .fg(status_color)
+            .add_modifier(Modifier::BOLD),
+    );
+    let divider = Span::styled("  ·  ", sep);
+    let reserved =
+        essential.iter().map(Span::width).sum::<usize>() + divider.width() + status.width();
+    if reserved > usize::from(area.width) && state.status_message.is_some() {
+        spans = vec![
+            status,
+            divider,
+            Span::styled("?", key),
+            Span::styled(format!(" {}", tr("help")), dim_s),
+        ];
+    } else {
+        let mut budget = usize::from(area.width).saturating_sub(reserved);
+        let mut keep = 0;
+        for (i, span) in spans.iter().enumerate() {
+            if span.width() > budget {
+                break;
+            }
+            budget -= span.width();
+            if span.content.ends_with("  ") {
+                keep = i + 1;
+            }
+        }
+        spans.truncate(keep);
+        spans.extend(essential);
+        spans.extend([divider, status]);
+    }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_help_popup(frame: &mut Frame, area: Rect) {
-    let popup = centered_rect(60, 60, area);
-    frame.render_widget(Clear, popup);
-
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
@@ -929,6 +1027,9 @@ fn render_help_popup(frame: &mut Frame, area: Rect) {
         binding_line("j / ↓", tr("select next provider"), key, desc),
         binding_line("k / ↑", tr("select previous provider"), key, desc),
         binding_line("h / l", tr("select prev / next provider"), key, desc),
+        binding_line("o", tr("Overview"), key, desc),
+        binding_line("x", tr("Start session"), key, desc),
+        binding_line("t", tr("Next token breakdown"), key, desc),
         binding_line("g / G", tr("first / last provider"), key, desc),
         binding_line(
             "J / K",
@@ -960,6 +1061,17 @@ fn render_help_popup(frame: &mut Frame, area: Rect) {
             Style::default().fg(dim()),
         )),
     ];
+    let height = area.height.min(lines.len() as u16 + 2);
+    let width = area
+        .width
+        .min(lines.iter().map(Line::width).max().unwrap_or_default() as u16 + 4);
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, popup);
     let paragraph = Paragraph::new(lines).block(block);
     frame.render_widget(paragraph, popup);
 }
@@ -977,27 +1089,63 @@ fn binding_line(
     ])
 }
 
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let popup_layout = Layout::vertical([
-        Constraint::Percentage((100 - percent_y) / 2),
-        Constraint::Percentage(percent_y),
-        Constraint::Percentage((100 - percent_y) / 2),
-    ])
-    .split(area);
-    Layout::horizontal([
-        Constraint::Percentage((100 - percent_x) / 2),
-        Constraint::Percentage(percent_x),
-        Constraint::Percentage((100 - percent_x) / 2),
-    ])
-    .split(popup_layout[1])[1]
-}
-
 #[cfg(test)]
 mod tests {
     /// Another test loading a config can switch the shared language to the
     /// developer's locale, so a test that reads English pins it on its thread.
     fn in_english(body: fn()) {
         tokengauge_core::i18n::with_language(tokengauge_core::i18n::Language::En, body);
+    }
+
+    #[test]
+    fn idle_footer_and_help_fit_eighty_by_thirty() {
+        in_english(|| {
+            let state = AppState::new(std::path::PathBuf::new());
+            let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+            for help in [false, true] {
+                terminal
+                    .draw(|frame| {
+                        if help {
+                            super::render_help_popup(frame, frame.area())
+                        } else {
+                            render_footer(frame, frame.area(), &state, false)
+                        }
+                    })
+                    .unwrap();
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect();
+                assert!(
+                    text.contains(if help { "q / esc" } else { "? help  q quit" }),
+                    "{text}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn action_errors_fit_in_the_footer_even_during_a_refresh() {
+        let mut state = AppState::new(std::path::PathBuf::new());
+        let message = "no usable launcher for Claude";
+        state.status_message = Some(message.into());
+        for width in [60, 110, 160] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+            terminal
+                .draw(|frame| render_footer(frame, frame.area(), &state, true))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains(message), "{text}");
+        }
     }
 
     #[test]
@@ -1131,6 +1279,23 @@ mod tests {
             tertiary_resets_at: None,
             banked_resets: None,
         }
+    }
+
+    #[test]
+    fn token_tab_replaces_only_the_breakdown() {
+        in_english(|| {
+            let row = provider_with_sync_note();
+            let mut spec = panel_spec(&row, &Default::default());
+            select_token_tab(&mut spec, "tokens_by_device");
+            assert!(spec.iter().any(|section| section.id == "cost"));
+            let mut breakdowns = spec
+                .iter()
+                .filter(|section| section.id.starts_with("tokens_by_"));
+            let selected = breakdowns.next().unwrap();
+            assert_eq!(selected.id, "tokens_by_device");
+            assert!(selected.title.contains("[Device]"));
+            assert!(breakdowns.next().is_none());
+        });
     }
 
     fn section(row: &ProviderRow, id: &str) -> Section {

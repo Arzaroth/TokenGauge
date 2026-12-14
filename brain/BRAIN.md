@@ -4,9 +4,9 @@ The map of the codebase, written so a developer or AI can understand TokenGauge
 **without reading the source**. Start here, follow the links, stop when you have
 the answer. Every leaf doc cites the real source files if you need to go deeper.
 
-> Product: **TokenGauge** - one gauge for how much a developer has spent against
-> their coding-CLI plans (Claude, Codex, Kimi, Grok, GLM, OpenRouter, opencode Go,
-> Cursor), rendered identically on a waybar module, KDE Plasma, GNOME,
+> Product: **TokenGauge** - one gauge for coding plan limits, spend and
+> self-hosted token usage. Compare providers, inspect a plan or start a
+> session from Waybar, KDE Plasma, GNOME,
 > Quickshell, a Windows / macOS tray and a TUI. Stack snapshot in
 > [stack.md](stack.md); the current version is `version` in
 > `crates/tokengauge-core/Cargo.toml`.
@@ -52,7 +52,10 @@ use the indexes.
 
 | Doc | What's here |
 |---|---|
-| [providers.md](features/providers.md) | The eight providers: credentials, windows, readers, store support. |
+| [provider-overview.md](features/provider-overview.md) | Compare active limits, open Details and switch token breakdowns. |
+| [session-launch.md](features/session-launch.md) | Agent commands, logins and terminal placement. |
+| [local-usage.md](features/local-usage.md) | Self-hosted usage, Local history and sync controls. |
+| [providers.md](features/providers.md) | Providers and local usage sources, including credentials, windows, readers, store support. |
 | [several-plans.md](features/several-plans.md) | Every stored plan's limits, ALL PLANS by multiplier, split bars, `[panel]` options. |
 | [cost-tracking.md](features/cost-tracking.md) | COST and TOKENS sections from local transcripts. |
 | [spend-history.md](features/spend-history.md) | 30 d / 90 d / 12 mo second screen, price archive, backfill, export. |
@@ -70,6 +73,9 @@ use the indexes.
 
 | If you're asking... | Go to |
 |---|---|
+| Which login and terminal does a session use? | [Session launch](features/session-launch.md) |
+| Why does a model have tokens but no bill? | [Local usage](features/local-usage.md) |
+| How do I compare providers? | [Provider overview](features/provider-overview.md) |
 | Where is the panel built? Why can't a frontend format its own numbers? | [architecture/panel-spec.md](architecture/panel-spec.md) |
 | How do I add a section, or a new `SectionKind`? | [architecture/panel-spec.md](architecture/panel-spec.md) |
 | Which frontends must a feature land on, and what is exempt? | [architecture/frontends.md](architecture/frontends.md) |

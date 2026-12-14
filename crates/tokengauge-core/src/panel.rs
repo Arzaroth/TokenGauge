@@ -1760,8 +1760,8 @@ mod tests {
         r.session_pace = Some(crate::UsagePace {
             stage: crate::PaceStage::Ahead,
             delta_percent: 8.,
-            projected_percent: 110.,
-            eta_seconds: None,
+            projected_percent: 100.,
+            eta_seconds: Some(600),
             will_last_to_reset: false,
             early: false,
         });
@@ -1771,7 +1771,13 @@ mod tests {
         assert_eq!(lines[1].value, "95%");
         assert_eq!(lines[1].tone, Tone::Critical);
         assert_eq!(lines[1].marker, Some(0.87));
+        assert_eq!(lines[0].tooltip, "");
+        assert_eq!(
+            lines[1].tooltip,
+            "Session · 95% used\nEven pace (tick) · 87%\nResets in 15m · empty in 10m"
+        );
         assert_eq!(lines[2].reset, "in 4d");
+        assert_eq!(lines[2].tooltip, "Weekly (all) · 16% used\nResets in 4d");
         r.credentials = vec![row()];
         assert_eq!(overview(&r)[0].label, "No active login");
     }

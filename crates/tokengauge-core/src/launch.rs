@@ -121,6 +121,17 @@ impl LaunchConfig {
         let mut cmd = self
             .command(provider)
             .ok_or_else(|| anyhow::anyhow!("no usable launcher for {provider}"))?;
+        #[cfg(target_os = "macos")]
+        if std::env::var("TERMINAL").is_err() {
+            let output = cmd.output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "Terminal ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            return Ok(());
+        }
         #[cfg(not(windows))]
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())

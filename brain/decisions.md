@@ -375,6 +375,22 @@ carry on in, and hours whose print never reached this store. See
   is a megabyte rewritten per fetch; midnight would shift west-of-UTC readers a
   day.
 
+### 0010 Stream transcripts on the refresh thread
+
+An offline Linux daemon reading a single 214 MiB rollout peaked around
+217 MiB of anonymous memory. Across a full refresh, glibc retained tens of
+MiB of free space after the live heap had fallen below 1 MiB. Different
+worker completion orders spread that free space across more arenas.
+
+Read one line at a time, joining compressed frames below the line reader.
+Run the scan on the existing refresh thread while provider requests run in
+parallel. This keeps the scheduled scan on one thread without a global queue
+or allocator settings. Keep the existing date and mtime filter. A persistent
+offset cache would also need to track replacement, compression, copied
+requests, resumed counters and attribution changes. Rebuilding the window
+keeps those decisions local to one read and was faster than the old scan in
+the [daemon benchmark](architecture/cost.md#measuring-daemon-memory-on-linux).
+
 ## Distribution
 
 - **The binary is `tokengauge`, the legacy `tokengauge-waybar` name is kept** for

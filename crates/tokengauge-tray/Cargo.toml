@@ -1,6 +1,6 @@
 [package]
 name = "tokengauge-tray"
-version = "0.64.3"
+version = "0.65.0"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true

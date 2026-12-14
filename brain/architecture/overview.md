@@ -9,9 +9,9 @@ One gauge for how much a developer has spent against their coding-CLI plans:
 rate-limit windows fetched natively from each provider's API, costs read from the
 transcripts the CLIs already write, rendered identically on a waybar module, four
 desktop panels (KDE Plasma, GNOME, Quickshell/Omarchy, the Windows and macOS
-tray) and a TUI. Eight providers: Claude, Codex, Kimi, Grok, GLM (z.ai),
-OpenRouter, opencode Go, Cursor. Read-only everywhere: it never refreshes or
-writes a credential it does not own.
+tray) and a TUI. [Providers](../features/providers.md) includes an optional
+Local row for self-hosted token usage. Each frontend supports a compact
+overview and can launch installed agents with their current logins.
 
 ## The workspace
 

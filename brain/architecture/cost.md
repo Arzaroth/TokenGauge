@@ -16,6 +16,15 @@ are read, not shelled out for"). User-facing figures:
 | `codex_cli.rs` | `~/.codex/sessions` and `~/.codex/archived_sessions`, `.jsonl` and `.jsonl.zst` |
 | `kimi_cli.rs` | `~/.kimi-code/sessions/**/wire.jsonl` and `~/.kimi/sessions` (`KIMI_DATA_DIR` overrides) |
 | `grok_cli.rs` | `~/.grok/sessions/**/updates.jsonl` |
+| `local.rs` | Pi sessions under `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and OpenCode's read-only SQLite `message` and `session_message` tables |
+
+Both the live read and history backfill apply `TranscriptRead::with_local`.
+When enabled it adds Pi and OpenCode events, deduplicating copied Pi messages
+and migrated OpenCode IDs. Codex reuses its existing rollout reader with
+`session_meta.model_provider`. When Local is disabled its events are dropped.
+`local::self_hosted` recognizes runtime IDs and excludes Ollama cloud tags.
+`PriceTable::for_provider` gives Local zero rates even if a model name also
+appears in the cloud pricing table.
 
 Every reader emits the same unit, a `UsageEvent` (`provider`, `model`, `date`,
 `at`, `tokens`, `key`, `one_request`, `service_tier`, `session`,

@@ -20,6 +20,21 @@ frontends install separately from the binary (`--install-frontend`, the
 `scripts/install-*.sh`), so a gap there is invisible from the crate that grew a
 feature.
 
+## Views and session launch
+
+The desktop panels use provider names to open Details, a view switch to
+return to Overview and a terminal button to start the provider's CLI. Secondary
+header actions and exact usage figures appear on hover. Critical percentages
+stay visible. The TUI uses `o`, Enter and `x` respectively. Waybar renders
+Overview in its tooltip and can bind a click to `tokengauge --launch`. Both
+text surfaces always show the numbers.
+
+Core's `launch::LaunchConfig` resolves the provider ID to an executable and
+arguments, applies the optional working directory and selects a terminal.
+The JSON frontends receive only `can_launch` and pass the provider ID to
+`--launch`. With no ID, the binary uses the bar selection or the first row.
+Launching leaves credential selection to the CLI.
+
 ## Per-surface notes
 
 - **Terminal.** Plain `tokengauge` prints a table (`table.rs`): a line per

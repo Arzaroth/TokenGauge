@@ -6,6 +6,9 @@ answers "and before that": 30 days, 90 days or 12 months as a chart, on a
 the limit gauges. Rules not to regress: `CLAUDE.md` ("History is a second
 screen, and the store is not sync's").
 
+For Local, `history::build_series` scales each bar by its token count. The
+series carries a note identifying the unit and its dollar total stays zero.
+
 ## The data was already there
 
 The fleet store ([../architecture/sync.md](../architecture/sync.md)) keeps token

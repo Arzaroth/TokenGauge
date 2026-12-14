@@ -5,6 +5,19 @@ resolved once, in `crates/tokengauge-core/src/panel.rs`, and every frontend only
 draws it. The parity rule this serves is the first hard rule in `CLAUDE.md`
 ("Frontend parity"); the per-frontend side is [frontends.md](frontends.md).
 
+## Overview
+
+`panel::overview` produces each row's `overview` array. Each `OverviewLine`
+carries a label, value, tone, optional fill fraction and pace marker, and a
+compact reset. The active login supplies limits. A stale snapshot, unusable
+login, prepaid balance or lack of limits can produce a message line. Details
+keeps the full `panel` array, including other logins.
+
+`[panel] overview` selects the compact view when at least two rows are
+available. The initial config template sets it to true. A missing key means
+false for compatibility. Switching views persists the choice via the same
+config writer as `--set-panel overview=true` or `overview=false`.
+
 ## What it produces
 
 `panel_spec(&ProviderRow, &PanelConfig)` returns an ordered `Vec<Section>`, each

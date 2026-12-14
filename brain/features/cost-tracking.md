@@ -6,6 +6,9 @@ rated against LiteLLM's prices. Mechanism (readers, traps, pricing, ccusage):
 
 ## What the panel shows
 
+- Enable `local = true` under `[providers]` with native or automatic tracking to count
+  self-hosted Pi, Codex and OpenCode tokens. Local omits the COST and LIMITS
+  sections and uses token counts for history bar heights.
 - **COST** (`Rows`): today, month, 7-day rolling, the session cost and burn rate
   ($/hr) anchored to the active credential's real session window
   (`cost::anchor_burn_rates`), today vs the average of prior days (today

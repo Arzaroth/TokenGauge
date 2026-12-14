@@ -700,12 +700,18 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
         .collect();
     lines.extend(windows(row).into_iter().map(|w| {
         let used = f64::from(w.used);
-        let reset = w
+        let remaining = w
             .resets_at
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes())
-            .filter(|mins| *mins > 0)
-            .map(|mins| crate::fmt::format_duration(mins, 2))
+            .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes());
+        let reset = remaining
+            .map(|mins| {
+                if mins < 1 {
+                    tr("now").into()
+                } else {
+                    crate::fmt::format_duration(mins, 2)
+                }
+            })
             .unwrap_or_else(|| {
                 if w.reset == "\u{2014}" {
                     String::new()
@@ -727,7 +733,12 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
                 percent = (position * 100.).round() as u8
             ));
         }
-        let mut timing = vec![reset_footnote(w.used, w.reset)];
+        let countdown = if remaining.is_some_and(|mins| mins > 0) {
+            tf!("in {duration}", duration = reset)
+        } else {
+            reset.clone()
+        };
+        let mut timing = vec![reset_footnote(w.used, &countdown)];
         if let Some(pace) = w.pace {
             timing.push(pace.badge());
         }
@@ -746,15 +757,25 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
         }
     }));
     if lines.iter().all(|l| l.fraction.is_none()) {
+        if let Some(cap) = &row.credit_limit
+            && let Some(percent) = cap.used_percent()
+        {
+            let label = credit_limit_title(cap.kind);
+            lines.push(OverviewLine {
+                label: label.into(),
+                value: format!("{percent}%"),
+                tone: Tone::for_percent(percent),
+                fraction: Some(f64::from(percent.min(100)) / 100.),
+                marker: None,
+                reset: cap.resets.clone().unwrap_or_default(),
+                tooltip: format!("{label} · {}", tf!("{percent}% used", percent = percent)),
+            });
+        }
         if let Some(balance) = row.credits {
             lines.extend(
-                cost_rows(
-                    None,
-                    Some((balance, row.credit_unit)),
-                    row.credit_limit.as_ref(),
-                )
-                .into_iter()
-                .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
+                cost_rows(None, Some((balance, row.credit_unit)), None)
+                    .into_iter()
+                    .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
             );
         } else if lines.is_empty() {
             lines.push(OverviewLine::message(

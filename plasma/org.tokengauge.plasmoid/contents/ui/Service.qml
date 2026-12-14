@@ -153,10 +153,6 @@ Item {
 
     function saveOverview() {
         if (pendingOverview === null || overviewSource !== "") return
-        if (pendingOverview === !!(snapshot.panel_options && snapshot.panel_options.overview)) {
-            pendingOverview = null
-            return
-        }
         savingOverview = pendingOverview
         overviewSource = cmd(binary + " --set-panel " + shellQuote("overview=" + pendingOverview) + " && " + binary + " --json")
         exec.connectSource(overviewSource)

@@ -50,6 +50,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     declare _updating: boolean;
     declare _pendingOverview: boolean | null;
     declare _savingOverview: boolean;
+    declare _afterOverview: Array<() => void>;
     /// The history screen is a second screen over the panel: a year of bars
     /// does not belong above the limit gauges. Every range is already on the
     /// row, so cycling one is a re-render rather than another `--json`.
@@ -83,6 +84,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._updating = false;
         this._pendingOverview = null;
         this._savingOverview = false;
+        this._afterOverview = [];
         this._historyOpen = false;
         this._historyRange = 0;
         this._tokenTab = '';
@@ -222,14 +224,21 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                 }
                 return;
             }
-            onSettled?.();
-            if (!isCurrent())
-                return;
-            onDone(source!.get_successful(), stdout ?? '', stderr ?? '');
+            try {
+                if (isCurrent())
+                    onDone(source!.get_successful(), stdout ?? '', stderr ?? '');
+            } finally {
+                onSettled?.();
+            }
         });
     }
 
-    _refreshSnapshot(command: string, onSettled: (() => void) | null = null): void {
+    _refreshSnapshot(command: string, onSettled: (() => void) | null = null, saveOverview = false): void {
+        if (this._savingOverview) {
+            this._afterOverview.push(() => this._refreshSnapshot(command, onSettled));
+            return;
+        }
+        this._savingOverview = saveOverview;
         this._run(command, (successful, stdout, stderr) => {
             if (!successful) {
                 this._lastError = (stderr || '').trim() || _('snapshot command failed');
@@ -292,6 +301,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     }
 
     _reload(): void {
+        if (this._savingOverview)
+            return;
         this._refreshSnapshot(`${shellQuote(this._binary())} --json`);
     }
 
@@ -642,15 +653,20 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._render();
         if (this._savingOverview)
             return;
-        this._savingOverview = true;
         const bin = shellQuote(this._binary());
         this._refreshSnapshot(`${bin} --set-panel overview=${overview} && ${bin} --json`, () => {
             this._savingOverview = false;
             const next = this._pendingOverview;
             this._pendingOverview = null;
-            if (next !== null && next !== overview)
+            if (next !== null && next !== overview) {
                 this._setOverview(next);
-        });
+                return;
+            }
+            if (next !== null && next !== !!this._snapshot.panel_options?.overview)
+                this._render();
+            for (const resume of this._afterOverview.splice(0))
+                resume();
+        }, true);
     }
 
     _start(row: Panel.Row): St.Button {
@@ -1014,6 +1030,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
         this._stopWatchingRevision();
         this._pendingOverview = null;
+        this._afterOverview = [];
         this._cancel();
         super.destroy();
     }

@@ -40,6 +40,7 @@ Item {
   // defaults, so that is what the switches show.
   property var pendingOverview: null
   property var savingOverview: null
+  property string pendingPrimary: ""
   readonly property var panelOptions: {
     var o = snapshot && snapshot.panel_options ? snapshot.panel_options : {}
     return {
@@ -186,7 +187,19 @@ Item {
   }
 
   function setPrimary(name) {
-    action("--set-primary " + shellQuote(name))
+    pendingPrimary = name
+    savePending()
+  }
+
+  function savePending() {
+    if (loading || snapshotProcess.running) return
+    if (pendingOverview !== null) {
+      saveOverview()
+    } else if (pendingPrimary !== "") {
+      var name = pendingPrimary
+      pendingPrimary = ""
+      action("--set-primary " + shellQuote(name))
+    }
   }
 
   function launch(provider) {
@@ -213,10 +226,6 @@ Item {
 
   function saveOverview() {
     if (pendingOverview === null || loading || snapshotProcess.running) return
-    if (pendingOverview === !!(snapshot && snapshot.panel_options && snapshot.panel_options.overview)) {
-      pendingOverview = null
-      return
-    }
     savingOverview = pendingOverview
     action("--set-panel " + shellQuote("overview=" + savingOverview))
   }
@@ -252,7 +261,7 @@ Item {
         root.lastError = "tokengauge-waybar exited " + exitCode
       if (root.savingOverview === root.pendingOverview) root.pendingOverview = null
       root.savingOverview = null
-      if (root.pendingOverview !== null) Qt.callLater(root.saveOverview)
+      if (root.pendingOverview !== null || root.pendingPrimary !== "") Qt.callLater(root.savePending)
     }
 
     stdout: StdioCollector {

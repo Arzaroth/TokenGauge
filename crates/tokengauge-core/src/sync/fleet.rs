@@ -3261,6 +3261,29 @@ mod tests {
     }
 
     #[test]
+    fn the_usage_export_says_when_each_device_last_reported() {
+        let at = hour("2026-08-24T09");
+        let spent = event("claude", "claude-sonnet-4-5", at, 100, None);
+        let mut store = FleetStore::default();
+        store.upsert_local(&device("a"), at, std::slice::from_ref(&spent), 9_000);
+        store.upsert_local(&device("b"), at, &[], 4_000);
+        store.upsert_local(&device("c"), at, &[spent], 7_000);
+
+        for (since, by_hour) in [(None, false), (Some("2026-09-01"), true)] {
+            let export = store.usage_export(
+                since.map(|date: &str| date.parse().expect("date")),
+                FixedOffset::east_opt(0).expect("offset"),
+                &PriceTable::vendored(),
+                &PriceArchive::vendored(),
+                10_000,
+                by_hour,
+            );
+            let reported: Vec<i64> = export.devices.iter().map(|d| d.reported_at).collect();
+            assert_eq!(reported, [4_000, 7_000, 9_000]);
+        }
+    }
+
+    #[test]
     fn the_usage_export_by_the_hour_says_when_each_stretch_ran() {
         let mut store = FleetStore::default();
         let me = device("a");

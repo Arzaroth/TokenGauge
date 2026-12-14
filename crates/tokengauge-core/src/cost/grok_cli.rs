@@ -19,7 +19,7 @@ use chrono::{Local, NaiveDate, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::jsonl::{FileEvents, Lines};
+use super::jsonl::{self, FileEvents, LineBuffer};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl_files};
 use crate::model_to_provider;
 
@@ -145,12 +145,13 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     for root in roots {
         for file in jsonl_files(root, since, gaps) {
             if file.file_name().and_then(|n| n.to_str()) != Some("updates.jsonl") {
                 continue;
             }
-            if read_file(&file, since, seen, firsts, &mut events).is_err() {
+            if read_file(&file, since, seen, firsts, &mut events, &mut buffer).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -179,8 +180,9 @@ fn read_file(
     seen: &mut HashSet<u64>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
+    buffer: &mut LineBuffer,
 ) -> std::io::Result<()> {
-    let mut lines = Lines::open(path)?;
+    let mut reader = jsonl::open(path)?;
     let mut file = FileEvents::default();
     let (summary_session, default_model) = session_meta(path);
     let dir_session = path
@@ -189,7 +191,7 @@ fn read_file(
         .and_then(|n| n.to_str())
         .unwrap_or("unknown");
 
-    while let Some(line) = lines.next()? {
+    while let Some(line) = buffer.read(&mut reader)? {
         // Only a completed turn carries usage, and it is by far the rarer line.
         if !line.contains("turn_completed") {
             continue;

@@ -42,7 +42,7 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use serde::Deserialize;
 
-use super::jsonl::{FileEvents, Lines};
+use super::jsonl::{FileEvents, LineBuffer};
 use super::pricing::ServiceTier;
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, transcript_files};
 use crate::model_to_provider;
@@ -340,6 +340,7 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     // Running totals per session, not per file: a session continued into a
     // second rollout picks its cumulative up where the first left off, and
     // starting from zero there would bill its entire history again as one
@@ -367,7 +368,17 @@ pub fn read_events(
         if read.contains(&rollout) {
             continue;
         }
-        if read_file(&file, since, seen, &mut totals, firsts, &mut events).is_ok() {
+        if read_file(
+            &file,
+            since,
+            seen,
+            &mut totals,
+            firsts,
+            &mut events,
+            &mut buffer,
+        )
+        .is_ok()
+        {
             read.insert(rollout);
         } else {
             unread.push((rollout, file));
@@ -389,8 +400,9 @@ pub(super) fn read_file(
     totals: &mut HashMap<String, Cumulative>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
+    buffer: &mut LineBuffer,
 ) -> io::Result<()> {
-    let mut lines = Lines::new(open_rollout(path)?);
+    let mut reader = BufReader::with_capacity(64 * 1024, open_rollout(path)?);
     let mut file = FileEvents::default();
     let mut file_totals = HashMap::new();
     // A rollout with no session_meta is its own bucket; there is nothing to
@@ -421,7 +433,7 @@ pub(super) fn read_file(
     let mut login: Option<String> = None;
     let mut runtime = String::new();
 
-    while let Some(line) = lines.next()? {
+    while let Some(line) = buffer.read(&mut reader)? {
         let Ok(record) = serde_json::from_str::<Record>(line) else {
             continue;
         };
@@ -680,6 +692,7 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
+            &mut LineBuffer::default(),
         )
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -1196,6 +1209,7 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
+            &mut LineBuffer::default(),
         )
         .unwrap();
         read_file(
@@ -1205,6 +1219,7 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
+            &mut LineBuffer::default(),
         )
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -1251,6 +1266,7 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
+            &mut LineBuffer::default(),
         )
         .unwrap();
         read_file(
@@ -1260,6 +1276,7 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
+            &mut LineBuffer::default(),
         )
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);

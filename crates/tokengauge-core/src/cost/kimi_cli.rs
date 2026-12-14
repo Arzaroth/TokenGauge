@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, TimeZone, Utc};
 use serde::Deserialize;
 
-use super::jsonl::{FileEvents, Lines};
+use super::jsonl::{self, FileEvents, LineBuffer};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl_files};
 use crate::model_to_provider;
 
@@ -167,12 +167,13 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     for root in roots {
         for file in jsonl_files(root, since, gaps) {
             if !is_wire_file(root, &file) {
                 continue;
             }
-            if read_file(root, &file, since, seen, firsts, &mut events).is_err() {
+            if read_file(root, &file, since, seen, firsts, &mut events, &mut buffer).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -187,8 +188,9 @@ fn read_file(
     seen: &mut HashSet<u64>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
+    buffer: &mut LineBuffer,
 ) -> std::io::Result<()> {
-    let mut lines = Lines::open(path)?;
+    let mut reader = jsonl::open(path)?;
     let mut file = FileEvents::default();
     let run = session_id(root, path);
     let session = path
@@ -201,7 +203,7 @@ fn read_file(
     // Kimi Code sessions would otherwise re-read the same file once per line.
     let mut configured_model: Option<String> = None;
 
-    while let Some(line) = lines.next()? {
+    while let Some(line) = buffer.read(&mut reader)? {
         let line = line.trim();
         // Cheap reject before the parse. Both shapes spell it: `usage.record`
         // and `usageScope` on one, `token_usage` on the other.

@@ -1,36 +1,25 @@
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 
 use super::{Firsts, UsageEvent, first_seen};
 
-pub(super) struct Lines<R> {
-    reader: BufReader<R>,
-    line: String,
-}
+#[derive(Default)]
+pub(super) struct LineBuffer(String);
 
-impl Lines<File> {
-    pub fn open(path: &Path) -> io::Result<Self> {
-        File::open(path).map(Self::new)
-    }
-}
-
-impl<R: Read> Lines<R> {
-    pub fn new(reader: R) -> Self {
-        Self {
-            reader: BufReader::with_capacity(64 * 1024, reader),
-            line: String::new(),
-        }
-    }
-
-    pub fn next(&mut self) -> io::Result<Option<&str>> {
-        self.line.clear();
-        if self.reader.read_line(&mut self.line)? == 0 {
+impl LineBuffer {
+    pub fn read(&mut self, reader: &mut impl BufRead) -> io::Result<Option<&str>> {
+        self.0.clear();
+        if reader.read_line(&mut self.0)? == 0 {
             return Ok(None);
         }
-        Ok(Some(&self.line))
+        Ok(Some(&self.0))
     }
+}
+
+pub(super) fn open(path: &Path) -> io::Result<BufReader<File>> {
+    Ok(BufReader::with_capacity(64 * 1024, File::open(path)?))
 }
 
 pub(super) fn merge_firsts(firsts: &mut Firsts, file: Firsts) {

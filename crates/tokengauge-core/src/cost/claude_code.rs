@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 
-use super::jsonl::{Lines, merge_firsts};
+use super::jsonl::{self, LineBuffer, merge_firsts};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, jsonl_files};
 use crate::model_to_provider;
 
@@ -116,9 +116,10 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     for root in roots {
         for file in jsonl_files(root, since, gaps) {
-            if read_file(&file, since, seen, firsts, &mut events).is_err() {
+            if read_file(&file, since, seen, firsts, &mut events, &mut buffer).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -132,12 +133,13 @@ pub(super) fn read_file(
     seen: &mut HashMap<u64, usize>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
+    buffer: &mut LineBuffer,
 ) -> std::io::Result<()> {
-    let mut lines = Lines::open(path)?;
+    let mut reader = jsonl::open(path)?;
     let mut file_firsts = Firsts::new();
     let mut file_events = Vec::new();
     let mut file_seen = HashMap::new();
-    while let Some(line) = lines.next()? {
+    while let Some(line) = buffer.read(&mut reader)? {
         if !line.contains("\"usage\"") {
             continue;
         }
@@ -255,7 +257,15 @@ mod tests {
         std::fs::write(&path, lines).expect("write fixture");
         let mut seen = HashMap::new();
         let mut events = Vec::new();
-        read_file(&path, since, &mut seen, &mut Firsts::new(), &mut events).unwrap();
+        read_file(
+            &path,
+            since,
+            &mut seen,
+            &mut Firsts::new(),
+            &mut events,
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         events
     }

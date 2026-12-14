@@ -1404,6 +1404,7 @@ impl FleetStore {
             generated_at: now_ms,
             currency: "USD".into(),
             covers_from: covers_from.map(|date| date.to_string()),
+            devices: Vec::new(),
             rows: folded
                 .into_iter()
                 .map(

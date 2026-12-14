@@ -1034,6 +1034,46 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_tail_leaves_the_archived_copy_its_keys_and_cumulative_baseline() {
+        let first = rollout("continued", 100);
+        let mut broken = rollout("continued", 900).into_bytes();
+        broken.push(0xff);
+        let mut frames = compress(&rollout("continued", 800));
+        frames.extend_from_slice(b"broken frame");
+        let (dir, roots) = home(
+            "bad-tail",
+            &[
+                ("sessions/a.jsonl", first.into_bytes()),
+                ("sessions/b.jsonl", broken),
+                ("sessions/b.jsonl.zst", frames),
+                (
+                    "archived_sessions/b.jsonl",
+                    rollout("continued", 800).into_bytes(),
+                ),
+            ],
+        );
+        assert_eq!(inputs(&roots), vec![100, 700]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn frames_can_split_a_character_and_the_last_record_needs_no_newline() {
+        let text = rollout("café", 123);
+        let bytes = text.trim_end().as_bytes();
+        let split = text.find('é').unwrap() + 1;
+        let mut frames = Vec::new();
+        for part in [&bytes[..split], &bytes[split..]] {
+            frames.extend(ruzstd::encoding::compress_to_vec(
+                part,
+                ruzstd::encoding::CompressionLevel::Fastest,
+            ));
+        }
+        let (dir, roots) = home("split-utf8", &[("sessions/a.jsonl.zst", frames)]);
+        assert_eq!(inputs(&roots), vec![123]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_rollout_whose_plain_copy_cannot_be_read_is_read_compressed() {
         let (dir, roots) = home(
             "unreadable",

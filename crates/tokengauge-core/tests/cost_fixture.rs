@@ -244,3 +244,34 @@ fn the_fixture_still_covers_the_traps() {
         "the golden's synthetic count and the fixture tree disagree"
     );
 }
+
+#[test]
+fn a_late_read_error_cannot_upgrade_a_call_or_move_its_session_start() {
+    let dir = std::env::temp_dir().join(format!("tokengauge-late-error-{}", std::process::id()));
+    let good = dir.join("good");
+    let bad = dir.join("bad");
+    std::fs::create_dir_all(&good).unwrap();
+    std::fs::create_dir_all(&bad).unwrap();
+
+    let record = r#"{"timestamp":"2026-03-04T10:00:00Z","sessionId":"s","requestId":"r","message":{"id":"m","model":"claude-opus-5","usage":{"output_tokens":5}}}"#;
+    std::fs::write(good.join("a.jsonl"), record).unwrap();
+    let earlier = record.replace("03-04", "02-01");
+    let upgrade = record.replace("tokens\":5", "tokens\":50");
+    let mut broken = format!("{earlier}\n{upgrade}\n").into_bytes();
+    broken.push(0xff);
+    let path = bad.join("b.jsonl");
+    std::fs::write(&path, broken).unwrap();
+
+    let read = tokengauge_core::cost::read_checked(
+        &Roots {
+            claude: vec![good, bad],
+            ..Roots::default()
+        },
+        NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(read.gaps, vec![path]);
+    assert_eq!(read.events.len(), 1);
+    assert_eq!(read.events[0].tokens.output, 5);
+    assert!(read.events[0].starts_session);
+}

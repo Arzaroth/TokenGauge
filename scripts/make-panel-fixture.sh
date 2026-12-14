@@ -44,6 +44,10 @@ store = ""
 claude = true
 codex = true
 
+[launch]
+claude = "/bin/true"
+codex = "/bin/true"
+
 [waybar]
 window = "weekly"
 primary = "claude"
@@ -62,6 +66,7 @@ text = (open(src).read()
 open(dest, "w").write(text)
 PY
 
+TERMINAL=/bin/true \
 HOME="$WORK" \
 XDG_STATE_HOME="$WORK/state" \
 XDG_CONFIG_HOME="$WORK" \

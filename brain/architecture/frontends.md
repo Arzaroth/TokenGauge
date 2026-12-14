@@ -35,7 +35,11 @@ Core's `launch::LaunchConfig` resolves the provider ID to an executable and
 arguments, applies the optional working directory and selects a terminal.
 The JSON frontends receive only `can_launch` and pass the provider ID to
 `--launch`. With no ID, the binary uses the bar selection or the first row.
-Launching leaves credential selection to the CLI.
+Launching leaves credential selection to the CLI. In an Omarchy environment,
+the default `[launch]` setting `window = "agent"` uses `omarchy-launch-tui`
+with `--app-id=org.omarchy.agent`. The provider command and arguments still
+come from TokenGauge. Setting `window = "terminal"` or missing the helper
+keeps the standard terminal launch path.
 
 ## Per-surface notes
 

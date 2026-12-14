@@ -38,6 +38,13 @@ Canonical sections, in order (`panel::SECTION_IDS`), each dropped when it has no
 data: `status`, `plans`, `limits`, `cost`, `tokens_by_day`, `tokens_by_model`,
 `tokens_by_device`.
 
+`panel::token_tabs` derives a row's `token_tabs` from the sections present.
+With at least two breakdowns, each tab carries a section ID in `value`, a
+localized `label` and a `heading` naming the time range. Otherwise the list
+is empty. Interactive panels remember the selected ID locally and show the
+first available tab if that ID is absent. All sections stay in `panel` for
+static renderers and older clients.
+
 - A section may carry a `note`: a dim line under its title that wraps, drawn
   by every frontend (`every_panel_frontend_draws_the_section_note`). Something
   long that qualifies a whole section goes there rather than into the title,

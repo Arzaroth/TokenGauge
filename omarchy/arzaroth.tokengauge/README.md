@@ -82,6 +82,12 @@ enabled if you use it to download, start or share models. TokenGauge can
 - Hover the header to reveal refresh, history and remuda.
 - Press `o` to toggle Overview and `x` to launch a session. In Overview, use
   the arrows or `h`/`j`/`k`/`l` to select a provider and Enter to open Details.
+- Sessions use the same window class as the Omarchy Agents panel
+  (`org.omarchy.agent`). To use regular terminal placement, set
+  `window = "terminal"` under `[launch]` in TokenGauge's `config.toml`.
+- In Details, click **Day**, **Model** or **Device** or press `t` to cycle
+  through the available token breakdowns. Day covers the past seven days.
+  Model and Device cover the current month.
 - In Details, `h`/`l` switch provider, `j`/`k` scroll, `r` or Enter refresh, `u` and
   `s` open the active provider's usage dashboard and status page, `.` toggles
   history, `,` toggles settings, `m` opens remuda while it serves, Tab moves to

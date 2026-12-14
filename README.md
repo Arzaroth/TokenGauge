@@ -136,6 +136,11 @@ reset. Providers without limits show a balance or status. Select a provider
 name to see its plans, costs and token breakdown. With one provider you always
 get details.
 
+In Details, choose **Day** for the past seven days or **Model** and **Device**
+for the current month. The tabs switch instantly from the same snapshot and
+keep your selection across providers where available. A single breakdown
+appears on its own. The static Waybar tooltip shows all breakdowns together.
+
 On desktop, hover a provider to see exact percentages and the pin control.
 Critical percentages stay visible. Hover a meter for its reset and forecast.
 The vertical tick marks even pace. Halfway through a week, it sits at 50%.
@@ -155,12 +160,19 @@ The button appears when it can find a launcher. To start the bar selection
 from Waybar, bind a click to `tokengauge --launch`. To pick a specific provider,
 use `tokengauge --launch=codex`.
 
+On Omarchy, sessions open with the Agents panel's window class
+(`org.omarchy.agent`) by default. This lets Hyprland apply the same placement
+rules. The CLI keeps its usual permissions. Set `window = "terminal"` under
+`[launch]` for regular terminal placement. Other desktops and systems without
+`omarchy-launch-tui` use the regular terminal automatically.
+
 Use an executable name or a list of literal arguments in `config.toml`.
 An empty string disables the provider's launcher. The optional directory
 applies to all sessions.
 
 ```toml
 [launch]
+window = "agent"
 directory = "/home/me/repos/my-project"
 codex = ["codex", "--profile", "work"]
 claude = "claude"
@@ -202,6 +214,7 @@ terminal TUI. The waybar panel itself is the tooltip - hover the module.
 | Key | Action |
 |-----|--------|
 | `o` / Enter | Toggle Overview / open the selected provider's details |
+| `t` | Cycle Day, Model and Device in Details |
 | `x` | Start a session for the selected provider |
 | `r` | Refresh now |
 | `h` / `l` / `j` / `k` / arrows / Tab / Shift-Tab | Previous / next provider tab |

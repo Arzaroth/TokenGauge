@@ -903,6 +903,13 @@ Panel {
                   readonly property bool metered: modelData.fraction != null
                   width: summary.width
                   spacing: Style.space(8)
+                  HoverHandler { id: meterHover }
+                  PanelToolTip {
+                    visible: meterHover.hovered && text !== ""
+                    text: line.modelData.tooltip || ""
+                    fontFamily: root.fontFamily
+                    width: Math.min(implicitWidth, line.width)
+                  }
                   TapHandler { onTapped: root.viewDetails(summary.index) }
                   Text {
                     Layout.preferredWidth: line.metered ? Style.space(86) : -1

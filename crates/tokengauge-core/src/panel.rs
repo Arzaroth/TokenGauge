@@ -602,6 +602,7 @@ pub struct OverviewLine {
     pub tone: Tone,
     pub fraction: Option<f64>,
     pub marker: Option<f64>,
+    pub tooltip: String,
     pub reset: String,
 }
 
@@ -613,6 +614,7 @@ impl OverviewLine {
             tone,
             fraction: None,
             marker: None,
+            tooltip: String::new(),
             reset: String::new(),
         }
     }
@@ -674,14 +676,35 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
                     w.reset.into()
                 }
             });
+        let marker = w
+            .pace
+            .map(|pace| (used.min(100.) - pace.delta_percent).clamp(0., 100.) / 100.);
+        let mut tooltip = vec![format!(
+            "{} · {}",
+            w.label,
+            tf!("{percent}% used", percent = w.used)
+        )];
+        if let Some(position) = marker {
+            tooltip.push(tf!(
+                "Even pace (tick) · {percent}%",
+                percent = (position * 100.).round() as u8
+            ));
+        }
+        let mut timing = vec![reset_footnote(w.used, w.reset)];
+        if let Some(pace) = w.pace {
+            timing.push(pace.badge());
+        }
+        timing.retain(|part| !part.is_empty());
+        if !timing.is_empty() {
+            tooltip.push(timing.join(" · "));
+        }
         OverviewLine {
             label: w.label.into(),
             value: format!("{}%", w.used),
             tone: Tone::for_percent(w.used),
             fraction: Some((used / 100.).min(1.)),
-            marker: w
-                .pace
-                .map(|p| ((used - p.delta_percent) / 100.).clamp(0., 1.)),
+            marker,
+            tooltip: tooltip.join("\n"),
             reset,
         }
     }));

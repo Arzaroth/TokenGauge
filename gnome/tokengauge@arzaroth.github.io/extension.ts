@@ -688,7 +688,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                 meter.add_child(track);
                 meter.add_child(label(line.reset, 'tokengauge-dim', 'width: 6em; text-align: right;'));
             }
-            area.add_child(meter);
+            area.add_child(attachTooltip(meter, line.tooltip || ''));
         }
         this._reveal(area, reveal, [details, ...actions.get_children()]);
         return area;

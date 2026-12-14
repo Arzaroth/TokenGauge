@@ -176,25 +176,35 @@ fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
 
 fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
     let width = usize::from(area.width.saturating_sub(34)).min(48);
-    let items = state.rows.iter().map(|row| {
-        let mut lines = vec![Line::styled(
-            format!(
-                "{}  {}",
-                tokengauge_core::provider_label(&row.provider),
-                row.plan_label.as_deref().unwrap_or_default()
-            ),
-            Style::default().add_modifier(Modifier::BOLD),
-        )];
-        for line in tokengauge_core::panel::overview(row) {
-            lines.push(Line::styled(
-                line.text(width),
-                Style::default().fg(tone_color(line.tone)),
-            ));
-        }
-        ListItem::new(lines)
-    });
+    let mut has_marker = false;
+    let items: Vec<_> = state
+        .rows
+        .iter()
+        .map(|row| {
+            let mut lines = vec![Line::styled(
+                format!(
+                    "{}  {}",
+                    tokengauge_core::provider_label(&row.provider),
+                    row.plan_label.as_deref().unwrap_or_default()
+                ),
+                Style::default().add_modifier(Modifier::BOLD),
+            )];
+            for line in tokengauge_core::panel::overview(row) {
+                has_marker |= width > 0 && line.marker.is_some();
+                lines.push(Line::styled(
+                    line.text(width),
+                    Style::default().fg(tone_color(line.tone)),
+                ));
+            }
+            ListItem::new(lines)
+        })
+        .collect();
+    let mut block = section_block(tr("Overview"));
+    if has_marker {
+        block = block.title(Line::from(tr("│ Even pace")).right_aligned());
+    }
     let list = List::new(items)
-        .block(section_block(tr("Overview")))
+        .block(block)
         .highlight_symbol("▸ ")
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
     frame.render_stateful_widget(

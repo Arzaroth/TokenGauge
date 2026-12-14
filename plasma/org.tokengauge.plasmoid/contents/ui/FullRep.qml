@@ -519,6 +519,11 @@ Item {
                                 required property var modelData
                                 readonly property bool metered: modelData.fraction != null
                                 Layout.fillWidth: true
+                                HoverHandler { id: meterHover }
+                                MonoToolTip {
+                                    visible: meterHover.hovered && text !== ""
+                                    text: line.modelData.tooltip || ""
+                                }
                                 TapHandler { onTapped: detail.clicked() }
                                 PlasmaComponents.Label {
                                     Layout.preferredWidth: line.metered ? Kirigami.Units.gridUnit * 5 : -1

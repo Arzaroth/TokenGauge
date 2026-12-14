@@ -127,6 +127,7 @@ export interface Row {
         tone: Tone;
         fraction: number | null;
         marker: number | null;
+        tooltip?: string;
         reset: string;
     }>;
     can_launch?: boolean;

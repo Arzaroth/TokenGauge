@@ -477,6 +477,7 @@ pub(crate) fn format_tooltip_with_errors(
     left_verb: &str,
     options: &PanelConfig,
 ) -> String {
+    let mut has_marker = false;
     let cards: Vec<String> = rows
         .iter()
         .map(|row| {
@@ -485,6 +486,7 @@ pub(crate) fn format_tooltip_with_errors(
             }
             let mut lines = vec![format_header(row)];
             for line in tokengauge_core::panel::overview(row) {
+                has_marker |= line.marker.is_some();
                 lines.push(format!(
                     "<span foreground=\"{}\">{}</span>",
                     tone_color(line.tone),
@@ -500,7 +502,11 @@ pub(crate) fn format_tooltip_with_errors(
         .chain(errors.iter().map(format_error_card))
         .collect();
     let cards_refs: Vec<&str> = cards.iter().map(String::as_str).collect();
-    format_tooltip_from_cards(&cards_refs, refreshing, left_verb)
+    let mut tooltip = format_tooltip_from_cards(&cards_refs, refreshing, left_verb);
+    if has_marker {
+        tooltip.push_str(&format!("\n<tt>  {}</tt>", pango_escape(tr("│ Even pace"))));
+    }
+    tooltip
 }
 
 pub(crate) fn format_tooltip_from_cards(

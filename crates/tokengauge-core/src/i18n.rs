@@ -523,6 +523,11 @@ const FRENCH: &[(&str, &str)] = &[
     ("Self-hosted", "Auto-hébergé"),
     ("Details", "Détails"),
     ("Overview", "Vue d’ensemble"),
+    (
+        "Even pace (tick) · {percent}%",
+        "Rythme régulier (repère) · {percent} %",
+    ),
+    ("│ Even pace", "│ Rythme régulier"),
     ("Start session", "Démarrer une session"),
     ("No active login", "Aucun compte actif"),
     ("No limits reported", "Aucune limite indiquée"),

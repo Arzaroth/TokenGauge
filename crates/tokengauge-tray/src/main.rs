@@ -686,7 +686,9 @@ mod gui {
                                 );
                             }
                             ui.label(RichText::new(&line.reset).small().color(SUB));
-                        });
+                        })
+                        .response
+                        .on_hover_text(&line.tooltip);
                     }
                     ui.separator();
                 });

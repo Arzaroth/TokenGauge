@@ -121,9 +121,9 @@ fn render_header(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
 fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
     if state.rows.is_empty() && state.errors.is_empty() {
         let message = state
-            .status_message
+            .last_error
             .as_deref()
-            .or(state.last_error.as_deref())
+            .or(state.status_message.as_deref())
             .unwrap_or(tr("No providers returned"));
         let block = Block::default()
             .borders(Borders::ALL)
@@ -964,13 +964,13 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
             Span::styled("  ", sep),
         ]);
     }
-    spans.extend([
+    let essential = [
         Span::styled("?", key),
         Span::styled(format!(" {}", tr("help")), dim_s),
         Span::styled("  ", sep),
         Span::styled("q", key),
         Span::styled(format!(" {}", tr("quit")), dim_s),
-    ]);
+    ];
     let status = Span::styled(
         status_text,
         Style::default()
@@ -978,8 +978,9 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
             .add_modifier(Modifier::BOLD),
     );
     let divider = Span::styled("  ·  ", sep);
-    let width = spans.iter().map(Span::width).sum::<usize>() + divider.width() + status.width();
-    if width > usize::from(area.width) && state.status_message.is_some() {
+    let reserved =
+        essential.iter().map(Span::width).sum::<usize>() + divider.width() + status.width();
+    if reserved > usize::from(area.width) && state.status_message.is_some() {
         spans = vec![
             status,
             divider,
@@ -987,15 +988,25 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
             Span::styled(format!(" {}", tr("help")), dim_s),
         ];
     } else {
+        let mut budget = usize::from(area.width).saturating_sub(reserved);
+        let mut keep = 0;
+        for (i, span) in spans.iter().enumerate() {
+            if span.width() > budget {
+                break;
+            }
+            budget -= span.width();
+            if span.content.ends_with("  ") {
+                keep = i + 1;
+            }
+        }
+        spans.truncate(keep);
+        spans.extend(essential);
         spans.extend([divider, status]);
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_help_popup(frame: &mut Frame, area: Rect) {
-    let popup = centered_rect(60, 60, area);
-    frame.render_widget(Clear, popup);
-
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
@@ -1050,6 +1061,17 @@ fn render_help_popup(frame: &mut Frame, area: Rect) {
             Style::default().fg(dim()),
         )),
     ];
+    let height = area.height.min(lines.len() as u16 + 2);
+    let width = area
+        .width
+        .min(lines.iter().map(Line::width).max().unwrap_or_default() as u16 + 4);
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, popup);
     let paragraph = Paragraph::new(lines).block(block);
     frame.render_widget(paragraph, popup);
 }
@@ -1065,21 +1087,6 @@ fn binding_line(
         Span::styled(format!("{key_str:<10}"), key_style),
         Span::styled(desc_str.to_string(), desc_style),
     ])
-}
-
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let popup_layout = Layout::vertical([
-        Constraint::Percentage((100 - percent_y) / 2),
-        Constraint::Percentage(percent_y),
-        Constraint::Percentage((100 - percent_y) / 2),
-    ])
-    .split(area);
-    Layout::horizontal([
-        Constraint::Percentage((100 - percent_x) / 2),
-        Constraint::Percentage(percent_x),
-        Constraint::Percentage((100 - percent_x) / 2),
-    ])
-    .split(popup_layout[1])[1]
 }
 
 #[cfg(test)]

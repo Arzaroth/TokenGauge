@@ -113,6 +113,7 @@ pub struct App {
     config_override: Option<PathBuf>,
     pending_refresh: Option<Receiver<Result<RefreshResult>>>,
     last_cache_poll: Instant,
+    last_launch_key: Option<Instant>,
     should_quit: bool,
 }
 
@@ -156,6 +157,7 @@ impl App {
             config_override,
             pending_refresh,
             last_cache_poll: Instant::now(),
+            last_launch_key: None,
             should_quit: false,
         }
     }
@@ -297,6 +299,11 @@ impl App {
         }
         if matches!(key.code, KeyCode::Char('r')) && self.pending_refresh.is_none() {
             self.pending_refresh = Some(spawn_refresh(self.config_override.clone(), true));
+        }
+        if key.code == KeyCode::Char('x')
+            && !accept_launch(key, &mut self.last_launch_key, Instant::now())
+        {
+            return Ok(());
         }
         self.state.status_message = None;
         let tab = self.state.active_tab;
@@ -457,6 +464,15 @@ impl App {
         let Some(url) = url else { return };
         tokengauge_core::launch::open_url(url);
     }
+}
+
+fn accept_launch(key: KeyEvent, last: &mut Option<Instant>, now: Instant) -> bool {
+    if !key.modifiers.is_empty() || key.kind == event::KeyEventKind::Release {
+        return false;
+    }
+    let previous = last.replace(now);
+    key.kind == event::KeyEventKind::Press
+        && previous.is_none_or(|at| now.duration_since(at) >= Duration::from_millis(750))
 }
 
 fn should_exit(key: KeyEvent) -> bool {

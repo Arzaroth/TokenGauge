@@ -220,6 +220,7 @@ pub fn backfill(config: &TokenGaugeConfig, today: NaiveDate) -> BackfillOutcome 
         events,
         since,
         gaps,
+        ..
     } = crate::cost::read_history(today, config.credentials.store_root())
         .with_local(&config.providers);
     let now = Utc::now();

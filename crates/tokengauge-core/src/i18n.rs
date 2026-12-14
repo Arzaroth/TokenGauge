@@ -257,6 +257,10 @@ const FRENCH: &[(&str, &str)] = &[
         "TOUS LES FORFAITS · {count} identifiants",
     ),
     // Devices
+    (
+        "Some local transcripts could not be read",
+        "Certaines transcriptions locales sont illisibles",
+    ),
     ("{usd} · partial", "{usd} · partiel"),
     ("  · partial", "  · partiel"),
     ("This machine", "Cette machine"),

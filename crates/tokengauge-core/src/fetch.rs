@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::*;
 use anyhow::{Context, anyhow};
 use std::io::Read;
-use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::thread;
@@ -262,6 +261,15 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
     }
 
     let mut report = ccusage_handle.join().unwrap_or_default();
+    if report.local_incomplete
+        && let Some(local) = payloads
+            .iter_mut()
+            .find(|p| p.provider.eq_ignore_ascii_case("local"))
+    {
+        local.stale = true;
+        local.stale_reason =
+            Some(crate::i18n::tr("Some local transcripts could not be read").into());
+    }
     // Only now are the provider windows known, and the session figures are
     // measured against the real one rather than an inferred block.
     cost::anchor_burn_rates(&mut report, &payloads);
@@ -498,6 +506,7 @@ fn native_costs(
         mut events,
         since,
         gaps,
+        local_incomplete,
     } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
     let outcome = sync::refresh(config, &events, since, &gaps);
     outcome.left_out.drop_from(&mut events);
@@ -517,6 +526,7 @@ fn native_costs(
             sync::note(&outcome.status, config.refresh_secs, now_ms()),
         );
     }
+    report.local_incomplete = local_incomplete;
     report.sync = outcome.status;
     report
 }
@@ -656,15 +666,14 @@ impl CostDiagnostics {
 /// can be compared. This is what keeps the dependency earning its keep: a
 /// transcript format change shows up here as drift rather than as a number
 /// that quietly stopped growing.
-pub fn diagnose_costs(
-    source: CostSource,
-    cache_file: &Path,
-    timeout: Duration,
-    compare: bool,
-) -> CostDiagnostics {
+pub fn diagnose_costs(config: &TokenGaugeConfig, compare: bool) -> CostDiagnostics {
+    let cache_file = &config.cache_file;
+    let timeout = Duration::from_secs(config.ccusage_timeout_secs.max(1));
     let today = Local::now().date_naive();
     let started = Instant::now();
-    let report = cost::fetch_native(cache_file, timeout, today, None);
+    let read =
+        cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
+    let report = cost::rate(&read.events, cache_file, timeout, today);
     let elapsed = started.elapsed();
 
     let month_totals = |costs: &HashMap<String, CostInfo>| -> HashMap<String, (u64, f64)> {
@@ -680,10 +689,10 @@ pub fn diagnose_costs(
     let (prices, price_source) = cost::pricing::load_with_source(cache_file, timeout, false);
 
     CostDiagnostics {
-        source,
+        source: config.cost_source,
         events: report.events,
         elapsed,
-        roots: cost::transcript_roots(),
+        roots: cost::transcript_roots(&config.providers),
         prices: prices.len(),
         price_source,
         native: month_totals(&report.costs),

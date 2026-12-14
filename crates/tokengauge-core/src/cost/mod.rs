@@ -196,6 +196,7 @@ pub struct NativeCostReport {
     /// `--doctor`: an unpriced model must read as a gap, never as $0 spent.
     pub unpriced: Vec<String>,
     pub events: usize,
+    pub local_incomplete: bool,
     /// What the last fleet-sync cycle did, when sync is on.
     pub sync: crate::sync::SyncStatus,
 }
@@ -243,6 +244,7 @@ pub struct TranscriptRead {
     /// events are missing, not zero, so a read with any is not authoritative
     /// for anything.
     pub gaps: Vec<PathBuf>,
+    pub local_incomplete: bool,
 }
 
 impl TranscriptRead {
@@ -251,9 +253,12 @@ impl TranscriptRead {
             if providers.enabled_providers() == ["local"] {
                 self.events.retain(|event| event.provider == "local");
             }
+            let previous = self.gaps.len();
             local::read(&mut self);
+            self.local_incomplete |= self.gaps.len() > previous;
         } else {
             self.events.retain(|event| event.provider != "local");
+            self.local_incomplete = false;
         }
         self
     }
@@ -440,6 +445,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut firsts,
         &mut gaps,
     );
+    let before_codex = gaps.len();
     events.extend(codex_cli::read_events(
         &roots.codex,
         since,
@@ -447,6 +453,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut firsts,
         &mut gaps,
     ));
+    let local_incomplete = gaps.len() > before_codex;
     events.extend(kimi_cli::read_events(
         &roots.kimi,
         since,
@@ -472,6 +479,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         events,
         since,
         gaps,
+        local_incomplete,
     }
 }
 
@@ -638,6 +646,7 @@ pub fn build_report(
         recent,
         unpriced,
         events: events.len(),
+        local_incomplete: false,
         sync: crate::sync::SyncStatus::default(),
     }
 }
@@ -753,8 +762,20 @@ fn into_model_costs(models: HashMap<&str, Totals>) -> (f64, u64, Vec<ModelCost>)
 }
 
 /// Freshness of the last native read, for `--doctor`.
-pub fn transcript_roots() -> Vec<PathBuf> {
-    Roots::discover().all()
+pub fn transcript_roots(providers: &crate::ProvidersConfig) -> Vec<PathBuf> {
+    let mut roots = if providers.enabled_providers() == ["local"] {
+        codex_cli::roots()
+    } else {
+        Roots::discover().all()
+    };
+    if providers.is_enabled("local") {
+        roots.extend(local::pi_sessions().filter(|path| path.is_dir()));
+        let db = crate::opencode::database_path();
+        if db.is_file() {
+            roots.push(db);
+        }
+    }
+    roots
 }
 
 #[cfg(test)]

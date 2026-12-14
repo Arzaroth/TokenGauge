@@ -218,12 +218,7 @@ pub fn doctor_lines(
         section("Cost source");
         let compare = cfg.cost_source != crate::CostSource::Ccusage
             && crate::ccusage_runner_description().is_some();
-        let d = crate::diagnose_costs(
-            cfg.cost_source,
-            &cfg.cache_file,
-            std::time::Duration::from_secs(cfg.ccusage_timeout_secs.max(1)),
-            compare,
-        );
+        let d = crate::diagnose_costs(&cfg, compare);
 
         record(DoctorCheck {
             label: format!("cost source: {:?}", d.source).to_lowercase(),
@@ -248,7 +243,8 @@ pub fn doctor_lines(
             ok: !d.roots.is_empty() || !native_required,
             detail: if d.roots.is_empty() {
                 if native_required {
-                    "cost_source = \"native\" needs ~/.claude/projects or ~/.codex/sessions".into()
+                    "cost_source = \"native\" needs a supported transcript directory or database"
+                        .into()
                 } else {
                     "none yet - cost figures come from ccusage until a CLI writes one".into()
                 }

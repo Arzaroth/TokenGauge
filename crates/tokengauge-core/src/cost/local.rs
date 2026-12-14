@@ -32,14 +32,18 @@ pub(super) fn self_hosted(provider: &str, model: &str) -> bool {
         ) || provider.starts_with("omarchy-local-"))
 }
 
-pub(super) fn read(read: &mut TranscriptRead) {
-    let mut scan = Scan::default();
-    let pi = std::env::var_os("PI_CODING_AGENT_DIR")
+pub(super) fn pi_sessions() -> Option<std::path::PathBuf> {
+    std::env::var_os("PI_CODING_AGENT_DIR")
         .filter(|p| !p.is_empty())
         .map(std::path::PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|dir| dir.join(".pi/agent")));
-    if let Some(pi) = pi {
-        for file in jsonl_files(&pi.join("sessions"), read.since, &mut read.gaps) {
+        .or_else(|| dirs::home_dir().map(|dir| dir.join(".pi/agent")))
+        .map(|dir| dir.join("sessions"))
+}
+
+pub(super) fn read(read: &mut TranscriptRead) {
+    let mut scan = Scan::default();
+    if let Some(pi) = pi_sessions() {
+        for file in jsonl_files(&pi, read.since, &mut read.gaps) {
             if scan.pi(&file, read.since).is_err() {
                 read.gaps.push(file);
             }

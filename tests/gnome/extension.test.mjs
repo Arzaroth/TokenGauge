@@ -477,6 +477,31 @@ test('an open menu re-renders on a short cycle that asks no provider anything', 
     assert.ok(armed.includes(30000), `no 30s render cycle: ${armed}`);
 });
 
+test('polls and revision events leave a pending overview write in charge', () => {
+    const {indicator} = enabled();
+    answer();
+    open(indicator);
+    answer();
+    indicator._setOverview(true);
+    const save = Harness.find('overview=true');
+    const before = Harness.running.length;
+    Harness.monitors[0].changed();
+    Harness.fireTimeouts();
+    assert.equal(Harness.running.length, before);
+    assert.equal(indicator._pendingOverview, true);
+    indicator._action('--set-primary', 'codex');
+    assert.equal(Harness.find('--set-primary'), null);
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    save.answer(JSON.stringify(sample));
+    assert.equal(indicator._pendingOverview, null);
+    assert.equal(indicator._overview(), true);
+    sample.primary = 'codex';
+    Harness.find('--set-primary').answer(JSON.stringify(sample));
+    assert.equal(indicator._overview(), true);
+    assert.equal(indicator._snapshot.primary, 'codex');
+});
+
 test('a refresh in flight is not cancelled by a poll', () => {
     const {indicator} = enabled();
     answer();

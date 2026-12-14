@@ -1091,6 +1091,27 @@ mod tests {
     }
 
     #[test]
+    fn action_errors_fit_in_the_footer_even_during_a_refresh() {
+        let mut state = AppState::new(std::path::PathBuf::new());
+        let message = "no usable launcher for Claude";
+        state.status_message = Some(message.into());
+        for width in [60, 110, 160] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+            terminal
+                .draw(|frame| render_footer(frame, frame.area(), &state, true))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains(message), "{text}");
+        }
+    }
+
+    #[test]
     fn the_footer_offers_remuda_only_while_it_serves() {
         use ratatui::{Terminal, backend::TestBackend};
         let footer = |serving: bool| {

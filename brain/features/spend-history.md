@@ -110,6 +110,15 @@ offset, the UTC date of a rolled-up day). remuda's Value view asks for it, to
 split a day's spend at the hour a weekly window reset; the hour (or rolled-up
 day) the reset falls inside is still split by the clock.
 
+The document's `devices` list when each device in the store last reported
+(`DeviceSlice::updated_at_ms`), oldest first and with no id or label: this
+machine's last read of its own transcripts, a peer's `writtenAtMs`. What a
+device spent since is not in the rows, so remuda matches spend to quota
+readings only up to the stalest device it still counts on. It is a last
+report, not a promise: a peer publishes only when its data changes, so an
+idle one looks as old as its last change, a read with gaps still stamps
+now, and a peer's time is by its own clock.
+
 ## Hazards
 
 1. **The store is the only copy.** A lost `tokengauge-fleet.json` is a year that

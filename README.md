@@ -259,7 +259,9 @@ one row per day, provider, model, login and source (`cli` or `proxy`), summed
 across devices, with the sessions begun and the cost of each rate. A model
 with no price that month has a `null` cost. `--by-hour` gives a row per hour
 instead, each with `from` and `until` (a whole UTC day once the store keeps
-only days). The format is `inferfolio::usage::export`.
+only days). `devices` says when each synced device last reported: what one
+spent since is not in the document yet. The format is
+`inferfolio::usage::export`.
 
 The design notes are in [brain/features/spend-history.md](brain/features/spend-history.md).
 

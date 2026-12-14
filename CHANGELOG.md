@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--usage-json` says when each synced device last reported (`devices`), so
+  remuda can tell where the record may lack a machine's spend.
+
 ## [0.64.3] - 2026-12-13
 
 ### Changed

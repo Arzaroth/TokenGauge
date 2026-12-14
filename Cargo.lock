@@ -2696,8 +2696,8 @@ dependencies = [
 
 [[package]]
 name = "inferfolio"
-version = "0.1.0"
-source = "git+https://github.com/Arzaroth/inferfolio?tag=v0.1.0#e20ec469246533619e5236262d99cbbf729b2054"
+version = "0.2.0"
+source = "git+https://github.com/Arzaroth/inferfolio?tag=v0.2.0#ea35e1bc3b11b5f3da3f8be0d3123aa2fb8e6dcb"
 dependencies = [
  "serde",
  "serde_json",

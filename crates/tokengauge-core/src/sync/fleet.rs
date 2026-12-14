@@ -19,7 +19,9 @@ use super::hour::Hour;
 use crate::cost::pricing::{PriceArchive, PriceTable, month_key};
 use crate::cost::{Source, TokenCounts, UsageEvent};
 use crate::window_history::SharedWindows;
-use inferfolio::usage::export::{self as usage_export, Row as UsageRow, TypeCosts, UsageExport};
+use inferfolio::usage::export::{
+    self as usage_export, Device as UsageDevice, Row as UsageRow, TypeCosts, UsageExport,
+};
 
 /// The calendar step a history series advances by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1340,6 +1342,8 @@ impl FleetStore {
     /// prices. A model with no price for its month has no cost at all, a gap
     /// rather than a zero. `by_hour` splits each day into the stretches the
     /// store kept: an hour, or the UTC day of a bucket past hourly retention.
+    /// `devices` is when each device last reported, oldest first: the record
+    /// holds nothing a device spent since.
     #[allow(clippy::too_many_arguments)]
     pub fn usage_export(
         &self,
@@ -1399,11 +1403,20 @@ impl FleetStore {
                 }
             }
         }
+        let mut devices: Vec<UsageDevice> = self
+            .devices
+            .values()
+            .map(|slice| UsageDevice {
+                reported_at: slice.updated_at_ms,
+            })
+            .collect();
+        devices.sort_by_key(|device| device.reported_at);
         UsageExport {
             schema_version: usage_export::SCHEMA_VERSION,
             generated_at: now_ms,
             currency: "USD".into(),
             covers_from: covers_from.map(|date| date.to_string()),
+            devices,
             rows: folded
                 .into_iter()
                 .map(
@@ -3245,6 +3258,29 @@ mod tests {
         );
         assert!(later.rows.is_empty());
         assert_eq!(later.covers_from.as_deref(), Some("2026-08-24"));
+    }
+
+    #[test]
+    fn the_usage_export_says_when_each_device_last_reported() {
+        let at = hour("2026-08-24T09");
+        let spent = event("claude", "claude-sonnet-4-5", at, 100, None);
+        let mut store = FleetStore::default();
+        store.upsert_local(&device("a"), at, std::slice::from_ref(&spent), 9_000);
+        store.upsert_local(&device("b"), at, &[], 4_000);
+        store.upsert_local(&device("c"), at, &[spent], 7_000);
+
+        for (since, by_hour) in [(None, false), (Some("2026-09-01"), true)] {
+            let export = store.usage_export(
+                since.map(|date: &str| date.parse().expect("date")),
+                FixedOffset::east_opt(0).expect("offset"),
+                &PriceTable::vendored(),
+                &PriceArchive::vendored(),
+                10_000,
+                by_hour,
+            );
+            let reported: Vec<i64> = export.devices.iter().map(|d| d.reported_at).collect();
+            assert_eq!(reported, [4_000, 7_000, 9_000]);
+        }
     }
 
     #[test]

@@ -193,16 +193,6 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
     }
 
     let ccusage_enabled = config.ccusage_enabled;
-    let cost_config = config.clone();
-    let cost_providers: Vec<&'static str> = enabled.clone();
-    let ccusage_handle = thread::spawn(move || {
-        if ccusage_enabled {
-            fetch_costs(&cost_config, &cost_providers)
-        } else {
-            NativeCostReport::default()
-        }
-    });
-
     // The previous snapshot answers twice: an inactive credential asked
     // recently is carried from it, and a provider that fails is served from it.
     let previous: std::sync::Arc<Vec<ProviderPayload>> = std::sync::Arc::new(
@@ -213,11 +203,12 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
 
     // Spawn threads for each provider. Each thread self-delays by its index
     // times `stagger_ms` so provider fetches are spread out (rate-limit relief)
-    // without blocking the main spawn loop or the ccusage thread.
+    // without blocking the main spawn loop or the cost scan.
     let stagger = Duration::from_millis(config.stagger_ms);
     let shared = std::sync::Arc::new(config.clone());
     let handles: Vec<_> = enabled
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(i, provider)| {
             let (config, previous) = (shared.clone(), previous.clone());
@@ -235,6 +226,12 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
             })
         })
         .collect();
+
+    let mut report = if ccusage_enabled {
+        std::panic::catch_unwind(|| fetch_costs(config, &enabled)).unwrap_or_default()
+    } else {
+        NativeCostReport::default()
+    };
 
     let mut payloads = Vec::new();
     let mut errors = Vec::new();
@@ -260,7 +257,6 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
         apply_stale_fallback(&mut payloads, &mut errors, &previous);
     }
 
-    let mut report = ccusage_handle.join().unwrap_or_default();
     let local_disabled = !ccusage_enabled || matches!(config.cost_source, CostSource::Ccusage);
     if (report.local_incomplete || local_disabled)
         && let Some(local) = payloads

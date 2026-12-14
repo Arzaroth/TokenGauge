@@ -1913,6 +1913,37 @@ mod tests {
     }
 
     #[test]
+    fn local_usage_keeps_sync_failures_and_device_qualifications_without_spend() {
+        let mut r = row();
+        r.provider = "Local".into();
+        let mut usage = cost();
+        let note = usage.sync_note.as_mut().unwrap();
+        note.detail = "offline".into();
+        note.tone = Tone::Critical;
+        let mut peer = usage.by_device[1].clone();
+        peer.partial = false;
+        usage.by_device.push(peer);
+        r.cost = Some(usage);
+        let sections = panel_spec(&r);
+        assert_eq!(sections[0].id, "status");
+        assert_eq!(sections[0].rows[0].suffix, "offline");
+        assert!(!sections.iter().any(|s| s.id == "cost"));
+        let devices = &sections
+            .iter()
+            .find(|s| s.id == "tokens_by_device")
+            .unwrap()
+            .rows;
+        assert!(devices[0].suffix.is_empty());
+        assert_eq!(devices[1].suffix, tr("partial"));
+        assert!(!devices[2].suffix.is_empty());
+        for section in sections.iter().filter(|s| s.id.starts_with("tokens_by_")) {
+            for line in &section.rows {
+                assert!(!line.suffix.contains('$') && !line.tooltip.contains('$'));
+            }
+        }
+    }
+
+    #[test]
     fn token_tabs_follow_available_sections_and_fall_back_by_id() {
         let mut r = row();
         assert!(token_tabs(&panel_spec(&r)).is_empty());

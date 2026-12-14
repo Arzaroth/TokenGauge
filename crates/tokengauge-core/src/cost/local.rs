@@ -269,6 +269,29 @@ mod tests {
     }
 
     #[test]
+    fn resumed_opencode_sessions_keep_their_original_start() {
+        let path = std::env::temp_dir().join(format!("tg-resume-{}.db", std::process::id()));
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE message(id TEXT, session_id TEXT, time_created INTEGER, data TEXT)",
+        )
+        .unwrap();
+        for (id, day) in [("early", "2026-05-25"), ("late", "2026-06-10")] {
+            let at = format!("{day}T12:00:00Z").parse::<DateTime<Utc>>().unwrap();
+            db.execute("INSERT INTO message VALUES (?1, 'same', ?2, ?3)",
+                rusqlite::params![id, at.timestamp_millis(), r#"{"role":"assistant","providerID":"ollama","modelID":"m","tokens":{"input":10}}"#]).unwrap();
+        }
+        drop(db);
+        let mut scan = Scan::default();
+        let since = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        scan.opencode(&path, since).unwrap();
+        std::fs::remove_file(path).unwrap();
+        mark_starts(&mut scan.events, &scan.firsts, since);
+        assert_eq!(scan.events.len(), 1);
+        assert!(!scan.events[0].starts_session);
+    }
+
+    #[test]
     fn pi_and_both_opencode_formats_count_each_local_reply_once() {
         let dir = std::env::temp_dir().join(format!("tg-local-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

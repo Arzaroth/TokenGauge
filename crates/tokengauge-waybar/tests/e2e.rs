@@ -949,6 +949,13 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
         out
     };
     run(&["--set-provider", "local=true"]);
+    let mut doctor = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    doctor.env_clear().env("PATH", "/usr/bin");
+    let (_, output, _) = machine.run_in(doctor, &["--doctor"]);
+    assert!(
+        output.contains("1 events read") && output.contains(".pi/agent/sessions"),
+        "{output}"
+    );
     let snapshot: Value = serde_json::from_str(&run(&["--json"])).unwrap();
     assert_eq!(providers_in(&snapshot), ["local"]);
     let local = row(&snapshot, "local");
@@ -969,4 +976,34 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
             .iter()
             .all(|section| !matches!(section["id"].as_str(), Some("limits" | "cost")))
     );
+}
+
+#[test]
+fn a_broken_local_database_is_not_an_empty_history() {
+    let machine = Machine::with(&[("local", true)], None, "weekly");
+    let config = machine.root.join("config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        text.replace("ccusage_enabled = false", r#"cost_source = "native""#),
+    )
+    .unwrap();
+    let db = machine.root.join("data/opencode/opencode.db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    std::fs::write(db, "invalid db").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    cmd.env_clear().env("PATH", "/usr/bin");
+    let (code, out, err) = machine.run_in(cmd, &["--json"]);
+    assert_eq!(code, 0, "{err}");
+    let snapshot: Value = serde_json::from_str(&out).unwrap();
+    let local = row(&snapshot, "local");
+    assert_eq!(local["stale"], true);
+    let status = section(local, "status");
+    assert!(
+        status["rows"][0]["badge"]
+            .as_str()
+            .unwrap()
+            .contains("local transcripts")
+    );
+    assert!(!status.to_string().contains("No local usage yet"));
 }

@@ -519,6 +519,9 @@ pub(crate) mod tests {
             false
         ));
         mark_backfilled(&cache, false);
+        assert!(backfill_due(&cache, now, true));
+        mark_backfilled(&cache, true);
+        assert!(!backfill_due(&cache, now, true));
         assert!(!backfill_due(
             &cache,
             now + chrono::Duration::hours(2),

@@ -252,7 +252,10 @@ pub fn backfill(config: &TokenGaugeConfig, today: NaiveDate) -> BackfillOutcome 
     // permanently empty with the one expensive read that could fill it already
     // spent. A read with gaps is not the work landing either.
     match store::save(&config.cache_file, &store) {
-        Ok(()) if gap.is_none() => crate::statefiles::mark_backfilled(&config.cache_file),
+        Ok(()) if gap.is_none() => crate::statefiles::mark_backfilled(
+            &config.cache_file,
+            config.providers.is_enabled("local"),
+        ),
         Ok(()) => {
             crate::statefiles::defer_backfill(&config.cache_file, now + chrono::Duration::hours(1))
         }

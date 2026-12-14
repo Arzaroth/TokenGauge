@@ -486,7 +486,11 @@ fn native_costs(
     // Once, before the first fetch leaves the store holding a fortnight: read
     // back as far as the store can hold, so the first history chart is worth
     // opening instead of a week of bars on an empty year.
-    if crate::statefiles::backfill_due(&config.cache_file, chrono::Utc::now()) {
+    if crate::statefiles::backfill_due(
+        &config.cache_file,
+        chrono::Utc::now(),
+        config.providers.is_enabled("local"),
+    ) {
         sync::backfill(config, today);
     }
 

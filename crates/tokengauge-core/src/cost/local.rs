@@ -181,7 +181,9 @@ impl Scan {
             };
             let mut query = db.prepare(&format!(
                 "SELECT m.id, m.session_id, {role}, {created}, m.data, {fork} FROM {table} m
-                 WHERE ({created} IS NULL OR {created} >= ?1) AND m.data LIKE '%providerID%'"
+                 WHERE m.session_id IN (
+                    SELECT session_id FROM {table} WHERE {created} IS NULL OR {created} >= ?1
+                 ) AND m.data LIKE '%providerID%'"
             ))?;
             let start = since
                 .and_hms_opt(0, 0, 0)

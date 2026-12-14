@@ -449,7 +449,8 @@ pub fn doctor_lines(
             });
         }
     }
-    let backfilled = crate::statefiles::backfill_done(&cfg.cache_file);
+    let backfilled =
+        crate::statefiles::backfill_done(&cfg.cache_file, cfg.providers.is_enabled("local"));
     record(DoctorCheck {
         label: "transcripts backfilled".into(),
         ok: backfilled,

@@ -255,7 +255,7 @@ pub fn backfill(config: &TokenGaugeConfig, today: NaiveDate) -> BackfillOutcome 
     match store::save(&config.cache_file, &store) {
         Ok(()) if gap.is_none() => crate::statefiles::mark_backfilled(
             &config.cache_file,
-            config.providers.is_enabled("local"),
+            &config.providers.enabled_providers(),
         ),
         Ok(()) => {
             crate::statefiles::defer_backfill(&config.cache_file, now + chrono::Duration::hours(1))

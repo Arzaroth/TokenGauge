@@ -446,7 +446,7 @@ pub fn doctor_lines(
         }
     }
     let backfilled =
-        crate::statefiles::backfill_done(&cfg.cache_file, cfg.providers.is_enabled("local"));
+        crate::statefiles::backfill_done(&cfg.cache_file, &cfg.providers.enabled_providers());
     record(DoctorCheck {
         label: "transcripts backfilled".into(),
         ok: backfilled,

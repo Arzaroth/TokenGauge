@@ -497,7 +497,7 @@ fn native_costs(
     if crate::statefiles::backfill_due(
         &config.cache_file,
         chrono::Utc::now(),
-        config.providers.is_enabled("local"),
+        &config.providers.enabled_providers(),
     ) {
         sync::backfill(config, today);
     }

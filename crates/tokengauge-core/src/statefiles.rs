@@ -324,22 +324,30 @@ pub fn backfill_marker_path(cache_file: &Path) -> PathBuf {
     parent.join("tokengauge-backfilled")
 }
 
-pub fn backfill_done(cache_file: &Path, local: bool) -> bool {
-    let path = backfill_marker_path(cache_file);
-    if local {
-        fs::read_to_string(path).is_ok_and(|s| s.lines().any(|line| line == "local"))
-    } else {
-        path.exists()
-    }
+fn backfill_coverage(cache_file: &Path) -> (bool, bool) {
+    let Ok(stamp) = fs::read_to_string(backfill_marker_path(cache_file)) else {
+        return (false, false);
+    };
+    let local = stamp.lines().any(|line| line == "local");
+    (!local || stamp.lines().any(|line| line == "cloud"), local)
 }
 
-pub fn mark_backfilled(cache_file: &Path, local: bool) {
+pub fn backfill_done(cache_file: &Path, providers: &[&str]) -> bool {
+    let (cloud, local) = backfill_coverage(cache_file);
+    (cloud || providers == ["local"]) && (local || !providers.contains(&"local"))
+}
+
+pub fn mark_backfilled(cache_file: &Path, providers: &[&str]) {
     let path = backfill_marker_path(cache_file);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ok();
     }
+    let (cloud, local) = backfill_coverage(cache_file);
     let mut stamp = chrono::Utc::now().to_rfc3339();
-    if local {
+    if cloud || providers != ["local"] {
+        stamp.push_str("\ncloud");
+    }
+    if local || providers.contains(&"local") {
         stamp.push_str("\nlocal");
     }
     fs::write(&path, stamp).ok();
@@ -361,8 +369,12 @@ pub fn backfill_retry_path(cache_file: &Path) -> PathBuf {
 }
 
 /// Not done, and not deferred past `now`.
-pub fn backfill_due(cache_file: &Path, now: chrono::DateTime<chrono::Utc>, local: bool) -> bool {
-    if backfill_done(cache_file, local) {
+pub fn backfill_due(
+    cache_file: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+    providers: &[&str],
+) -> bool {
+    if backfill_done(cache_file, providers) {
         return false;
     }
     fs::read_to_string(backfill_retry_path(cache_file))
@@ -510,22 +522,22 @@ pub(crate) mod tests {
         let root = cache_test_dir("backfill-retry");
         let cache = root.join("tokengauge-usage.json");
         let now = chrono::Utc::now();
-        assert!(backfill_due(&cache, now, false));
+        assert!(backfill_due(&cache, now, &["claude"]));
         defer_backfill(&cache, now + chrono::Duration::hours(1));
-        assert!(!backfill_due(&cache, now, false));
+        assert!(!backfill_due(&cache, now, &["claude"]));
         assert!(backfill_due(
             &cache,
             now + chrono::Duration::hours(2),
-            false
+            &["claude"]
         ));
-        mark_backfilled(&cache, false);
-        assert!(backfill_due(&cache, now, true));
-        mark_backfilled(&cache, true);
-        assert!(!backfill_due(&cache, now, true));
+        mark_backfilled(&cache, &["claude"]);
+        assert!(backfill_due(&cache, now, &["claude", "local"]));
+        mark_backfilled(&cache, &["claude", "local"]);
+        assert!(!backfill_due(&cache, now, &["claude", "local"]));
         assert!(!backfill_due(
             &cache,
             now + chrono::Duration::hours(2),
-            false
+            &["claude"]
         ));
         assert!(!backfill_retry_path(&cache).exists());
         let _ = fs::remove_dir_all(&root);

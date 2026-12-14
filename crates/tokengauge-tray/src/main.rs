@@ -200,6 +200,7 @@ mod gui {
         /// The `[panel]` options, for the settings pane's switches to read.
         panel: PanelConfig,
         pending_overview: Option<bool>,
+        overview_request: u64,
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -227,7 +228,7 @@ mod gui {
         SetProvider(String, bool),
         SetPrimary(String),
         Launch(String),
-        SetPanel(&'static str, &'static str),
+        SetPanel(&'static str, &'static str, Option<u64>),
     }
 
     pub struct TrayApp {
@@ -620,11 +621,13 @@ mod gui {
         fn set_overview(&self, ui: &egui::Ui, overview: bool) {
             let value = if overview { "true" } else { "false" };
             let mut snap = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let request = snap.overview_request.wrapping_add(1);
             if self
                 .action_tx
-                .send(Action::SetPanel("overview", value))
+                .send(Action::SetPanel("overview", value, Some(request)))
                 .is_ok()
             {
+                snap.overview_request = request;
                 snap.pending_overview = Some(overview);
                 ui.ctx().request_repaint();
             }
@@ -1041,7 +1044,7 @@ mod gui {
                     // Same reason as the provider switches: the fetch thread
                     // only rewrites the snapshot once it has gone round.
                     self.shared.lock().unwrap_or_else(|e| e.into_inner()).panel = panel;
-                    let _ = self.action_tx.send(Action::SetPanel(key, value));
+                    let _ = self.action_tx.send(Action::SetPanel(key, value, None));
                 }
             });
             ui.add_space(8.0);
@@ -1722,7 +1725,9 @@ mod gui {
                         .is_ok_and(|config| panel_open_wants_fetch(&config)));
             for action in queued {
                 let view = match &action {
-                    Action::SetPanel("overview", value) => Some(*value == "true"),
+                    Action::SetPanel("overview", value, Some(request)) => {
+                        Some((*value == "true", *request))
+                    }
                     _ => None,
                 };
                 let result = match action {
@@ -1736,7 +1741,7 @@ mod gui {
                     }
                     // Nothing refetches for a panel option, so the other
                     // frontends hear about it only through the revision.
-                    Action::SetPanel(key, value) => config_set_panel(&cfg_path, key, value)
+                    Action::SetPanel(key, value, _) => config_set_panel(&cfg_path, key, value)
                         .inspect(|()| {
                             if let Ok(config) = load_config(Some(cfg_path.clone())) {
                                 tokengauge_core::bump_revision(&config.cache_file);
@@ -1747,12 +1752,12 @@ mod gui {
                         }),
                     Action::Refresh | Action::PanelOpened => Ok(()),
                 };
-                if let Some(overview) = view {
+                if let Some((overview, request)) = view {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     if result.is_ok() {
                         s.panel.overview = overview;
                     }
-                    if s.pending_overview == Some(overview) {
+                    if s.overview_request == request {
                         s.pending_overview = None;
                     }
                 }

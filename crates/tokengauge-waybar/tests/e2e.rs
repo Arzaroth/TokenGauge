@@ -873,7 +873,7 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
     let terminal = machine.root.join("fake-term");
     std::fs::write(
         &terminal,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\nmv args.tmp args\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\n/bin/mv args.tmp args\n",
     )
     .unwrap();
     std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -883,27 +883,41 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
         "\n[launch]\nwindow = 'terminal'\ndirectory = {:?}\ncodex = ['/bin/echo', 'one two', '$(false)']\nclaude = ''\n",
         machine.root
     ));
-    std::fs::write(config, contents).unwrap();
+    let helper = machine.root.join("omarchy-launch-tui");
+    std::fs::copy(&terminal, &helper).unwrap();
     let run = |arg: &str| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
-        cmd.env("TERMINAL", &terminal);
+        cmd.env("TERMINAL", &terminal)
+            .env("OMARCHY_PATH", &machine.root)
+            .env("PATH", &machine.root);
         machine.run_in(cmd, &[arg])
     };
+    let check = |expected: &str| {
+        let (code, _, err) = run("--launch");
+        assert_eq!(code, 0, "{err}");
+        let out = machine.root.join("args");
+        for _ in 0..100 {
+            if out.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            format!("{expected}\n/bin/echo\none two\n$(false)\n")
+        );
+        std::fs::remove_file(out).unwrap();
+    };
+    std::fs::write(&config, &contents).unwrap();
     assert_ne!(run("--launch=claude").0, 0);
     assert_ne!(run("--launch=/bin/echo").0, 0);
-    let (code, _, err) = run("--launch");
-    assert_eq!(code, 0, "{err}");
-    let out = machine.root.join("args");
-    for _ in 0..100 {
-        if out.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(
-        std::fs::read_to_string(out).unwrap(),
-        "-e\n/bin/echo\none two\n$(false)\n"
-    );
+    check("-e");
+    std::fs::write(&config, contents.replace("window = 'terminal'", "")).unwrap();
+    check("--app-id=org.omarchy.agent");
+    std::fs::write(&config, contents.replace("'terminal'", "'agent'")).unwrap();
+    check("--app-id=org.omarchy.agent");
+    std::fs::remove_file(helper).unwrap();
+    check("-e");
 }
 
 #[cfg(target_os = "linux")]

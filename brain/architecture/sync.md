@@ -209,8 +209,9 @@ Plaintext payload, before compression and encryption:
   values for the day, used only to catch a shared transcript tree (hazard 1).
   The key is a SHA-256 truncation, not `DefaultHasher`, whose output Rust does
   not keep stable across releases.
-- `writtenAtMs` drives freshness display, never merge order: nothing needs
-  ordering.
+- `writtenAtMs` drives freshness display and the `devices` of `--usage-json`
+  ([spend-history.md](../features/spend-history.md)), never merge order:
+  nothing needs ordering.
 - `adopted` lists the devices this one took over with `--sync-adopt`, each with
   the instant it did, omitted
   when empty (so the content hash of a device that adopted nothing is

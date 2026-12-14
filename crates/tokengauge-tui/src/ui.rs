@@ -1219,6 +1219,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn token_tab_replaces_only_the_breakdown() {
+        in_english(|| {
+            let row = provider_with_sync_note();
+            let mut spec = panel_spec(&row, &Default::default());
+            select_token_tab(&mut spec, "tokens_by_device");
+            assert!(spec.iter().any(|section| section.id == "cost"));
+            let mut breakdowns = spec
+                .iter()
+                .filter(|section| section.id.starts_with("tokens_by_"));
+            let selected = breakdowns.next().unwrap();
+            assert_eq!(selected.id, "tokens_by_device");
+            assert!(selected.title.contains("[Device]"));
+            assert!(breakdowns.next().is_none());
+        });
+    }
+
     fn section(row: &ProviderRow, id: &str) -> Section {
         panel_spec(row, &Default::default())
             .into_iter()

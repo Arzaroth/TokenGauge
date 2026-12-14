@@ -174,6 +174,33 @@ test('the token breakdowns draw every row, and what follows them still draws', (
     assert.equal(Harness.byStyle(box, 'tokengauge-bar-fill').length, days.rows.length);
 });
 
+test('token tabs swap only the breakdown without fetching another snapshot', () => {
+    const sample = JSON.parse(panelJson);
+    const row = sample.rows[0];
+    row.token_tabs = ['Day', 'Model', 'Device'].map((label, index) => {
+        const value = 'tokens_by_' + label.toLowerCase();
+        const heading = index ? 'TOKENS · THIS MONTH' : 'TOKENS · 7 DAYS';
+        const rows = Array.from({length: index + 1}, () => ({label, value: '1K', fraction: 1}));
+        row.panel.push({id: value, title: label, kind: 'bars', rows});
+        return {value, label, heading};
+    });
+
+    const {indicator} = enabled();
+    answer(JSON.stringify(sample));
+    const menu = open(indicator);
+    const requests = Harness.running.length;
+    const bars = () => Harness.byStyle(menu, 'tokengauge-bar-row').length;
+    assert.equal(bars(), 1);
+    labelledTabs(menu).find(b => b.label === 'Model').click();
+    assert.equal(bars(), 2);
+    labelledTabs(menu).find(b => b.label === 'Device').click();
+    assert.equal(bars(), 3);
+    answer(JSON.stringify(sample));
+    assert.equal(bars(), 3);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-meter').length, 2);
+    assert.equal(Harness.running.length, requests);
+});
+
 test('the panel scrolls inside a share of the screen, from the top on every open', () => {
     const {indicator} = enabled();
     answer();

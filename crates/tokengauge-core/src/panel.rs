@@ -1905,6 +1905,32 @@ mod tests {
     }
 
     #[test]
+    fn token_tabs_follow_available_sections_and_fall_back_by_id() {
+        let mut r = row();
+        assert!(token_tabs(&panel_spec(&r)).is_empty());
+        r.cost = Some(cost());
+        let mut spec = panel_spec(&r);
+        let tabs = token_tabs(&spec);
+        assert_eq!(
+            tabs.iter().map(|tab| tab.value).collect::<Vec<_>>(),
+            ["tokens_by_day", "tokens_by_model", "tokens_by_device"]
+        );
+        assert_ne!(tabs[0].heading, tabs[1].heading);
+        assert_eq!(tabs[1].heading, tabs[2].heading);
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_device"), Some(2));
+
+        spec.retain(|section| section.id != "tokens_by_model");
+        let tabs = token_tabs(&spec);
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_device"), Some(1));
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_model"), Some(0));
+
+        spec.retain(|section| section.id != "tokens_by_device");
+        let tabs = token_tabs(&spec);
+        assert!(tabs.is_empty());
+        assert_eq!(selected_token_tab(&tabs, "tokens_by_day"), None);
+    }
+
+    #[test]
     fn sections_follow_canonical_order() {
         let mut r = row();
         r.cost = Some(cost());

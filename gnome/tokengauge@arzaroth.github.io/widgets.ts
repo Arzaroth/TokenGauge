@@ -125,7 +125,7 @@ export function barFill(
         const c = area.get_theme_node().get_foreground_color();
         cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255, c.alpha / 255);
         cr.fill();
-        if (marker != null) {
+        if (marker !== null && marker !== undefined) {
             cr.rectangle(Math.round(marker * (width - 2)), 0, 2, height);
             cr.setSourceRGBA(1, 1, 1, 0.9);
             cr.fill();

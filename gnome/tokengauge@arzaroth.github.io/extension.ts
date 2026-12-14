@@ -50,7 +50,9 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     declare _updating: boolean;
     declare _pendingOverview: boolean | null;
     declare _savingOverview: boolean;
-    declare _afterOverview: Array<() => void>;
+    declare _writing: boolean;
+    declare _savedOverview: boolean | null;
+    declare _writes: Array<() => void>;
     /// The history screen is a second screen over the panel: a year of bars
     /// does not belong above the limit gauges. Every range is already on the
     /// row, so cycling one is a re-render rather than another `--json`.
@@ -84,7 +86,9 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._updating = false;
         this._pendingOverview = null;
         this._savingOverview = false;
-        this._afterOverview = [];
+        this._writing = false;
+        this._savedOverview = null;
+        this._writes = [];
         this._historyOpen = false;
         this._historyRange = 0;
         this._tokenTab = '';
@@ -215,9 +219,9 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             try {
                 [, stdout, stderr] = source!.communicate_utf8_finish(result);
             } catch (e) {
-                onSettled?.();
                 if (!isCurrent())
                     return;
+                onSettled?.();
                 if (!isCancelled(e)) {
                     this._lastError = `${e}`;
                     this._render();
@@ -228,25 +232,30 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                 if (isCurrent())
                     onDone(source!.get_successful(), stdout ?? '', stderr ?? '');
             } finally {
-                onSettled?.();
+                if (isCurrent())
+                    onSettled?.();
             }
         });
     }
 
-    _refreshSnapshot(command: string, onSettled: (() => void) | null = null, saveOverview = false): void {
-        if (this._savingOverview) {
-            this._afterOverview.push(() => this._refreshSnapshot(command, onSettled));
+    _refreshSnapshot(command: string, onSettled: (() => void) | null = null, view: boolean | null = null, write = false): void {
+        if (this._writing) {
+            this._writes.push(() => this._refreshSnapshot(command, onSettled, view, true));
             return;
         }
-        this._savingOverview = saveOverview;
+        this._writing = write;
         this._run(command, (successful, stdout, stderr) => {
             if (!successful) {
                 this._lastError = (stderr || '').trim() || _('snapshot command failed');
                 this._render();
                 return;
             }
+            if (view !== null)
+                this._savedOverview = view;
             try {
                 this._snapshot = JSON.parse(stdout) as Panel.Snapshot;
+                if (this._snapshot.panel_options?.overview === this._savedOverview)
+                    this._savedOverview = null;
                 Panel.setStrings(this._snapshot.strings);
                 this._lastError = '';
             } catch (e) {
@@ -254,7 +263,12 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             }
             this._watchRevision();
             this._render();
-        }, onSettled);
+        }, () => {
+            this._writing = false;
+            onSettled?.();
+            if (!this._writing)
+                this._writes.shift()?.();
+        });
     }
 
     // Watch the few bytes the binary rewrites after every fetch, so a fetch by
@@ -301,7 +315,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     }
 
     _reload(): void {
-        if (this._savingOverview)
+        if (this._writing)
             return;
         this._refreshSnapshot(`${shellQuote(this._binary())} --json`);
     }
@@ -309,7 +323,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     _action(flag: string, arg?: string): void {
         const bin = shellQuote(this._binary());
         const suffix = arg === undefined ? '' : ` ${shellQuote(arg)}`;
-        this._refreshSnapshot(`${bin} ${flag}${suffix} && ${bin} --json`);
+        this._refreshSnapshot(`${bin} ${flag}${suffix} && ${bin} --json`, null, null, flag.startsWith('--set-'));
     }
 
     // `--sync-setup` returns as soon as it has spawned a terminal, so the
@@ -635,7 +649,13 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             can_focus: true,
         });
         button.accessible_name = tooltip;
-        button.connect('clicked', onClick);
+        button.connect('clicked', () => {
+            if (button.opacity === 0 && !button.has_key_focus()) {
+                button.opacity = 255;
+                return;
+            }
+            onClick();
+        });
         // An icon theme draws these however it likes - Adwaita's browser is a
         // leaf - so a pointer is told what each one does, not just a screen
         // reader. `hint` adds what the icon cannot show at all.
@@ -644,7 +664,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
 
     _overview(): boolean {
         return !this._historyOpen && this._rows.length > 1 &&
-            (this._pendingOverview ?? !!this._snapshot.panel_options?.overview);
+            (this._pendingOverview ?? this._savedOverview ?? !!this._snapshot.panel_options?.overview);
     }
 
     _setOverview(overview: boolean): void {
@@ -654,7 +674,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         if (this._savingOverview)
             return;
         const bin = shellQuote(this._binary());
-        this._refreshSnapshot(`${bin} --set-panel overview=${overview} && ${bin} --json`, () => {
+        this._savingOverview = true;
+        this._refreshSnapshot(`${bin} --set-panel overview=${overview} && { ${bin} --json || :; }`, () => {
             this._savingOverview = false;
             const next = this._pendingOverview;
             this._pendingOverview = null;
@@ -662,11 +683,9 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                 this._setOverview(next);
                 return;
             }
-            if (next !== null && next !== !!this._snapshot.panel_options?.overview)
+            if (next !== null && next !== this._overview())
                 this._render();
-            for (const resume of this._afterOverview.splice(0))
-                resume();
-        }, true);
+        }, overview, true);
     }
 
     _start(row: Panel.Row): St.Button {
@@ -720,18 +739,19 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         for (const line of row.overview || []) {
             const meter = box(false, {style_class: 'tokengauge-card', x_expand: true});
             const color = this._toneColor(line.tone);
-            meter.add_child(label(line.label, 'tokengauge-dim', line.fraction == null ? '' : 'width: 7em;'));
+            meter.add_child(label(line.label, line.fraction === null ? 'tokengauge-dim' :
+                'tokengauge-dim tokengauge-overview-label'));
             const value = label(line.value, 'tokengauge-meter-value', 'color: ' + color + ';');
             meter.add_child(value);
-            if (line.fraction != null) {
-                value.style += ' width: 3em; text-align: right;';
+            if (line.fraction !== null) {
+                value.style_class += ' tokengauge-overview-value';
                 if (line.tone !== 'critical')
                     reveal.push(value);
                 const track = new St.Widget({style_class: 'tokengauge-overview-track',
                     layout_manager: new Clutter.BinLayout(), x_expand: true, y_align: Clutter.ActorAlign.CENTER});
                 track.add_child(barFill(line.fraction, 3, 'tokengauge-meter-fill', 'color: ' + color + ';', line.marker));
                 meter.add_child(track);
-                meter.add_child(label(line.reset, 'tokengauge-dim', 'width: 6em; text-align: right;'));
+                meter.add_child(label(line.reset, 'tokengauge-dim tokengauge-overview-reset'));
             }
             area.add_child(attachTooltip(meter, line.tooltip || ''));
         }
@@ -1030,7 +1050,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
         this._stopWatchingRevision();
         this._pendingOverview = null;
-        this._afterOverview = [];
+        this._writes = [];
         this._cancel();
         super.destroy();
     }

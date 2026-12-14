@@ -176,3 +176,7 @@
     border-radius: 3px;
     background-color: rgba(255,255,255,0.12);
 }
+
+.tokengauge-overview-label { width: 7em; }
+.tokengauge-overview-value { width: 3em; text-align: right; }
+.tokengauge-overview-reset { width: 6em; text-align: right; }

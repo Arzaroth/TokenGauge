@@ -552,6 +552,8 @@ test('the remuda button shows only while remuda serves, and opens it through the
     assert.ok(button, 'no remuda button while remuda serves');
 
     button.click();
+    assert.equal(Harness.find('--open=remuda'), null, 'the first tap reveals an invisible action');
+    button.click();
     const asked = Harness.find('--open=remuda');
     assert.ok(asked, 'the button ran no command');
     assert.ok(!asked.argv[2].includes('serve.url'), asked.argv[2]);
@@ -574,6 +576,8 @@ test('the add-account button shows only while remuda serves, and leaves the rest
     const button = addButton(indicator);
     assert.ok(button, 'no add-account button while remuda serves');
 
+    button.click();
+    assert.equal(Harness.find('--open=remuda-add'), null);
     button.click();
     assert.ok(Harness.find('--open=remuda-add'), 'the button ran no command');
 });

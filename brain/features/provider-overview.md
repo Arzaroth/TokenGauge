@@ -1,0 +1,23 @@
+# Provider overview
+
+With two or more providers, Overview shows each active login's limits, reset
+times and [pace](pace.md). A balance or status fills in for missing limits.
+The bar keeps its pinned provider. Open Details for [other accounts](several-plans.md),
+costs and tokens. A single provider always opens in Details.
+
+New configs set `[panel] overview = true`. An absent key keeps Details.
+The desktop panels switch from the current snapshot while the preference
+saves. The TUI uses `o` to toggle and Enter to open the selected provider.
+The CLI accepts `--set-panel overview=true` or `overview=false`.
+
+Details groups the last seven days and the current month's models and
+devices into tabs. The selected ID stays in the frontend. A provider with
+one breakdown displays it directly. Waybar shows all available breakdowns
+together in Details. See the [panel spec](../architecture/panel-spec.md)
+and [session launch](session-launch.md).
+
+## Sources
+
+- `crates/tokengauge-core/src/panel.rs`, `crates/tokengauge-core/src/config.rs`
+- `crates/tokengauge-waybar/src/render.rs`, `crates/tokengauge-tui/src/app.rs`
+- `tests/gnome/extension.test.mjs`, `tests/qml/omarchy.qml`, `tests/qml/plasma.qml`

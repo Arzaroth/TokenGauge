@@ -67,6 +67,10 @@ commits; the **Avoid** list names the synonyms that blur it.
 
 ## Panel and frontends
 
+- **[Overview](features/provider-overview.md)** compares the active login at
+  each provider. **Details** shows one provider's accounts and usage.
+  Avoid calling either view a dashboard, which refers to the provider's site.
+
 - **Surface / frontend** - one of the six places the gauge is drawn: waybar,
   Plasma, GNOME, Quickshell (the Omarchy widget), the tray, the TUI. See
   [architecture/frontends.md](architecture/frontends.md).
@@ -92,6 +96,10 @@ commits; the **Avoid** list names the synonyms that blur it.
   carrying `stale_reason`; also the fetch-or-serve verdict of `cache_is_stale()`.
 
 ## Cost
+
+- **[Local](features/local-usage.md)** groups sessions that use a recognized
+  self-hosted runtime. A shared server can host the model. Avoid using
+  “local transcripts” as a synonym, since cloud sessions also write transcripts.
 
 - **Usage event** - one billed call, produced by every transcript reader and
   consumed by everything downstream. Adding a source means adding a reader and

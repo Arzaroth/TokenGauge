@@ -52,6 +52,9 @@ use the indexes.
 
 | Doc | What's here |
 |---|---|
+| [provider-overview.md](features/provider-overview.md) | Compare active limits, open Details and switch token breakdowns. |
+| [session-launch.md](features/session-launch.md) | Agent commands, logins and terminal placement. |
+| [local-usage.md](features/local-usage.md) | Self-hosted usage, Local history and sync controls. |
 | [providers.md](features/providers.md) | Providers and local usage sources, including credentials, windows, readers, store support. |
 | [several-plans.md](features/several-plans.md) | Every stored plan's limits, ALL PLANS by multiplier, split bars, `[panel]` options. |
 | [cost-tracking.md](features/cost-tracking.md) | COST and TOKENS sections from local transcripts. |
@@ -70,6 +73,9 @@ use the indexes.
 
 | If you're asking... | Go to |
 |---|---|
+| Which login and terminal does a session use? | [Session launch](features/session-launch.md) |
+| Why does a model have tokens but no bill? | [Local usage](features/local-usage.md) |
+| How do I compare providers? | [Provider overview](features/provider-overview.md) |
 | Where is the panel built? Why can't a frontend format its own numbers? | [architecture/panel-spec.md](architecture/panel-spec.md) |
 | How do I add a section, or a new `SectionKind`? | [architecture/panel-spec.md](architecture/panel-spec.md) |
 | Which frontends must a feature land on, and what is exempt? | [architecture/frontends.md](architecture/frontends.md) |

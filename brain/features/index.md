@@ -7,6 +7,9 @@ all six surfaces unless the doc records the exception. Back to the root map:
 | Feature | What it is | Key files |
 |---|---|---|
 | [Languages](i18n.md) | English and French: one table in core, `[panel] language`, what stays English |
+| [Provider overview](provider-overview.md) | Compare limits and switch between token breakdowns | `panel.rs`, `config.rs` |
+| [Session launch](session-launch.md) | Start an installed agent in a terminal | `launch.rs` |
+| [Local usage](local-usage.md) | Count self-hosted tokens in Pi, Codex and OpenCode | `cost/local.rs`, `cost/codex_cli.rs` |
 | [Providers](providers.md) | Credentials, limit windows, transcript readers and self-hosted usage | `providers.rs`, `cost/local.rs` |
 | [Several plans](several-plans.md) | Every stored credential's limits, ALL PLANS header weighted by plan multiplier, split bars, `[panel]` options | `credentials.rs`, `rows.rs`, `panel.rs`, `plan_weight` |
 | [Cost tracking](cost-tracking.md) | COST and TOKENS sections from local transcripts: today, month, 7-day, session, burn rate | `cost/`, `panel.rs` |

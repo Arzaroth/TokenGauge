@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The panel switches between Overview and Details immediately while it saves
   your choice. New configurations start in Overview with multiple providers.
 - Day, Model and Device share one tabbed breakdown in Details. Press `t` in
-  the TUI or Omarchy panel to cycle through them. The Waybar tooltip keeps
-  all available breakdowns visible.
+  the TUI or Omarchy panel to cycle through them. Waybar shows every
+  breakdown together in Details and keeps Overview compact.
 
 ### Fixed
 

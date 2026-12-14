@@ -139,7 +139,8 @@ get details.
 In Details, choose **Day** for the past seven days or **Model** and **Device**
 for the current month. The tabs switch instantly from the same snapshot and
 keep your selection across providers where available. A single breakdown
-appears on its own. The static Waybar tooltip shows all breakdowns together.
+appears on its own. In Details, the static Waybar tooltip shows all breakdowns together.
+Overview keeps just the provider summaries.
 
 On desktop, hover a provider to see exact percentages and the pin control.
 Critical percentages stay visible. Hover a meter for its reset and forecast.

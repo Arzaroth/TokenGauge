@@ -18,7 +18,7 @@ are read, not shelled out for"). User-facing figures:
 | `grok_cli.rs` | `~/.grok/sessions/**/updates.jsonl` |
 | `local.rs` | Pi sessions under `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and OpenCode's read-only SQLite `message` and `session_message` tables |
 
-Both the live read and history backfill apply `TranscriptRead::with_local`.
+The live read, diagnostics and history backfill apply `TranscriptRead::with_local`.
 When enabled it adds Pi and OpenCode events, deduplicating copied Pi messages
 and migrated OpenCode IDs. Codex reuses its existing rollout reader with
 `session_meta.model_provider`. When Local is disabled its events are dropped.
@@ -69,8 +69,8 @@ read with gaps instead of replacing with it ([sync.md](sync.md#the-fleet-store-i
 does not exist is a CLI never used and reads as empty.
 
 `ProviderMeta.natively_read` marks the providers with a reader (codex, claude,
-kimi, grok). It gates fleet sync and the `--doctor` drift check; flip it when a
-reader lands.
+kimi, grok and [Local](../features/local-usage.md)). It gates fleet sync and
+the `--doctor` drift check. Set it when a reader lands.
 
 ## The five traps
 

@@ -6,8 +6,9 @@ answers "and before that": 30 days, 90 days or 12 months as a chart, on a
 the limit gauges. Rules not to regress: `CLAUDE.md` ("History is a second
 screen, and the store is not sync's").
 
-For Local, `history::build_series` scales each bar by its token count. The
-series carries a note identifying the unit and its dollar total stays zero.
+For [Local](local-usage.md), `history::build_series` scales each bar by its
+token count and keeps the dollar total at zero. `HistoryPanel.notes` identifies
+the unit for all three ranges.
 
 ## The data was already there
 
@@ -61,13 +62,15 @@ which is never one request, so a tier is nothing it could apply
 
 ## Backfill
 
-A fetch reads back only to the start of the month, so a new store would hold a
-fortnight. `cost::read_history` reads as far back as the store holds and
-`sync::backfill` upserts it once, behind `tokengauge-backfilled`, before the first
-fetch and never on a poll (it defeats `jsonl_files`'s mtime filter). The marker is
-written even when nothing was found, but not after a read with gaps
-(`TranscriptRead.gaps`: transcripts that exist and cannot be read): that read
-is merged into the record and the next attempt deferred an hour
+A normal fetch covers the current month and the last seven days.
+`cost::read_history` reaches back through the store's retention period.
+`sync::backfill` saves this history on the first fetch and writes
+`tokengauge-backfilled` even if it finds no events. A marker with a `local`
+line covers the Local readers too. Enabling Local after an earlier backfill
+triggers one more deep read.
+
+When a transcript exists but cannot be read, `TranscriptRead.gaps` records it.
+The store merges the available data and defers the next attempt for an hour
 (`tokengauge-backfill-retry`), so the backfill completes once the tree reads
 whole. Every fetch's re-read with a gap is merged into the record the same way
 rather than replacing it

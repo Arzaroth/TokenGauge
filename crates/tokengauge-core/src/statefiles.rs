@@ -518,6 +518,22 @@ pub(crate) mod tests {
     /// A backfill whose read had gaps waits an hour before reading again, and
     /// a whole one ends the wait for good.
     #[test]
+    fn backfill_tracks_each_reader_group() {
+        let root = cache_test_dir("backfill-groups");
+        let cache = root.join("cache");
+        mark_backfilled(&cache, &["local"]);
+        assert!(backfill_done(&cache, &["local"]));
+        assert!(!backfill_done(&cache, &["claude"]));
+        assert!(!backfill_done(&cache, &["local", "claude"]));
+        mark_backfilled(&cache, &["claude"]);
+        assert!(backfill_done(&cache, &["local", "claude"]));
+        fs::write(backfill_marker_path(&cache), "2026-01-01").unwrap();
+        assert!(backfill_done(&cache, &["codex"]));
+        assert!(!backfill_done(&cache, &["codex", "local"]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_deferred_backfill_waits_its_hour() {
         let root = cache_test_dir("backfill-retry");
         let cache = root.join("tokengauge-usage.json");

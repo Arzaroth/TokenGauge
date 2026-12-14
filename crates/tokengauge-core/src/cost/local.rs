@@ -328,7 +328,11 @@ mod tests {
         "#).unwrap();
         drop(db);
         let mut scan = Scan::default();
-        scan.pi(&pi, since).unwrap();
+        let original = std::fs::read_to_string(&pi).unwrap();
+        std::fs::write(&pi, format!("invalid\n{original}")).unwrap();
+        assert!(scan.pi(&pi, since).is_err());
+        assert_eq!(scan.events.len(), 1);
+        std::fs::write(&pi, format!("{original}\n{{")).unwrap();
         scan.pi(&pi, since).unwrap();
         scan.opencode(&db_path, since).unwrap();
         std::fs::remove_dir_all(dir).unwrap();

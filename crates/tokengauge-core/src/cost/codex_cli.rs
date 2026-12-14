@@ -713,12 +713,9 @@ mod tests {
             events,
             ..Default::default()
         };
-        assert!(
-            result
-                .with_local(&crate::ProvidersConfig::default())
-                .events
-                .is_empty()
-        );
+        let read = result.with_local(&crate::ProvidersConfig::default());
+        assert!(read.events.is_empty());
+        assert!(read.ccusage_overlap.contains("codex"));
     }
 
     #[test]

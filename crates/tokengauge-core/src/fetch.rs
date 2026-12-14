@@ -1227,6 +1227,18 @@ mod tests {
     }
 
     #[test]
+    fn local_calls_cannot_be_compared_or_added_twice() {
+        let mut comparison = diagnostics(&[("local", 110)], &[("codex", 110)]);
+        comparison.ccusage_overlap.insert("codex");
+        assert!(comparison.worst_token_drift().is_none());
+        let report = NativeCostReport {
+            ccusage_overlap: comparison.ccusage_overlap,
+            ..Default::default()
+        };
+        assert!(missing_providers(&report, &["local", "codex"]).is_empty());
+    }
+
+    #[test]
     fn auto_asks_ccusage_only_about_providers_the_readers_missed() {
         let mut report = NativeCostReport {
             events: 100,

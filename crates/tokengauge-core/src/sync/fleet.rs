@@ -2428,6 +2428,60 @@ mod tests {
     }
 
     #[test]
+    fn local_gaps_leave_cloud_requests_available_for_rating() {
+        let root = std::env::temp_dir().join(format!("tg-local-gap-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let config = crate::TokenGaugeConfig {
+            cache_file: root.join("cache.json"),
+            ..Default::default()
+        };
+        let now = chrono::Utc::now();
+        let at = Hour::containing(now);
+        let mut cloud = event("claude", "opus", at, 200, Some(1));
+        cloud.one_request = true;
+        let local = event("local", "gpt", at, 100, Some(2));
+        let outcome = crate::sync::refresh_scoped(
+            &config,
+            &[cloud, local],
+            now.date_naive().pred_opt().unwrap(),
+            &[root.join("pi")],
+            true,
+        );
+        assert_eq!(outcome.held, ["local"]);
+        assert_eq!(outcome.events.len(), 1);
+        assert_eq!(outcome.events[0].provider, "local");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn excluded_providers_leave_no_daily_fingerprint() {
+        let mut store = FleetStore::new();
+        store.upsert_local(
+            &device("a"),
+            hour("2026-08-01T00"),
+            &[
+                event("claude", "opus", hour("2026-08-24T11"), 10, Some(1)),
+                event("local", "gpt", hour("2026-08-24T11"), 10, Some(2)),
+                event("local", "gpt", hour("2026-08-23T11"), 10, Some(3)),
+                event("claude", "opus", hour("2026-08-22T11"), 10, Some(4)),
+            ],
+            1,
+        );
+        let published = store
+            .contribution(
+                "a",
+                hour("2026-08-25T15").start(),
+                &["claude".into()],
+                WIRE_RETENTION_DAYS,
+            )
+            .unwrap();
+        assert_eq!(published.buckets.len(), 2);
+        assert!(published.buckets.iter().all(|b| b.provider == "claude"));
+        assert_eq!(published.days.len(), 1);
+        assert_eq!(published.days[0].date.to_string(), "2026-08-22");
+    }
+
+    #[test]
     fn prune_keeps_the_retention_window() {
         let now = hour("2026-08-25T00").start();
         let mut store = FleetStore::new();

@@ -1820,6 +1820,29 @@ mod tests {
     }
 
     #[test]
+    fn overview_uses_the_current_reset_and_cap_only_seats() {
+        let mut r = row();
+        r.session_resets_at =
+            Some((chrono::Utc::now() + chrono::Duration::seconds(25)).to_rfc3339());
+        let line = &overview(&r)[0];
+        assert_eq!(line.reset, "now");
+        assert!(line.tooltip.contains("Resets now"));
+        r.session_used = None;
+        r.weekly_used = None;
+        r.credit_limit = Some(CreditLimit {
+            kind: CreditLimitKind::OnDemand,
+            used: 100.,
+            limit: 100.,
+            resets: Some("monthly".into()),
+        });
+        let line = &overview(&r)[0];
+        assert_eq!(line.value, "100%");
+        assert_eq!(line.fraction, Some(1.));
+        assert_eq!(line.tone, Tone::Critical);
+        assert!(!line.tooltip.contains('$'));
+    }
+
+    #[test]
     fn overview_keeps_the_active_limits_and_stale_state_without_spend() {
         let mut r = row();
         r.cost = Some(cost());

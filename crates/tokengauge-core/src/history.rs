@@ -457,6 +457,27 @@ mod tests {
     }
 
     #[test]
+    fn local_history_averages_completed_steps_in_tokens() {
+        let mut yesterday = bucket("2026-08-24", 290);
+        yesterday.provider = "local".into();
+        let mut today = bucket("2026-08-25", 210);
+        today.provider = "local".into();
+        let store = store_with(vec![yesterday, today]);
+        let panel = history_panel(
+            &store,
+            "local",
+            day("2026-08-25"),
+            utc(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+        );
+        assert_eq!(
+            panel.series[0].token_summary.as_deref(),
+            Some("500 tokens  ·  avg 10")
+        );
+    }
+
+    #[test]
     fn a_quiet_step_is_a_zero_and_not_a_missing_bar() {
         let store = store_with(vec![bucket("2026-08-20", 1000)]);
         let panel = history_panel(

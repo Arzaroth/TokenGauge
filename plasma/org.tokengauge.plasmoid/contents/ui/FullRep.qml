@@ -723,7 +723,7 @@ Item {
                         textFormat: Text.PlainText
                         visible: full.historySeries !== null
                         text: full.historySeries
-                            ? full.historySeries.total_usd + "  ·  "
+                            ? full.historySeries.token_summary || full.historySeries.total_usd + "  ·  "
                               + full.historySeries.total_tokens + " tokens"
                               + "  ·  avg " + full.historySeries.average_usd
                             : ""

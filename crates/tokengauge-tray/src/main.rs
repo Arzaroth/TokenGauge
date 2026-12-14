@@ -863,10 +863,12 @@ mod gui {
 
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(format!(
-                        "{}  \u{b7}  {} tokens  \u{b7}  avg {}",
-                        series.total_usd, series.total_tokens, series.average_usd
-                    ))
+                    RichText::new(series.token_summary.clone().unwrap_or_else(|| {
+                        format!(
+                            "{}  \u{b7}  {} tokens  \u{b7}  avg {}",
+                            series.total_usd, series.total_tokens, series.average_usd
+                        )
+                    }))
                     .color(TEXT),
                 );
 

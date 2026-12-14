@@ -124,6 +124,8 @@ pub struct HistorySeries {
     /// same reason [`crate::payload::CostInfo::avg_daily_cost`] leaves today
     /// out: a half-finished step would dilute its own baseline.
     pub average_usd: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_summary: Option<String>,
     /// Nothing was spent anywhere in the range.
     pub empty: bool,
 }
@@ -331,7 +333,23 @@ fn build_series(
         0.0
     };
 
+    let token_summary = provider.eq_ignore_ascii_case("local").then(|| {
+        let sum: u64 = points[..completed]
+            .iter()
+            .filter_map(|p| totals.get(&p.key))
+            .map(|(tokens, _)| *tokens)
+            .sum();
+        let average = sum.checked_div(completed as u64).unwrap_or_default();
+        format!(
+            "{} {}  ·  {} {}",
+            format_tokens(total_tokens),
+            crate::i18n::tr("tokens"),
+            crate::i18n::tr("avg"),
+            format_tokens(average)
+        )
+    });
     let series = HistorySeries {
+        token_summary,
         id: range.id(),
         label: range.label(),
         points,

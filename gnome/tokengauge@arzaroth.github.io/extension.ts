@@ -601,7 +601,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
 
         screen.add_child(label(
-            `${current.total_usd}  ·  ${current.total_tokens} ${_('tokens')}` +
+            current.token_summary ?? `${current.total_usd}  ·  ${current.total_tokens} ${_('tokens')}` +
             `  ·  ${_('avg')} ${current.average_usd}`,
             'tokengauge-card-title'));
 

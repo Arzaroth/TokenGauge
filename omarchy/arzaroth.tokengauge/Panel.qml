@@ -1242,7 +1242,7 @@ Panel {
               width: parent.width
               visible: root.historySeries !== null
               text: root.historySeries
-                ? root.historySeries.total_usd + "  ·  "
+                ? root.historySeries.token_summary || root.historySeries.total_usd + "  ·  "
                   + root.historySeries.total_tokens + " tokens  ·  avg "
                   + root.historySeries.average_usd
                 : ""

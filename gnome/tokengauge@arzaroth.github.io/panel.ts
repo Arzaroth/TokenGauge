@@ -75,6 +75,7 @@ export interface HistorySeries {
     total_usd: string;
     total_tokens: string;
     average_usd: string;
+    token_summary?: string;
     empty: boolean;
 }
 

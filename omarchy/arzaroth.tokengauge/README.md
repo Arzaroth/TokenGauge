@@ -43,7 +43,8 @@ enabled if you use it to download, start or share models. TokenGauge can
 
 - **Overview** compares the active limits and resets of multiple providers.
   Hover a row for percentages and the pin button. Critical percentages stay
-  visible. Select a name or meter for Details. The terminal button starts a
+  visible. The tick marks usage at an even pace. Hover the meter for the
+  exact figures, reset and forecast. Select a name or meter for Details. The terminal button starts a
   session with the current login. See [launcher settings](../../README.md#overview-and-sessions).
 - **Hero** - the provider and the plan it runs on, with refresh, history,
   remuda (while its page is serving) and settings buttons. Hovering refresh

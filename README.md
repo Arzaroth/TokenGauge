@@ -137,8 +137,12 @@ name to see its plans, costs and token breakdown. With one provider you always
 get details.
 
 On desktop, hover a provider to see exact percentages and the pin control.
-Critical percentages stay visible. Hover the header to reveal secondary
-actions. Waybar and the TUI keep the numbers visible in text.
+Critical percentages stay visible. Hover a meter for its reset and forecast.
+The vertical tick marks even pace. Halfway through a week, it sits at 50%.
+If the fill extends past the tick, you have used a larger share of the
+allowance than the share of time elapsed. The forecast uses recent usage
+when available. Hover the header to reveal secondary actions. Waybar and
+the TUI keep the numbers visible in text.
 
 The view is shared across frontends. Newly generated configs start in
 Overview. Existing configs keep Details until you switch. You can also use

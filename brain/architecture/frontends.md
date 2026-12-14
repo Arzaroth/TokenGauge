@@ -24,8 +24,10 @@ feature.
 
 The desktop panels use provider names to open Details, a view switch to
 return to Overview and a terminal button to start the provider's CLI. Secondary
-header actions and exact usage figures appear on hover. Critical percentages
-stay visible. The TUI uses `o`, Enter and `x` respectively. Waybar renders
+header actions appear to the left of the persistent buttons on hover. Hover
+a meter for its pace tooltip. Critical percentages stay visible. The panels
+switch between cached views immediately while the preference saves in the
+background. Rapid switches keep the latest selection on screen. The TUI uses `o`, Enter and `x` respectively. Waybar renders
 Overview in its tooltip and can bind a click to `tokengauge --launch`. Both
 text surfaces always show the numbers.
 

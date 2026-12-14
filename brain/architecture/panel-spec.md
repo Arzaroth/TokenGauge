@@ -9,7 +9,9 @@ draws it. The parity rule this serves is the first hard rule in `CLAUDE.md`
 
 `panel::overview` produces each row's `overview` array. Each `OverviewLine`
 carries a label, value, tone, optional fill fraction and pace marker, and a
-compact reset. The active login supplies limits. A stale snapshot, unusable
+compact reset. A meter's `tooltip` includes the full reset, the tick's even
+pace percentage and the projected usage or time to exhaustion when known.
+The tick tracks elapsed time in the window. The active login supplies limits. A stale snapshot, unusable
 login, prepaid balance or lack of limits can produce a message line. Details
 keeps the full `panel` array, including other logins.
 

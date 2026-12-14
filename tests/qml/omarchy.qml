@@ -121,6 +121,12 @@ Item {
             pinned.answer(panelJson, "", 0)
         }
 
+        Registry.clear()
+        usage.launch("Codex")
+        var launch = Registry.find("--launch")
+        check.ok("start the row's CLI", launch && launch.command[2].indexOf("Codex") !== -1)
+        if (launch) launch.answer(panelJson, "", 0)
+        check.equal("legacy snapshot opens details", usage.panelOptions.overview, false)
         check.equal("split bars default on", usage.panelOptions.split_bars, true)
         Registry.clear()
         usage.setPanel("plans_total", "absolute")
@@ -131,8 +137,9 @@ Item {
             check.ok("the option is quoted", line.indexOf("'plans_total=absolute'") !== -1)
             check.ok("and the read is chained behind it", line.indexOf("--json") > line.indexOf("--set-panel"))
             var flipped = JSON.parse(panelJson)
-            flipped.panel_options = { active_credential_only: false, plans_total: "absolute", split_bars: true }
+            flipped.panel_options = { overview: true, active_credential_only: false, plans_total: "absolute", split_bars: true }
             option.answer(JSON.stringify(flipped), "", 0)
+            check.equal("overview selected", usage.panelOptions.overview, true)
             check.equal("the switch reads the new state", usage.panelOptions.plans_total, "absolute")
         }
 

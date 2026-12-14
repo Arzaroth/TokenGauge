@@ -110,6 +110,12 @@ Item {
         }
 
         // The recording carries the binary's defaults.
+        Registry.clear()
+        service.launch("Codex")
+        var launch = Registry.find("--launch")
+        check.ok("start the row's CLI", launch && launch.commandLine.indexOf("Codex") !== -1)
+        if (launch) launch.answer(panelJson, "", 0)
+        check.equal("legacy snapshot opens details", service.panelOptions.overview, false)
         check.equal("split bars default on", service.panelOptions.split_bars, true)
         check.equal("weighted by default", service.panelOptions.plans_total, "weighted")
         Registry.clear()
@@ -121,8 +127,9 @@ Item {
             check.ok("and the read is chained behind it",
                      option.commandLine.indexOf("--json") > option.commandLine.indexOf("--set-panel"))
             var flipped = JSON.parse(panelJson)
-            flipped.panel_options = { active_credential_only: true, plans_total: "absolute", split_bars: false }
+            flipped.panel_options = { overview: true, active_credential_only: true, plans_total: "absolute", split_bars: false }
             option.answer(JSON.stringify(flipped), "", 0)
+            check.equal("overview selected", service.panelOptions.overview, true)
             check.equal("the switch reads the new state", service.panelOptions.split_bars, false)
             check.equal("and the total its mode", service.panelOptions.plans_total, "absolute")
         }

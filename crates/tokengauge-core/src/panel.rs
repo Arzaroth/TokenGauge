@@ -1707,6 +1707,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn overview_keeps_the_active_limits_and_stale_state_without_spend() {
+        let mut r = row();
+        r.cost = Some(cost());
+        r.stale = true;
+        r.session_used = Some(95);
+        r.session_pace = Some(crate::UsagePace {
+            stage: crate::PaceStage::Ahead,
+            delta_percent: 8.,
+            projected_percent: 110.,
+            eta_seconds: None,
+            will_last_to_reset: false,
+            early: false,
+        });
+        let lines = overview(&r);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].label, "Stale");
+        assert_eq!(lines[1].value, "95%");
+        assert_eq!(lines[1].tone, Tone::Critical);
+        assert_eq!(lines[1].marker, Some(0.87));
+        assert_eq!(lines[2].reset, "in 4d");
+        r.credentials = vec![row()];
+        assert_eq!(overview(&r)[0].label, "No active login");
+    }
+
     fn cost() -> CostInfo {
         CostInfo {
             today_usd: 312.21,

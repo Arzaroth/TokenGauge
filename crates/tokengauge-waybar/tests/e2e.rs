@@ -495,6 +495,14 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
     assert_ne!(code, 0, "an unknown value was accepted");
 
     let after = machine.json();
+    let (code, _, _) = machine.run(&["--set-panel", "overview=true"]);
+    assert_eq!(code, 0);
+    let summary = machine.json();
+    assert_eq!(summary["panel_options"]["overview"], true);
+    assert_eq!(
+        row(&summary, "codex")["overview"][0]["value"],
+        row(&summary, "codex")["bar_tooltip"]["lines"][0]["value"]
+    );
     assert_eq!(after["panel_options"]["plans_total"], "absolute");
     assert_eq!(after["errors"].as_array().expect("errors").len(), 0);
     assert_ne!(
@@ -823,4 +831,50 @@ fn filetime_set(path: &Path, when: std::time::SystemTime) {
         .expect("the cache file");
     file.set_times(std::fs::FileTimes::new().set_modified(when))
         .expect("backdating the write");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn launching_uses_the_selected_cli_and_literal_arguments() {
+    let machine = Machine::with(
+        &[("claude", true), ("codex", true)],
+        Some("codex"),
+        "weekly",
+    );
+    machine.seed();
+    use std::os::unix::fs::PermissionsExt;
+    let terminal = machine.root.join("fake-term");
+    std::fs::write(
+        &terminal,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\nmv args.tmp args\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = machine.root.join("config.toml");
+    let mut contents = std::fs::read_to_string(&config).unwrap();
+    contents.push_str(&format!(
+        "\n[launch]\ndirectory = {:?}\ncodex = ['/bin/echo', 'one two', '$(false)']\nclaude = ''\n",
+        machine.root
+    ));
+    std::fs::write(config, contents).unwrap();
+    let run = |arg: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+        cmd.env("TERMINAL", &terminal);
+        machine.run_in(cmd, &[arg])
+    };
+    assert_ne!(run("--launch=claude").0, 0);
+    assert_ne!(run("--launch=/bin/echo").0, 0);
+    let (code, _, err) = run("--launch");
+    assert_eq!(code, 0, "{err}");
+    let out = machine.root.join("args");
+    for _ in 0..100 {
+        if out.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_to_string(out).unwrap(),
+        "-e\n/bin/echo\none two\n$(false)\n"
+    );
 }

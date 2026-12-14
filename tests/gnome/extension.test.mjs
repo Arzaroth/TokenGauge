@@ -525,3 +525,31 @@ test('the add-account button shows only while remuda serves, and leaves the rest
     button.click();
     assert.ok(Harness.find('--open=remuda-add'), 'the button ran no command');
 });
+
+test('overview reveals quiet limits by zone and launches the chosen provider', () => {
+    const {indicator} = enabled();
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    const row = sample.rows[1];
+    row.can_launch = true;
+    row.overview = [{label: 'Weekly', value: '38%', tone: 'good', fraction: .38, marker: .5, reset: '1d'}];
+    const body = JSON.stringify(sample);
+    answer(body);
+    const menu = open(indicator);
+    answer(body);
+    const summaries = Harness.byStyle(menu, 'tokengauge-summary');
+    assert.equal(summaries.length, sample.rows.length);
+    assert.equal(Harness.byStyle(menu, 'tokengauge-section').length, 0);
+    const area = summaries[1];
+    const value = Harness.byStyle(area, 'tokengauge-meter-value')[0];
+    assert.equal(value.opacity, 0);
+    area.hover = true;
+    area.emit('notify::hover');
+    assert.equal(value.opacity, 255);
+    Harness.byStyle(area, 'tokengauge-icon-button').find(b => b.child?.icon_name === 'utilities-terminal-symbolic').click();
+    assert.ok(Harness.find('--launch').argv[2].includes(`--launch '${row.provider}'`));
+    answer(body);
+    Harness.byStyle(menu, 'tokengauge-summary')[1].children[0].children[0].click();
+    assert.equal(indicator._selectedProviderId, row.provider);
+    assert.ok(Harness.find('overview=false'));
+});

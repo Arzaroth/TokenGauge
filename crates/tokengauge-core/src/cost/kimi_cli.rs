@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDate, TimeZone, Utc};
 use serde::Deserialize;
 
+use super::jsonl::{FileEvents, Lines};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl_files};
 use crate::model_to_provider;
 
@@ -171,7 +172,7 @@ pub fn read_events(
             if !is_wire_file(root, &file) {
                 continue;
             }
-            if !read_file(root, &file, since, seen, firsts, &mut events) {
+            if read_file(root, &file, since, seen, firsts, &mut events).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -186,10 +187,9 @@ fn read_file(
     seen: &mut HashSet<u64>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
-) -> bool {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return false;
-    };
+) -> std::io::Result<()> {
+    let mut lines = Lines::open(path)?;
+    let mut file = FileEvents::default();
     let run = session_id(root, path);
     let session = path
         .parent()
@@ -201,7 +201,7 @@ fn read_file(
     // Kimi Code sessions would otherwise re-read the same file once per line.
     let mut configured_model: Option<String> = None;
 
-    for line in raw.lines() {
+    while let Some(line) = lines.next()? {
         let line = line.trim();
         // Cheap reject before the parse. Both shapes spell it: `usage.record`
         // and `usageScope` on one, `token_usage` on the other.
@@ -289,7 +289,7 @@ fn read_file(
             continue;
         }
         if let Some(run) = &run {
-            first_seen(firsts, run, at);
+            first_seen(&mut file.firsts, run, at);
         }
         let date = at.with_timezone(&Local).date_naive();
         if date < since {
@@ -310,11 +310,10 @@ fn read_file(
                 tokens.cache_read
             ),
         );
-        if !seen.insert(key) {
+        if !file.insert(seen, key) {
             continue;
         }
-
-        events.push(UsageEvent {
+        file.events.push(UsageEvent {
             provider: model_to_provider(&model).unwrap_or("kimi"),
             model,
             date,
@@ -329,7 +328,8 @@ fn read_file(
             source: crate::cost::Source::Cli,
         });
     }
-    true
+    file.commit(seen, firsts, events);
+    Ok(())
 }
 
 #[cfg(test)]

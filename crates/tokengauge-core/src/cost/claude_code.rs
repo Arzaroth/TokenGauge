@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 
+use super::jsonl::{Lines, merge_firsts};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, jsonl_files};
 use crate::model_to_provider;
 
@@ -117,7 +118,7 @@ pub fn read_events(
     let mut events = Vec::new();
     for root in roots {
         for file in jsonl_files(root, since, gaps) {
-            if !read_file(&file, since, seen, firsts, &mut events) {
+            if read_file(&file, since, seen, firsts, &mut events).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -131,11 +132,12 @@ pub(super) fn read_file(
     seen: &mut HashMap<u64, usize>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
-) -> bool {
-    let Ok(contents) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    for line in contents.lines() {
+) -> std::io::Result<()> {
+    let mut lines = Lines::open(path)?;
+    let mut file_firsts = Firsts::new();
+    let mut file_events = Vec::new();
+    let mut file_seen = HashMap::new();
+    while let Some(line) = lines.next()? {
         if !line.contains("\"usage\"") {
             continue;
         }
@@ -146,13 +148,17 @@ pub(super) fn read_file(
             && record.message.as_ref().is_some_and(|m| m.usage.is_some())
             && let Ok(at) = record.timestamp.parse::<DateTime<Utc>>()
         {
-            super::first_seen(firsts, &record.session_id, at);
+            super::first_seen(&mut file_firsts, &record.session_id, at);
         }
         if let Some(event) = event_from(&record, since) {
-            merge(event, seen, events);
+            merge(event, &mut file_seen, &mut file_events);
         }
     }
-    true
+    merge_firsts(firsts, file_firsts);
+    for event in file_events {
+        merge(event, seen, events);
+    }
+    Ok(())
 }
 
 fn merge(event: UsageEvent, seen: &mut HashMap<u64, usize>, events: &mut Vec<UsageEvent>) {
@@ -249,7 +255,7 @@ mod tests {
         std::fs::write(&path, lines).expect("write fixture");
         let mut seen = HashMap::new();
         let mut events = Vec::new();
-        read_file(&path, since, &mut seen, &mut Firsts::new(), &mut events);
+        read_file(&path, since, &mut seen, &mut Firsts::new(), &mut events).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         events
     }

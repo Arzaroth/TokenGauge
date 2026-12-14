@@ -24,6 +24,7 @@ use crate::{
 pub mod claude_code;
 pub mod codex_cli;
 pub mod grok_cli;
+mod jsonl;
 pub mod kimi_cli;
 mod local;
 pub mod pricing;

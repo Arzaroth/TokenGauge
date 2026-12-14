@@ -19,6 +19,7 @@ use chrono::{Local, NaiveDate, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::jsonl::{FileEvents, Lines};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl_files};
 use crate::model_to_provider;
 
@@ -149,7 +150,7 @@ pub fn read_events(
             if file.file_name().and_then(|n| n.to_str()) != Some("updates.jsonl") {
                 continue;
             }
-            if !read_file(&file, since, seen, firsts, &mut events) {
+            if read_file(&file, since, seen, firsts, &mut events).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -178,10 +179,9 @@ fn read_file(
     seen: &mut HashSet<u64>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
-) -> bool {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return false;
-    };
+) -> std::io::Result<()> {
+    let mut lines = Lines::open(path)?;
+    let mut file = FileEvents::default();
     let (summary_session, default_model) = session_meta(path);
     let dir_session = path
         .parent()
@@ -189,7 +189,7 @@ fn read_file(
         .and_then(|n| n.to_str())
         .unwrap_or("unknown");
 
-    for line in raw.lines() {
+    while let Some(line) = lines.next()? {
         // Only a completed turn carries usage, and it is by far the rarer line.
         if !line.contains("turn_completed") {
             continue;
@@ -232,7 +232,7 @@ fn read_file(
             .clone()
             .or_else(|| summary_session.clone())
             .unwrap_or_else(|| dir_session.to_string());
-        first_seen(firsts, &session, at);
+        first_seen(&mut file.firsts, &session, at);
         let date = at.with_timezone(&Local).date_naive();
         if date < since {
             continue;
@@ -268,10 +268,10 @@ fn read_file(
                     tokens.total()
                 ),
             );
-            if !seen.insert(key) {
+            if !file.insert(seen, key) {
                 continue;
             }
-            events.push(UsageEvent {
+            file.events.push(UsageEvent {
                 provider: model_to_provider(&model).unwrap_or("grok"),
                 model,
                 date,
@@ -287,7 +287,8 @@ fn read_file(
             });
         }
     }
-    true
+    file.commit(seen, firsts, events);
+    Ok(())
 }
 
 /// One row per model the turn used, or the turn's own totals under the model

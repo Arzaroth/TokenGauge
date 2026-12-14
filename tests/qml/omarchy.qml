@@ -252,5 +252,27 @@ Item {
             check.equal("and the last good snapshot stays",
                         usage.rows.length, recorded.rows.length)
         }
+
+        Registry.clear()
+        usage.setPrimary("codex")
+        check.equal("pin selected immediately", usage.primary, "codex")
+        usage.setPrimary("highest")
+        check.equal("a second click unpins immediately", usage.primary, "")
+        usage.setPanel("language", "en")
+        usage.setPanel("language", "fr")
+        Registry.find("--set-primary").answer(panelJson, "", 0)
+        check.equal("old pin reply cannot undo a second click", usage.primary, "")
+        return confirmUnpin
+    }
+
+    function confirmUnpin() {
+        Registry.find("highest").answer(panelJson, "", 0)
+        return confirmLanguage
+    }
+
+    function confirmLanguage() {
+        var last = Registry.find("language=fr")
+        check.ok("last queued language ran", last !== null)
+        if (last) last.answer(panelJson, "", 0)
     }
 }

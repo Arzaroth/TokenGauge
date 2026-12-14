@@ -1098,6 +1098,36 @@ mod tests {
     }
 
     #[test]
+    fn idle_footer_and_help_fit_eighty_by_thirty() {
+        in_english(|| {
+            let state = AppState::new(std::path::PathBuf::new());
+            let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+            for help in [false, true] {
+                terminal
+                    .draw(|frame| {
+                        if help {
+                            super::render_help_popup(frame, frame.area())
+                        } else {
+                            render_footer(frame, frame.area(), &state, false)
+                        }
+                    })
+                    .unwrap();
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect();
+                assert!(
+                    text.contains(if help { "q / esc" } else { "? help  q quit" }),
+                    "{text}"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn action_errors_fit_in_the_footer_even_during_a_refresh() {
         let mut state = AppState::new(std::path::PathBuf::new());
         let message = "no usable launcher for Claude";

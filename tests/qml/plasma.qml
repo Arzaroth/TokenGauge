@@ -230,5 +230,25 @@ Item {
             check.ok("unreadable output is reported", service.lastError.indexOf("parse error") === 0)
             check.equal("and the last good snapshot stays", service.snapshot.rows.length, 2)
         }
+
+        Registry.clear()
+        service.setPanel("overview", "true")
+        Registry.find("overview=true").answer("bad json", "", 0)
+        check.equal("a successful write survives bad JSON", service.panelOptions.overview, true)
+        service.setPrimary("codex")
+        service.setPrimary("claude")
+        check.equal("one pin write at a time", Registry.find("claude"), null)
+        Registry.find("--set-primary").answer(panelJson, "", 0)
+        check.equal("stale view ignored", service.panelOptions.overview, true)
+        check.equal("latest pin stays visible", service.primary, "claude")
+        return confirmPin
+    }
+
+    function confirmPin() {
+        var last = Registry.find("claude")
+        check.ok("the second pin ran", last !== null)
+        if (last) last.answer(JSON.stringify(overview), "", 0)
+        check.equal("view reconciled", service.savedOverview, null)
+        check.equal("pin reconciled", service.savedPrimary, "")
     }
 }

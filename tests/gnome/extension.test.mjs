@@ -625,3 +625,26 @@ test('overview reveals quiet limits by zone and launches the chosen provider', (
     assert.equal(indicator._overview(), true);
     assert.equal(indicator._lastError, 'read-only');
 });
+
+test('a saved view survives unreadable or stale snapshots and queued pins run in order', () => {
+    const {indicator} = enabled();
+    answer();
+    indicator._setOverview(true);
+    indicator._action('--set-primary', 'claude');
+    indicator._action('--set-primary', 'codex');
+    Harness.find('overview=true').answer('bad json');
+    assert.equal(indicator._overview(), true);
+    assert.match(indicator._lastError, /parse error/);
+    const first = Harness.find('--set-primary');
+    assert.match(first.argv[2], /--set-primary 'claude'/);
+    first.answer(panelJson);
+    assert.equal(indicator._overview(), true);
+    const last = Harness.find('--set-primary');
+    assert.match(last.argv[2], /--set-primary 'codex'/);
+    const sample = JSON.parse(panelJson);
+    sample.panel_options.overview = true;
+    sample.primary = 'codex';
+    last.answer(JSON.stringify(sample));
+    assert.equal(indicator._savedOverview, null);
+    assert.equal(indicator._snapshot.primary, 'codex');
+});

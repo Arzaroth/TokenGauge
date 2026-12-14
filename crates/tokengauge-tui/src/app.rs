@@ -478,3 +478,32 @@ fn accept_launch(key: KeyEvent, last: &mut Option<Instant>, now: Instant) -> boo
 fn should_exit(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Esc | KeyCode::Char('q'))
 }
+
+#[test]
+fn only_a_deliberate_launch_key_starts_a_session() {
+    let now = Instant::now();
+    let mut last = None;
+    let key = KeyEvent::new(KeyCode::Char('x'), event::KeyModifiers::NONE);
+    for modifiers in [event::KeyModifiers::CONTROL, event::KeyModifiers::ALT] {
+        assert!(!accept_launch(
+            KeyEvent { modifiers, ..key },
+            &mut last,
+            now
+        ));
+    }
+    assert!(accept_launch(key, &mut last, now));
+    assert!(!accept_launch(
+        KeyEvent {
+            kind: event::KeyEventKind::Repeat,
+            ..key
+        },
+        &mut last,
+        now
+    ));
+    assert!(!accept_launch(
+        key,
+        &mut last,
+        now + Duration::from_millis(450)
+    ));
+    assert!(accept_launch(key, &mut last, now + Duration::from_secs(2)));
+}

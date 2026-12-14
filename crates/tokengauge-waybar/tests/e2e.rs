@@ -236,7 +236,11 @@ fn waybar_overview_keeps_the_pin_and_compares_both_providers() {
     assert_eq!(before["text"], after["text"]);
     let tip = after["tooltip"].as_str().unwrap();
     assert!(tip.contains("Claude") && tip.contains("Codex"), "{tip}");
-    assert!(!tip.contains("$12.5"), "{tip}");
+    assert!(tip.contains("12%") && tip.contains("44%"), "{tip}");
+    assert!(
+        !tip.contains("83%") && !tip.contains('$') && !tip.to_lowercase().contains("tokens"),
+        "{tip}"
+    );
 }
 
 #[test]
@@ -522,14 +526,6 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
     assert_ne!(code, 0, "an unknown value was accepted");
 
     let after = machine.json();
-    let (code, _, _) = machine.run(&["--set-panel", "overview=true"]);
-    assert_eq!(code, 0);
-    let summary = machine.json();
-    assert_eq!(summary["panel_options"]["overview"], true);
-    assert_eq!(
-        row(&summary, "codex")["overview"][0]["value"],
-        row(&summary, "codex")["bar_tooltip"]["lines"][0]["value"]
-    );
     assert_eq!(after["panel_options"]["plans_total"], "absolute");
     assert_eq!(after["errors"].as_array().expect("errors").len(), 0);
     assert_ne!(
@@ -555,6 +551,17 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
             );
         }
     }
+    let before_toggle = std::fs::read_to_string(&revision).unwrap();
+    let (code, _, _) = machine.run(&["--set-panel", "overview=true"]);
+    assert_eq!(code, 0);
+    let summary = machine.json();
+    assert_eq!(summary["panel_options"]["overview"], true);
+    assert_eq!(
+        row(&summary, "codex")["overview"][0]["value"],
+        row(&summary, "codex")["bar_tooltip"]["lines"][0]["value"]
+    );
+    assert_eq!(summary["panel_options"]["plans_total"], "absolute");
+    assert_ne!(std::fs::read_to_string(&revision).unwrap(), before_toggle);
 }
 
 /// Repinning is config work, not a fetch, and every frontend has to hear about
@@ -918,6 +925,19 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
     check("--app-id=org.omarchy.agent");
     std::fs::remove_file(helper).unwrap();
     check("-e");
+    let mut seed: Value = serde_json::from_slice(&std::fs::read(machine.cache()).unwrap()).unwrap();
+    seed["payloads"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["provider"] == "claude");
+    seed["errors"] = serde_json::json!([{"provider":"codex","message":"offline","raw":"offline"}]);
+    std::fs::write(machine.cache(), serde_json::to_vec(&seed).unwrap()).unwrap();
+    assert!(
+        machine.json()["errors"]
+            .as_array()
+            .is_some_and(|errors| !errors.is_empty())
+    );
+    check("-e");
 }
 
 #[cfg(target_os = "linux")]
@@ -975,6 +995,19 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
             .unwrap()
             .iter()
             .all(|section| !matches!(section["id"].as_str(), Some("limits" | "cost")))
+    );
+}
+
+#[test]
+fn local_reports_disabled_tracking_instead_of_a_fresh_zero() {
+    let machine = Machine::with(&[("local", true)], None, "weekly");
+    let snapshot = machine.json();
+    let local = row(&snapshot, "local");
+    assert_eq!(local["stale"], true);
+    assert!(
+        section(local, "status")
+            .to_string()
+            .contains("Auto or Native")
     );
 }
 

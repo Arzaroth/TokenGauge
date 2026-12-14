@@ -148,36 +148,38 @@ pub(super) fn read_file(
         {
             super::first_seen(firsts, &record.session_id, at);
         }
-        let Some((key, event)) = event_from(&record, since) else {
-            continue;
-        };
-        let Some(key) = key else {
-            // Nothing to match it against, so it stands on its own.
-            events.push(event);
-            continue;
-        };
-        match seen.get(&key) {
-            // The completed record of a streamed message supersedes the
-            // partial ones: same request, strictly more of it. The bounds check
-            // keeps a mismatched `seen`/`events` pair from panicking or
-            // overwriting an unrelated event.
-            Some(&index)
-                if index < events.len() && event.tokens.total() > events[index].tokens.total() =>
-            {
-                events[index] = event;
-            }
-            Some(&index) if index < events.len() => {}
-            _ => {
-                seen.insert(key, events.len());
-                events.push(event);
-            }
+        if let Some(event) = event_from(&record, since) {
+            merge(event, seen, events);
         }
     }
     true
 }
 
-/// The event a record describes, and the key that identifies its request.
-fn event_from(record: &Record, since: NaiveDate) -> Option<(Option<u64>, UsageEvent)> {
+fn merge(event: UsageEvent, seen: &mut HashMap<u64, usize>, events: &mut Vec<UsageEvent>) {
+    let Some(key) = event.key else {
+        // Nothing to match it against, so it stands on its own.
+        events.push(event);
+        return;
+    };
+    match seen.get(&key) {
+        // The completed record of a streamed message supersedes the
+        // partial ones: same request, strictly more of it. The bounds check
+        // keeps a mismatched `seen`/`events` pair from panicking or
+        // overwriting an unrelated event.
+        Some(&index)
+            if index < events.len() && event.tokens.total() > events[index].tokens.total() =>
+        {
+            events[index] = event;
+        }
+        Some(&index) if index < events.len() => {}
+        _ => {
+            seen.insert(key, events.len());
+            events.push(event);
+        }
+    }
+}
+
+fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
     let message = record.message.as_ref()?;
     let usage = message.usage.as_ref()?;
     if !is_billable_model(&message.model) {
@@ -203,29 +205,26 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<(Option<u64>, UsageEv
         _ => (usage.cache_creation_input_tokens, 0),
     };
 
-    Some((
+    Some(UsageEvent {
+        provider,
+        model: message.model.clone(),
+        date,
+        at,
         key,
-        UsageEvent {
-            provider,
-            model: message.model.clone(),
-            date,
-            at,
-            key,
-            one_request: true,
-            service_tier: Default::default(),
-            session: (!record.session_id.is_empty()).then(|| record.session_id.clone()),
-            starts_session: false,
-            login: None,
-            source: crate::cost::Source::Cli,
-            tokens: TokenCounts {
-                input: usage.input_tokens,
-                output: usage.output_tokens,
-                cache_write_5m: write_5m,
-                cache_write_1h: write_1h,
-                cache_read: usage.cache_read_input_tokens,
-            },
+        one_request: true,
+        service_tier: Default::default(),
+        session: (!record.session_id.is_empty()).then(|| record.session_id.clone()),
+        starts_session: false,
+        login: None,
+        source: crate::cost::Source::Cli,
+        tokens: TokenCounts {
+            input: usage.input_tokens,
+            output: usage.output_tokens,
+            cache_write_5m: write_5m,
+            cache_write_1h: write_1h,
+            cache_read: usage.cache_read_input_tokens,
         },
-    ))
+    })
 }
 
 #[cfg(test)]

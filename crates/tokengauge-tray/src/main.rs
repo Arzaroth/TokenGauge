@@ -199,6 +199,7 @@ mod gui {
         primary: String,
         /// The `[panel]` options, for the settings pane's switches to read.
         panel: PanelConfig,
+        pending_overview: Option<bool>,
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -572,7 +573,9 @@ mod gui {
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.history_pane(ui, row);
                                 }
-                            } else if snap.panel.overview && snap.rows.len() > 1 {
+                            } else if snap.pending_overview.unwrap_or(snap.panel.overview)
+                                && snap.rows.len() > 1
+                            {
                                 self.overview(ui, &snap);
                             } else {
                                 self.provider_tabs(ui, &snap);
@@ -612,6 +615,19 @@ mod gui {
             }
         }
 
+        fn set_overview(&self, ui: &egui::Ui, overview: bool) {
+            let value = if overview { "true" } else { "false" };
+            let mut snap = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            if self
+                .action_tx
+                .send(Action::SetPanel("overview", value))
+                .is_ok()
+            {
+                snap.pending_overview = Some(overview);
+                ui.ctx().request_repaint();
+            }
+        }
+
         fn overview(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
             for (index, row) in snap.rows.iter().enumerate() {
                 ui.push_id(index, |ui| {
@@ -628,7 +644,7 @@ mod gui {
                         focus = details.has_focus();
                         if details.clicked() {
                             self.selected = index;
-                            let _ = self.action_tx.send(Action::SetPanel("overview", "false"));
+                            self.set_overview(ui, false);
                         }
                         if let Some(plan) = &row.plan {
                             ui.label(RichText::new(plan).small().color(SUB));
@@ -703,7 +719,7 @@ mod gui {
             }
             ui.horizontal_wrapped(|ui| {
                 if !self.history_open && ui.button(tr("Overview")).clicked() {
-                    let _ = self.action_tx.send(Action::SetPanel("overview", "true"));
+                    self.set_overview(ui, true);
                 }
                 for (i, row) in snap.rows.iter().enumerate() {
                     let active = i == self.selected;
@@ -1682,6 +1698,10 @@ mod gui {
                     && load_config(Some(cfg_path.clone()))
                         .is_ok_and(|config| panel_open_wants_fetch(&config)));
             for action in queued {
+                let view = match &action {
+                    Action::SetPanel("overview", value) => Some(*value == "true"),
+                    _ => None,
+                };
                 let result = match action {
                     Action::SetProvider(name, enable) => {
                         config_set_oauth_provider(&cfg_path, &name, enable)
@@ -1704,6 +1724,15 @@ mod gui {
                         }),
                     Action::Refresh | Action::PanelOpened => Ok(()),
                 };
+                if let Some(overview) = view {
+                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    if result.is_ok() {
+                        s.panel.overview = overview;
+                    }
+                    if s.pending_overview == Some(overview) {
+                        s.pending_overview = None;
+                    }
+                }
                 if let Err(e) = result {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.errors = vec![format!("config: {e}")];

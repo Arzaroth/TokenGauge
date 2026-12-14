@@ -480,9 +480,10 @@ Item {
                 spacing: Kirigami.Units.smallSpacing
 
                 Repeater {
-                    model: full.overview ? root.rows : []
+                    model: root.rows
                     ColumnLayout {
                         id: summary
+                        visible: full.overview
                         required property var modelData
                         readonly property bool pinned: String(root.snapshot.primary || "").toLowerCase() === modelData.provider.toLowerCase()
                         Layout.fillWidth: true
@@ -622,10 +623,10 @@ Item {
                 // naming its own kind; one delegate per kind draws it. A new
                 // section in the core appears here with no edit to this file.
                 Repeater {
-                    model: full.showPanel && full.row && Array.isArray(full.row.panel)
-                           ? full.row.panel : []
+                    model: full.row && Array.isArray(full.row.panel) ? full.row.panel : []
 
                     ColumnLayout {
+                        visible: full.showPanel
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: modelData.kind === "meters" ? Kirigami.Units.smallSpacing : 1

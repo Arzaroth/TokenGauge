@@ -48,6 +48,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     /// Empty means nothing chosen, so the pin still leads.
     declare _selectedProviderId: string;
     declare _updating: boolean;
+    declare _pendingOverview: boolean | null;
+    declare _savingOverview: boolean;
     /// The history screen is a second screen over the panel: a year of bars
     /// does not belong above the limit gauges. Every range is already on the
     /// row, so cycling one is a re-render rather than another `--json`.
@@ -78,6 +80,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._lastError = '';
         this._selectedProviderId = '';
         this._updating = false;
+        this._pendingOverview = null;
+        this._savingOverview = false;
         this._historyOpen = false;
         this._historyRange = 0;
         this._cancellable = null;
@@ -621,7 +625,25 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     }
 
     _overview(): boolean {
-        return !this._historyOpen && this._rows.length > 1 && !!this._snapshot.panel_options?.overview;
+        return !this._historyOpen && this._rows.length > 1 &&
+            (this._pendingOverview ?? !!this._snapshot.panel_options?.overview);
+    }
+
+    _setOverview(overview: boolean): void {
+        this._pendingOverview = overview;
+        verticalAdjustment(this._scroll).value = 0;
+        this._render();
+        if (this._savingOverview)
+            return;
+        this._savingOverview = true;
+        const bin = shellQuote(this._binary());
+        this._refreshSnapshot(`${bin} --set-panel overview=${overview} && ${bin} --json`, () => {
+            this._savingOverview = false;
+            const next = this._pendingOverview;
+            this._pendingOverview = null;
+            if (next !== null && next !== overview)
+                this._setOverview(next);
+        });
     }
 
     _start(row: Panel.Row): St.Button {
@@ -658,7 +680,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             x_align: Clutter.ActorAlign.START, style_class: 'tokengauge-icon-button'});
         details.connect('clicked', () => {
             this._selectedProviderId = row.provider;
-            this._action('--set-panel', 'overview=false');
+            this._setOverview(false);
         });
         const pinned = this._snapshot.primary?.toLowerCase() === row.provider.toLowerCase();
         const pin = this._iconButton(pinned ? 'starred-symbolic' : 'non-starred-symbolic',
@@ -734,7 +756,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             this._reveal(header, header.get_children().slice(2));
         if (this._rows.length > 1 && !this._historyOpen)
             header.add_child(this._iconButton('view-list-symbolic', this._overview() ? _('Details') : _('Overview'),
-                () => this._action('--set-panel', 'overview=' + !this._overview())));
+                () => this._setOverview(!this._overview())));
         header.add_child(this._iconButton('emblem-system-symbolic', _('Settings'),
             () => {
                 popupOf(this).close();
@@ -964,6 +986,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             this._settingsChangedId = 0;
         }
         this._stopWatchingRevision();
+        this._pendingOverview = null;
         this._cancel();
         super.destroy();
     }

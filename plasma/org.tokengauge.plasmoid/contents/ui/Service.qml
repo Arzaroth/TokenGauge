@@ -76,6 +76,13 @@ Item {
             } else {
                 service.lastError = ((data.stderr || "") + "").trim() || ("exit " + data["exit code"])
             }
+            if (source === service.overviewSource) {
+                service.overviewSource = ""
+                if (service.pendingOverview === service.savingOverview)
+                    service.pendingOverview = null
+                else
+                    Qt.callLater(service.saveOverview)
+            }
         }
     }
 
@@ -117,10 +124,13 @@ Item {
         return out
     }
 
+    property var pendingOverview: null
+    property string overviewSource: ""
+    property bool savingOverview: false
     readonly property var panelOptions: {
         var o = snapshot.panel_options || {}
         return {
-            overview: o.overview === true,
+            overview: pendingOverview !== null ? pendingOverview : o.overview === true,
             active_credential_only: o.active_credential_only === true,
             plans_total: o.plans_total === "absolute" ? "absolute" : "weighted",
             split_bars: o.split_bars !== false,
@@ -133,7 +143,23 @@ Item {
     }
 
     function setPanel(key, value) {
+        if (key === "overview") {
+            pendingOverview = value === "true"
+            saveOverview()
+            return
+        }
         action("--set-panel " + shellQuote(key + "=" + value))
+    }
+
+    function saveOverview() {
+        if (pendingOverview === null || overviewSource !== "") return
+        if (pendingOverview === !!(snapshot.panel_options && snapshot.panel_options.overview)) {
+            pendingOverview = null
+            return
+        }
+        savingOverview = pendingOverview
+        overviewSource = cmd(binary + " --set-panel " + shellQuote("overview=" + pendingOverview) + " && " + binary + " --json")
+        exec.connectSource(overviewSource)
     }
 
     function openRemuda() {

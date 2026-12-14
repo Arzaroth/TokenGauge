@@ -38,10 +38,12 @@ Item {
   readonly property string primary: snapshot ? String(snapshot.primary || "") : ""
   // An older binary carries no `panel_options`; its panel is drawn with the
   // defaults, so that is what the switches show.
+  property var pendingOverview: null
+  property var savingOverview: null
   readonly property var panelOptions: {
     var o = snapshot && snapshot.panel_options ? snapshot.panel_options : {}
     return {
-      overview: o.overview === true,
+      overview: pendingOverview !== null ? pendingOverview : o.overview === true,
       active_credential_only: o.active_credential_only === true,
       plans_total: o.plans_total === "absolute" ? "absolute" : "weighted",
       split_bars: o.split_bars !== false,
@@ -188,11 +190,35 @@ Item {
   }
 
   function launch(provider) {
-    action("--launch=" + shellQuote(String(provider)))
+    if (launcher.running) return
+    launcher.command = command(shellQuote(binary) + " --launch=" + shellQuote(String(provider)))
+    launcher.running = true
+  }
+
+  Process {
+    id: launcher
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.lastError = "tokengauge-waybar exited " + exitCode
+    }
   }
 
   function setPanel(key, value) {
+    if (key === "overview") {
+      pendingOverview = value === "true"
+      saveOverview()
+      return
+    }
     action("--set-panel " + shellQuote(key + "=" + value))
+  }
+
+  function saveOverview() {
+    if (pendingOverview === null || loading || snapshotProcess.running) return
+    if (pendingOverview === !!(snapshot && snapshot.panel_options && snapshot.panel_options.overview)) {
+      pendingOverview = null
+      return
+    }
+    savingOverview = pendingOverview
+    action("--set-panel " + shellQuote("overview=" + savingOverview))
   }
 
   // `--sync-setup` returns as soon as it has spawned a terminal, so the
@@ -224,6 +250,9 @@ Item {
       root.updating = false
       if (exitCode !== 0 && root.lastError === "")
         root.lastError = "tokengauge-waybar exited " + exitCode
+      if (root.savingOverview === root.pendingOverview) root.pendingOverview = null
+      root.savingOverview = null
+      if (root.pendingOverview !== null) Qt.callLater(root.saveOverview)
     }
 
     stdout: StdioCollector {

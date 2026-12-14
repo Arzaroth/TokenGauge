@@ -59,6 +59,7 @@ Panel {
 
   readonly property bool overview: showPanel && providers.length > 1 && usage.panelOptions.overview
   property bool keyboardSelection: false
+  onOverviewChanged: panelFlick.contentY = 0
 
   function viewDetails(index) {
     selectProvider(index)
@@ -220,7 +221,7 @@ Panel {
 
     property var entry: null
     property color ink: root.foreground
-    property color glyphColor: root.overview ? Commons.Color.accent : root.accentColor
+    property color glyphColor: root.accentColor
     property real size: Style.font.body
 
     width: size
@@ -698,7 +699,7 @@ Panel {
               BrandMark {
                 entry: root.overview ? ({glyph: "󰓅"}) : root.provider
                 ink: root.markColor
-                glyphColor: root.accentColor
+                glyphColor: root.overview ? Commons.Color.accent : root.accentColor
                 size: Style.font.display
               }
             }
@@ -750,18 +751,18 @@ Panel {
                   onClicked: usage.addRemudaAccount()
                 }
                 PanelActionButton {
-                  iconText: "󰕮"
-                  tooltipText: (root.overview ? usage.t("Details") : usage.t("Overview")) + "  o"
-                  visible: root.showPanel && root.providers.length > 1
-                  foreground: root.overview ? Commons.Color.accent : root.foreground
-                  onClicked: root.togglePanelOption("overview")
-                }
-                PanelActionButton {
                   visible: root.showPanel && !root.overview && !!root.provider && !!root.provider.can_launch
                   iconText: ""
                   tooltipText: usage.t("Start session") + "  x"
                   foreground: root.foreground
                   onClicked: usage.launch(root.provider.provider)
+                }
+                PanelActionButton {
+                  iconText: "󰕮"
+                  tooltipText: (root.overview ? usage.t("Details") : usage.t("Overview")) + "  o"
+                  visible: root.showPanel && root.providers.length > 1
+                  foreground: root.overview ? Commons.Color.accent : root.foreground
+                  onClicked: root.togglePanelOption("overview")
                 }
                 PanelActionButton {
                   iconText: "󰒓"
@@ -805,7 +806,7 @@ Panel {
             visible: !root.provider && root.errorText === ""
             width: parent.width
             topPadding: Style.space(24)
-            text: usage.t("No provider usage yet.\nEnable one in the settings below.")
+            text: usage.loading ? usage.t("Refreshing…") : usage.t("No provider usage yet.\nEnable one in the settings below.")
             color: root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -834,9 +835,10 @@ Panel {
 
           Repeater {
             id: overviewRows
-            model: root.overview ? root.providers : []
+            model: root.providers
             Column {
               id: summary
+              visible: root.overview
               required property int index
               required property var modelData
               readonly property bool selected: root.keyboardSelection && index === root.providerIndex
@@ -973,12 +975,12 @@ Panel {
           // its own kind, and each kind has exactly one delegate below. A new
           // section in the core appears here with no edit to this file.
           Repeater {
-            model: root.overview ? [] : root.sections
+            model: root.sections
 
             Column {
               required property var modelData
               width: parent ? parent.width : 0
-              visible: root.showPanel
+              visible: root.showPanel && !root.overview
               height: visible ? implicitHeight : 0
               spacing: modelData.kind === "meters" ? Style.space(10)
                      : modelData.kind === "bars" ? Style.space(4)

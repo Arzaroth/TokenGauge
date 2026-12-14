@@ -897,10 +897,18 @@ impl FleetStore {
         let taking_part =
             |name: &str| syncable(name) && providers.iter().any(|p| p.eq_ignore_ascii_case(name));
 
+        let mut excluded_days = BTreeSet::new();
         let buckets: Vec<Bucket> = slice
             .buckets
             .iter()
-            .filter(|bucket| bucket.hour >= floor && taking_part(&bucket.provider))
+            .filter(|bucket| {
+                if taking_part(&bucket.provider) {
+                    bucket.hour >= floor
+                } else {
+                    excluded_days.insert(bucket.hour.utc_date());
+                    false
+                }
+            })
             .cloned()
             .collect();
         let covers_from = slice.covers_from.unwrap_or(floor).max(floor);
@@ -917,7 +925,7 @@ impl FleetStore {
             days: slice
                 .days
                 .iter()
-                .filter(|day| day.date >= floor_date)
+                .filter(|day| day.date >= floor_date && !excluded_days.contains(&day.date))
                 .cloned()
                 .collect(),
             adopted: slice.adopted.clone(),

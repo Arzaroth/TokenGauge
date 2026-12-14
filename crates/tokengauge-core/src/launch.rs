@@ -20,8 +20,17 @@ pub use selvedge::proc::which;
 #[serde(default)]
 pub struct LaunchConfig {
     pub directory: Option<PathBuf>,
+    pub window: LaunchWindow,
     #[serde(flatten)]
     pub commands: std::collections::HashMap<String, AgentCommand>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchWindow {
+    #[default]
+    Agent,
+    Terminal,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -81,16 +90,30 @@ impl LaunchConfig {
                 cmd.args(["-c", &terminal_app_command(&script)]);
                 return Some(cmd);
             }
-            let term = terminal()?;
-            let mut cmd = Command::new(&term);
-            cmd.args(run_flag(&term).split_whitespace())
-                .arg(exe)
-                .args(args);
+            let mut cmd = self.session_terminal()?;
+            cmd.arg(exe).args(args);
             cmd
         };
         if let Some(dir) = &self.directory {
             cmd.current_dir(dir);
         }
+        Some(cmd)
+    }
+
+    #[cfg(not(windows))]
+    fn session_terminal(&self) -> Option<Command> {
+        #[cfg(target_os = "linux")]
+        if self.window == LaunchWindow::Agent
+            && std::env::var_os("OMARCHY_PATH").is_some_and(|path| !path.is_empty())
+            && let Some(helper) = which("omarchy-launch-tui")
+        {
+            let mut cmd = Command::new(helper);
+            cmd.arg("--app-id=org.omarchy.agent");
+            return Some(cmd);
+        }
+        let term = terminal()?;
+        let mut cmd = Command::new(&term);
+        cmd.args(run_flag(&term).split_whitespace());
         Some(cmd)
     }
 

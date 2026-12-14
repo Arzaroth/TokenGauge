@@ -880,7 +880,7 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
     let config = machine.root.join("config.toml");
     let mut contents = std::fs::read_to_string(&config).unwrap();
     contents.push_str(&format!(
-        "\n[launch]\ndirectory = {:?}\ncodex = ['/bin/echo', 'one two', '$(false)']\nclaude = ''\n",
+        "\n[launch]\nwindow = 'terminal'\ndirectory = {:?}\ncodex = ['/bin/echo', 'one two', '$(false)']\nclaude = ''\n",
         machine.root
     ));
     std::fs::write(config, contents).unwrap();

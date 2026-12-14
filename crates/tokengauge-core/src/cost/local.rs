@@ -112,8 +112,16 @@ impl Scan {
     fn pi(&mut self, path: &Path, since: NaiveDate) -> std::io::Result<()> {
         let mut session = format!("pi:{}", path.display());
         let file = std::fs::File::open(path)?;
-        for (index, line) in BufReader::new(file).lines().enumerate() {
-            let Ok(entry) = serde_json::from_str::<Value>(&line?) else {
+        let mut reader = BufReader::new(file);
+        let mut malformed = false;
+        let mut line = Vec::new();
+        for index in 0.. {
+            line.clear();
+            if reader.read_until(b'\n', &mut line)? == 0 {
+                break;
+            }
+            let Ok(entry) = serde_json::from_slice::<Value>(&line) else {
+                malformed |= line.ends_with(b"\n") && !line.iter().all(u8::is_ascii_whitespace);
                 continue;
             };
             if entry["type"] == "session"
@@ -156,6 +164,9 @@ impl Scan {
                     cache_write_1h: 0,
                 },
             );
+        }
+        if malformed {
+            return Err(std::io::ErrorKind::InvalidData.into());
         }
         Ok(())
     }

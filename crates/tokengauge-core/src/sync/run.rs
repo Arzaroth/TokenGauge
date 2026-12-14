@@ -53,6 +53,16 @@ pub fn refresh(
     since: NaiveDate,
     gaps: &[PathBuf],
 ) -> SyncOutcome {
+    refresh_scoped(config, local_events, since, gaps, false)
+}
+
+pub(crate) fn refresh_scoped(
+    config: &TokenGaugeConfig,
+    local_events: &[UsageEvent],
+    since: NaiveDate,
+    gaps: &[PathBuf],
+    local_only_gaps: bool,
+) -> SyncOutcome {
     let mut status = SyncStatus {
         enabled: config.sync.enabled,
         ..Default::default()
@@ -110,13 +120,13 @@ pub fn refresh(
                 &left_out,
                 now.timestamp_millis(),
             );
-            store.local_providers(&device.id)
+            let mut providers = store.local_providers(&device.id);
+            if local_only_gaps {
+                providers.retain(|p| *p == "local");
+            }
+            providers
         }
     };
-    // The read the report keeps beside the store's events: none of it once
-    // the record stands in for this device.
-    let read: &[UsageEvent] = if held.is_empty() { local_events } else { &[] };
-
     if let Some(fleet) = &fleet
         && let Err(e) = publish(config, &device, &mut store, now, &mut status, fleet)
     {
@@ -158,6 +168,19 @@ pub fn refresh(
 
     status.unreadable_providers = store.unreadable_providers(&device.id);
 
+    let healthy;
+    let read: &[UsageEvent] = if held.is_empty() {
+        local_events
+    } else if local_only_gaps {
+        healthy = local_events
+            .iter()
+            .filter(|e| e.provider != "local")
+            .cloned()
+            .collect::<Vec<_>>();
+        &healthy
+    } else {
+        &[]
+    };
     SyncOutcome {
         events: store.synthetic_events(&device.id, from, read),
         status,

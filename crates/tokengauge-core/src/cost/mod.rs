@@ -197,6 +197,7 @@ pub struct NativeCostReport {
     pub unpriced: Vec<String>,
     pub events: usize,
     pub local_incomplete: bool,
+    pub ccusage_overlap: HashSet<&'static str>,
     /// What the last fleet-sync cycle did, when sync is on.
     pub sync: crate::sync::SyncStatus,
 }
@@ -245,16 +246,29 @@ pub struct TranscriptRead {
     /// for anything.
     pub gaps: Vec<PathBuf>,
     pub local_incomplete: bool,
+    pub local_only_gaps: bool,
+    pub ccusage_overlap: HashSet<&'static str>,
 }
 
 impl TranscriptRead {
     pub(crate) fn with_local(mut self, providers: &crate::ProvidersConfig) -> Self {
+        for event in self.events.iter().filter(|e| e.provider == "local") {
+            self.ccusage_overlap
+                .insert(crate::ccusage::model_to_provider(&event.model).unwrap_or("codex"));
+        }
         if providers.is_enabled("local") {
             if providers.enabled_providers() == ["local"] {
                 self.events.retain(|event| event.provider == "local");
             }
             let previous = self.gaps.len();
+            let start = self.events.len();
             local::read(&mut self);
+            self.ccusage_overlap.extend(
+                self.events[start..]
+                    .iter()
+                    .filter_map(|e| crate::ccusage::model_to_provider(&e.model)),
+            );
+            self.local_only_gaps = previous == 0 && !self.gaps.is_empty();
             self.local_incomplete |= self.gaps.len() > previous;
         } else {
             self.events.retain(|event| event.provider != "local");
@@ -480,6 +494,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         since,
         gaps,
         local_incomplete,
+        ..Default::default()
     }
 }
 
@@ -647,6 +662,7 @@ pub fn build_report(
         unpriced,
         events: events.len(),
         local_incomplete: false,
+        ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),
     }
 }

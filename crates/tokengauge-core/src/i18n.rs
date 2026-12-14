@@ -258,6 +258,10 @@ const FRENCH: &[(&str, &str)] = &[
     ),
     // Devices
     (
+        "Enable cost tracking with Auto or Native for Local usage",
+        "Activez le suivi des coûts en mode Auto ou Native pour le suivi local",
+    ),
+    (
         "Some local transcripts could not be read",
         "Certaines transcriptions locales sont illisibles",
     ),

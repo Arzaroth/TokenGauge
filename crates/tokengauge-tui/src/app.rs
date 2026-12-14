@@ -24,6 +24,8 @@ pub struct AppState {
     pub status_message: Option<String>,
     pub spinner_index: usize,
     pub active_tab: usize,
+    pub token_tab: &'static str,
+    pub reveal_tokens: bool,
     /// Lines scrolled off the top of the detail pane. It has no room to spare,
     /// and a provider with several credentials draws more than fits.
     pub detail_offset: u16,
@@ -64,6 +66,8 @@ impl AppState {
             status_message: None,
             spinner_index: 0,
             active_tab: 0,
+            token_tab: "",
+            reveal_tokens: false,
             detail_offset: 0,
             detail_page: 1,
             initial_provider: None,
@@ -316,6 +320,18 @@ impl App {
                         tokengauge_core::signal_daemon_reload();
                     }
                     Err(e) => self.state.status_message = Some(e.to_string()),
+                }
+            }
+            KeyCode::Char('t') if !self.state.panel.overview || self.state.rows.len() == 1 => {
+                if let Some(row) = self.state.rows.get(tab) {
+                    let spec = tokengauge_core::panel_spec(row, &self.state.panel);
+                    let tabs = tokengauge_core::panel::token_tabs(&spec);
+                    if let Some(index) =
+                        tokengauge_core::panel::selected_token_tab(&tabs, self.state.token_tab)
+                    {
+                        self.state.token_tab = tabs[(index + 1) % tabs.len()].value;
+                        self.state.reveal_tokens = true;
+                    }
                 }
             }
             KeyCode::Char('x') => {

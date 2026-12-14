@@ -223,6 +223,45 @@ pub struct Section {
     pub note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct TokenTab {
+    pub value: &'static str,
+    pub label: &'static str,
+    pub heading: &'static str,
+}
+
+pub fn token_tabs(sections: &[Section]) -> Vec<TokenTab> {
+    let mut tabs = Vec::new();
+    for section in sections {
+        let (label, heading) = match section.id {
+            "tokens_by_day" => (tr("Day"), tr("TOKENS · 7 DAYS")),
+            "tokens_by_model" => (tr("Model"), tr("TOKENS · THIS MONTH")),
+            "tokens_by_device" => (tr("Device"), tr("TOKENS · THIS MONTH")),
+            _ => continue,
+        };
+        tabs.push(TokenTab {
+            value: section.id,
+            label,
+            heading,
+        });
+    }
+    if tabs.len() < 2 {
+        tabs.clear();
+    }
+    tabs
+}
+
+pub fn selected_token_tab(tabs: &[TokenTab], preferred: &str) -> Option<usize> {
+    if tabs.is_empty() {
+        return None;
+    }
+    Some(
+        tabs.iter()
+            .position(|tab| tab.value == preferred)
+            .unwrap_or(0),
+    )
+}
+
 /// Section ids in canonical order. A frontend that renders the panel renders
 /// these, in this order, skipping the ones the spec omits for lack of data.
 /// `limits` repeats once per credential when a provider has several, each

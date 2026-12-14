@@ -55,6 +55,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     /// row, so cycling one is a re-render rather than another `--json`.
     declare _historyOpen: boolean;
     declare _historyRange: number;
+    declare _tokenTab: string;
     declare _cancellable: Gio.Cancellable | null;
     declare _requestId: number;
     declare _timeoutId: number;
@@ -84,6 +85,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._savingOverview = false;
         this._historyOpen = false;
         this._historyRange = 0;
+        this._tokenTab = '';
         this._cancellable = null;
         this._requestId = 0;
         this._timeoutId = 0;
@@ -540,8 +542,13 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             // The core hands over an ordered list of sections, each naming its
             // own kind; one builder per kind draws it. A new section in the
             // core appears here with no edit to this file.
-            for (const section of row.panel || [])
-                this._content.add_child(this._section(section));
+            const tabs = row.token_tabs ?? [];
+            const active = tabs.find(tab => tab.value === this._tokenTab) ?? tabs[0];
+            for (const section of row.panel || []) {
+                const tabbed = tabs.some(tab => tab.value === section.id);
+                if (!tabbed || section.id === active?.value)
+                    this._content.add_child(this._section(section, tabbed ? tabs : []));
+            }
 
             this._content.add_child(this._pinSection());
         }
@@ -844,9 +851,29 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         }
     }
 
-    _section(section: Panel.Section): St.BoxLayout {
+    _section(section: Panel.Section, tabs: Panel.TokenTab[]): St.BoxLayout {
         const box_ = box(true, {style_class: 'tokengauge-section', x_expand: true});
-        box_.add_child(label(section.title, 'tokengauge-section-title'));
+        const active = tabs.find(tab => tab.value === section.id);
+        if (active) {
+            const strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
+            strip.add_child(label(active.heading, 'tokengauge-section-title'));
+            strip.add_child(spacer());
+            for (const tab of tabs) {
+                const button = new St.Button({
+                    style_class: tab === active ? 'tokengauge-tab tokengauge-tab-active' : 'tokengauge-tab',
+                    label: tab.label,
+                    can_focus: true,
+                });
+                button.connect('clicked', () => {
+                    this._tokenTab = tab.value;
+                    this._render();
+                });
+                strip.add_child(button);
+            }
+            box_.add_child(strip);
+        } else {
+            box_.add_child(label(section.title, 'tokengauge-section-title'));
+        }
         if (section.note)
             box_.add_child(label(section.note, 'tokengauge-dim tokengauge-section-note'));
         for (const row of section.rows) {

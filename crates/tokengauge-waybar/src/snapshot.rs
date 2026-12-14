@@ -166,10 +166,14 @@ pub(crate) fn json_snapshot(
                 // The panel layout, resolved once in the core. Every frontend
                 // that draws a panel walks this list rather than deciding its
                 // own section order, labels and number formatting.
+                let panel = tokengauge_core::panel_spec(r, &config.panel);
+                map.insert(
+                    "token_tabs".into(),
+                    serde_json::json!(tokengauge_core::panel::token_tabs(&panel)),
+                );
                 map.insert(
                     "panel".into(),
-                    serde_json::to_value(tokengauge_core::panel_spec(r, &config.panel))
-                        .unwrap_or_default(),
+                    serde_json::to_value(panel).unwrap_or_default(),
                 );
                 // The second screen: every range resolved, so switching one is
                 // a click in an open pane rather than another `--json`.

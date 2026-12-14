@@ -39,6 +39,12 @@ export interface SectionRow {
     tooltip: string;
 }
 
+export interface TokenTab {
+    value: string;
+    label: string;
+    heading: string;
+}
+
 export interface Section {
     id: string;
     title: string;
@@ -142,6 +148,7 @@ export interface Row {
     updated: string | null;
     bar: Bar;
     panel: Section[];
+    token_tabs?: TokenTab[];
     history: HistoryPanel;
     refresh_hint: string;
     bar_tooltip: BarTooltip;

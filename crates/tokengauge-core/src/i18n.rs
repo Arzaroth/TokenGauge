@@ -236,6 +236,12 @@ const FRENCH: &[(&str, &str)] = &[
     ("STATUS", "ÉTAT"),
     ("LIMITS", "LIMITES"),
     ("COST", "COÛT"),
+    ("Day", "Jour"),
+    ("Model", "Modèle"),
+    ("Device", "Appareil"),
+    ("TOKENS · 7 DAYS", "TOKENS · 7 JOURS"),
+    ("TOKENS · THIS MONTH", "TOKENS · CE MOIS"),
+    ("Next token breakdown", "Ventilation suivante des tokens"),
     ("TOKENS BY DAY", "TOKENS PAR JOUR"),
     (
         "TOKENS BY MODEL · THIS MONTH",

@@ -266,13 +266,43 @@ fn render_sidebar(frame: &mut Frame, area: Rect, state: &mut AppState) {
     frame.render_stateful_widget(list, area, &mut list_state);
 }
 
+fn select_token_tab(spec: &mut Vec<Section>, preferred: &str) {
+    let tabs = tokengauge_core::panel::token_tabs(spec);
+    let Some(active) = tokengauge_core::panel::selected_token_tab(&tabs, preferred) else {
+        return;
+    };
+    spec.retain_mut(|section| {
+        if !tabs.iter().any(|tab| tab.value == section.id) {
+            return true;
+        }
+        if section.id != tabs[active].value {
+            return false;
+        }
+        let labels = tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                if index == active {
+                    format!("[{}]", tab.label)
+                } else {
+                    tab.label.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("  ");
+        section.title = format!("t  {labels}   {}", tabs[active].heading);
+        true
+    });
+}
+
 fn render_detail(frame: &mut Frame, area: Rect, state: &mut AppState) {
     let row = &state.rows[state.active_tab];
     let title = detail_title_line(row);
     // The core resolves the whole panel: which sections exist, in what order,
     // and every string in them. This frontend picks a shape per kind and loops,
     // so a section added in panel.rs reaches the terminal with no edit here.
-    let spec = panel_spec(row, &state.panel);
+    let mut spec = panel_spec(row, &state.panel);
+    select_token_tab(&mut spec, state.token_tab);
 
     let mut block = Block::default()
         .borders(Borders::ALL)
@@ -281,6 +311,13 @@ fn render_detail(frame: &mut Frame, area: Rect, state: &mut AppState) {
         .border_style(Style::default().fg(dim()));
     let inner = block.inner(area);
     let total: u16 = spec.iter().map(|s| section_height(s, inner.width)).sum();
+    if std::mem::take(&mut state.reveal_tokens) {
+        state.detail_offset = spec
+            .iter()
+            .take_while(|s| s.id != state.token_tab)
+            .map(|s| section_height(s, inner.width))
+            .sum();
+    }
     let window = scroll_window(total, inner.height, state.detail_offset);
     state.detail_offset = window.offset;
     state.detail_page = inner.height.max(1);
@@ -977,6 +1014,7 @@ fn render_help_popup(frame: &mut Frame, area: Rect) {
         binding_line("h / l", tr("select prev / next provider"), key, desc),
         binding_line("o", tr("Overview"), key, desc),
         binding_line("x", tr("Start session"), key, desc),
+        binding_line("t", tr("Next token breakdown"), key, desc),
         binding_line("g / G", tr("first / last provider"), key, desc),
         binding_line(
             "J / K",

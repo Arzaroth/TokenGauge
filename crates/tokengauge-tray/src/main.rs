@@ -234,6 +234,7 @@ mod gui {
         shared: Arc<Mutex<Snapshot>>,
         action_tx: mpsc::Sender<Action>,
         selected: usize,
+        token_tab: &'static str,
         settings_open: bool,
         /// The history screen, and which range it is showing. A second screen
         /// over the panel like the settings pane: exactly one of the three is
@@ -350,6 +351,7 @@ mod gui {
                 shared,
                 action_tx,
                 selected: 0,
+                token_tab: "",
                 settings_open: false,
                 history_open: false,
                 history_range: 0,
@@ -758,17 +760,38 @@ mod gui {
                     }
                 });
 
+                let tabs = tokengauge_core::panel::token_tabs(&row.panel);
+                let active = tokengauge_core::panel::selected_token_tab(&tabs, self.token_tab)
+                    .map(|index| tabs[index]);
                 for section in &row.panel {
+                    let tabbed = tabs.iter().any(|tab| tab.value == section.id);
+                    if tabbed && active.is_some_and(|tab| tab.value != section.id) {
+                        continue;
+                    }
                     ui.add_space(10.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(section.title.as_str())
-                                .small()
-                                .strong()
-                                .color(SUB),
-                        )
-                        .wrap(),
-                    );
+                    if let Some(selected) = active.filter(|_| tabbed) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(selected.heading).small().strong().color(SUB));
+                            for tab in &tabs {
+                                if ui
+                                    .selectable_label(tab.value == selected.value, tab.label)
+                                    .clicked()
+                                {
+                                    self.token_tab = tab.value;
+                                }
+                            }
+                        });
+                    } else {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(section.title.as_str())
+                                    .small()
+                                    .strong()
+                                    .color(SUB),
+                            )
+                            .wrap(),
+                        );
+                    }
                     if let Some(note) = &section.note {
                         ui.add(
                             egui::Label::new(RichText::new(note.as_str()).small().color(SUB))

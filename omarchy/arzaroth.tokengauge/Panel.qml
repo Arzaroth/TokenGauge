@@ -44,6 +44,10 @@ Panel {
   // The panel layout comes from the core, already ordered and formatted, so
   // this file decides how a section looks and never what is in one.
   readonly property var sections: provider && Array.isArray(provider.panel) ? provider.panel : []
+  property string preferredTokenTab: ""
+  readonly property var tokenTabs: provider && Array.isArray(provider.token_tabs) ? provider.token_tabs : []
+  readonly property int tokenIndex: Math.max(0, tokenTabs.findIndex(tab => tab.value === preferredTokenTab))
+  readonly property var tokenTab: tokenTabs[tokenIndex] || null
   readonly property var headline: {
     // Several credentials and none of them active: the core leaves the row's
     // own figures empty, and the headline must not borrow another plan's.
@@ -139,6 +143,16 @@ Panel {
     if (url === "") return
     if (bar) bar.run("xdg-open " + JSON.stringify(url))
     else Quickshell.execDetached(["xdg-open", url])
+  }
+
+  function revealTokenTab() {
+    for (var i = 0; i < detailSections.count; i++) {
+      var item = detailSections.itemAt(i)
+      if (item && item.tabbed && item.visible) {
+        panelFlick.contentY = Math.min(item.y, Math.max(0, panelFlick.contentHeight - panelFlick.height))
+        return
+      }
+    }
   }
 
   function selectHistoryRange(index) {
@@ -601,6 +615,10 @@ Panel {
       onTextKey: function(t) {
         if (t === "r" || t === "R") usage.refreshNow()
         else if (root.showPanel && t === "o" && root.providers.length > 1) root.togglePanelOption("overview")
+        else if (root.showPanel && !root.overview && t === "t" && root.tokenTab) {
+          root.preferredTokenTab = root.tokenTabs[(root.tokenIndex + 1) % root.tokenTabs.length].value
+          Qt.callLater(root.revealTokenTab)
+        }
         else if (root.showPanel && t === "x" && root.provider && root.provider.can_launch) usage.launch(root.provider.provider)
         else if (t === ",") root.openScreen(root.settingsOpen ? "panel" : "settings")
         // `.` next to `,`: h and l already move between providers, so the
@@ -975,12 +993,15 @@ Panel {
           // its own kind, and each kind has exactly one delegate below. A new
           // section in the core appears here with no edit to this file.
           Repeater {
+            id: detailSections
             model: root.sections
 
             Column {
+              id: section
               required property var modelData
+              readonly property bool tabbed: root.tokenTabs.some(tab => tab.value === modelData.id)
               width: parent ? parent.width : 0
-              visible: root.showPanel && !root.overview
+              visible: root.showPanel && !root.overview && (!tabbed || (root.tokenTab && root.tokenTab.value === modelData.id))
               height: visible ? implicitHeight : 0
               spacing: modelData.kind === "meters" ? Style.space(10)
                      : modelData.kind === "bars" ? Style.space(4)
@@ -990,12 +1011,28 @@ Panel {
                 width: parent.width
                 spacing: Style.space(2)
 
-                PanelSectionHeader {
+                RowLayout {
                   width: parent.width
-                  text: parent.parent.modelData.title
-                  foreground: root.foreground
-                  fontFamily: root.fontFamily
-                  wrapMode: Text.WordWrap
+                  spacing: Style.space(8)
+
+                  PanelSectionHeader {
+                    Layout.fillWidth: true
+                    text: section.tabbed && root.tokenTab ? root.tokenTab.heading : section.modelData.title
+                    foreground: root.foreground
+                    fontFamily: root.fontFamily
+                    wrapMode: Text.WordWrap
+                  }
+
+                  ButtonGroup {
+                    visible: section.tabbed
+                    options: section.tabbed ? root.tokenTabs : []
+                    value: root.tokenTab ? root.tokenTab.value : ""
+                    foreground: root.foreground
+                    fontFamily: root.fontFamily
+                    fontSize: Style.font.caption
+                    spacing: Style.space(4)
+                    onChanged: function(value) { root.preferredTokenTab = value }
+                  }
                 }
 
                 Text {

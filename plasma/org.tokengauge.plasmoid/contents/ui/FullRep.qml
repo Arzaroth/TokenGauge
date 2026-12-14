@@ -33,6 +33,9 @@ Item {
     }
 
     readonly property var row: root.rows.length > 0 ? root.rows[root.selectedIndex] : null
+    property string preferredTokenTab: ""
+    readonly property var tokenTabs: row && Array.isArray(row.token_tabs) ? row.token_tabs : []
+    readonly property var tokenTab: tokenTabs.find(tab => tab.value === preferredTokenTab) || tokenTabs[0] || null
     readonly property var history: full.row && full.row.history ? full.row.history : null
     readonly property var historySeries: full.history && Array.isArray(full.history.series)
                                          && full.history.series.length > 0
@@ -626,19 +629,33 @@ Item {
                     model: full.row && Array.isArray(full.row.panel) ? full.row.panel : []
 
                     ColumnLayout {
-                        visible: full.showPanel
+                        id: section
                         required property var modelData
+                        readonly property bool tabbed: full.tokenTabs.some(tab => tab.value === modelData.id)
+                        visible: full.showPanel && (!tabbed || (full.tokenTab && full.tokenTab.value === modelData.id))
                         Layout.fillWidth: true
                         spacing: modelData.kind === "meters" ? Kirigami.Units.smallSpacing : 1
 
                         Kirigami.Separator { Layout.fillWidth: true }
-                        PlasmaComponents.Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            text: modelData.title
-                            font.bold: true
-                            opacity: 0.85
-                            wrapMode: Text.WordWrap
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: section.tabbed && full.tokenTab ? full.tokenTab.heading : section.modelData.title
+                                font.bold: true
+                                opacity: 0.85
+                                wrapMode: Text.WordWrap
+                            }
+                            Repeater {
+                                model: section.tabbed ? full.tokenTabs : []
+                                PlasmaComponents.ToolButton {
+                                    required property var modelData
+                                    text: modelData.label
+                                    checked: !!full.tokenTab && full.tokenTab.value === modelData.value
+                                    onClicked: full.preferredTokenTab = modelData.value
+                                }
+                            }
                         }
                         PlasmaComponents.Label {
                             Layout.fillWidth: true

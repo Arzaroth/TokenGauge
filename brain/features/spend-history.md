@@ -7,7 +7,8 @@ the limit gauges. Rules not to regress: `CLAUDE.md` ("History is a second
 screen, and the store is not sync's").
 
 For [Local](local-usage.md), `history::build_series` scales each bar by its
-token count and keeps the dollar total at zero. `HistoryPanel.notes` identifies
+token count. The panel displays `HistorySeries.token_summary` with total
+tokens and the mean per completed step. `HistoryPanel.notes` identifies
 the unit for all three ranges.
 
 ## The data was already there
@@ -65,9 +66,9 @@ which is never one request, so a tier is nothing it could apply
 A normal fetch covers the current month and the last seven days.
 `cost::read_history` reaches back through the store's retention period.
 `sync::backfill` saves this history on the first fetch and writes
-`tokengauge-backfilled` even if it finds no events. A marker with a `local`
-line covers the Local readers too. Enabling Local after an earlier backfill
-triggers one more deep read.
+`tokengauge-backfilled` even if it finds no events. The marker records
+`cloud` and `local` coverage separately. Legacy timestamps cover cloud
+readers only. Enabling a missing group triggers one more deep read.
 
 When a transcript exists but cannot be read, `TranscriptRead.gaps` records it.
 The store merges the available data and defers the next attempt for an hour

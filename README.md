@@ -182,6 +182,11 @@ grok = ""
 
 ## Local usage
 
+If fleet sync is enabled, it shares Local model names and token counts by
+default. For machine-only tracking, set `local = false` under
+`[sync.providers]` **before enabling Local**. The first refresh can publish
+existing history immediately.
+
 Run `tokengauge --set-provider local=true` or set `local = true` under
 `[providers]`. Leave `ccusage_enabled = true` and use `cost_source = "auto"`
 or `"native"` for transcript tracking.
@@ -190,8 +195,7 @@ TokenGauge identifies self-hosted sessions by the runtime recorded in Pi,
 Codex or OpenCode. Recognized IDs include Ollama, LM Studio, llama.cpp,
 vLLM and Omarchy's local and shared runtimes. Custom provider IDs may go
 unrecognized. Local shows tokens by day and model, with history scaled by
-tokens. Local usage adds no API charges. To exclude it from fleet sync, set
-`local = false` under `[sync.providers]`.
+tokens. Local usage adds no API charges.
 
 Use your model manager to install, start, stop or share models.
 

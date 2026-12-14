@@ -196,6 +196,7 @@ label = "laptop"
 retention_days = 20
 [sync.providers]
 codex = false
+local = false
 [sync.s3]
 endpoint = "https://s3.example.com"
 bucket = "fleet"
@@ -226,7 +227,10 @@ prefix = "tg"
         assert_eq!(json["key"], key.display());
         assert_eq!(json["transport"], "s3");
         assert_eq!(json["retention_days"], 20);
-        assert_eq!(json["providers"], serde_json::json!({"codex": false}));
+        assert_eq!(
+            json["providers"],
+            serde_json::json!({"codex": false, "local": false})
+        );
         assert_eq!(json["s3"]["bucket"], "fleet");
         assert_eq!(json["s3_credentials"]["access_key_id"], "AKID");
         let text = json.to_string();
@@ -263,6 +267,7 @@ prefix = "tg"
         assert_eq!(sync.label, "desktop");
         assert_eq!(sync.retention_days, 20);
         assert_eq!(sync.providers.codex, Some(false));
+        assert_eq!(sync.providers.local, Some(false));
         assert_eq!(sync.s3.bucket, "fleet");
         assert_eq!(sync.s3.prefix, "tg");
         assert!(sync.s3.access_key_id.is_empty());

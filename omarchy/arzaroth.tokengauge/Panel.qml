@@ -707,20 +707,6 @@ Panel {
               Row {
                 spacing: Style.space(4)
                 PanelActionButton {
-                  iconText: "󰕮"
-                  tooltipText: (root.overview ? usage.t("Details") : usage.t("Overview")) + "  o"
-                  visible: root.showPanel && root.providers.length > 1
-                  foreground: root.overview ? Commons.Color.accent : root.foreground
-                  onClicked: root.togglePanelOption("overview")
-                }
-                PanelActionButton {
-                  visible: root.showPanel && !root.overview && !!root.provider && !!root.provider.can_launch
-                  iconText: ""
-                  tooltipText: usage.t("Start session") + "  x"
-                  foreground: root.foreground
-                  onClicked: usage.launch(root.provider.provider)
-                }
-                PanelActionButton {
                   opacity: headerHover.hovered || activeFocus ? 1 : 0
                   iconText: "󰑐"
                   tooltipText: root.provider && root.provider.refresh_hint
@@ -762,6 +748,20 @@ Panel {
                   hoverColor: root.foreground
                   fontFamily: root.fontFamily
                   onClicked: usage.addRemudaAccount()
+                }
+                PanelActionButton {
+                  iconText: "󰕮"
+                  tooltipText: (root.overview ? usage.t("Details") : usage.t("Overview")) + "  o"
+                  visible: root.showPanel && root.providers.length > 1
+                  foreground: root.overview ? Commons.Color.accent : root.foreground
+                  onClicked: root.togglePanelOption("overview")
+                }
+                PanelActionButton {
+                  visible: root.showPanel && !root.overview && !!root.provider && !!root.provider.can_launch
+                  iconText: ""
+                  tooltipText: usage.t("Start session") + "  x"
+                  foreground: root.foreground
+                  onClicked: usage.launch(root.provider.provider)
                 }
                 PanelActionButton {
                   iconText: "󰒓"

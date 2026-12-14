@@ -338,16 +338,6 @@ Item {
                 Layout.fillWidth: true
             }
             PlasmaComponents.ToolButton {
-                visible: root.rows.length > 1 && (full.overview || full.showPanel)
-                icon.name: "view-list-details"
-                display: QQC2.AbstractButton.IconOnly
-                text: full.overview ? root.t("Details") : root.t("Overview")
-                checked: full.overview
-                onClicked: root.setPanel("overview", full.overview ? "false" : "true")
-                QQC2.ToolTip.text: text
-                QQC2.ToolTip.visible: hovered
-            }
-            PlasmaComponents.ToolButton {
                 opacity: headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "view-refresh"
                 display: QQC2.AbstractButton.IconOnly
@@ -394,6 +384,16 @@ Item {
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.delay: 300
+            }
+            PlasmaComponents.ToolButton {
+                visible: root.rows.length > 1 && (full.overview || full.showPanel)
+                icon.name: "view-list-details"
+                display: QQC2.AbstractButton.IconOnly
+                text: full.overview ? root.t("Details") : root.t("Overview")
+                checked: full.overview
+                onClicked: root.setPanel("overview", full.overview ? "false" : "true")
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
             }
             PlasmaComponents.ToolButton {
                 icon.name: "configure"

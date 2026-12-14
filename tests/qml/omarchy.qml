@@ -10,7 +10,15 @@ Item {
     Check { id: check; name: "omarchy" }
     Widget.Usage { id: usage }
 
-    Component.onCompleted: check.run("fixtures/panel.json", function (panelJson) {
+    property string panelJson
+    property var recorded
+    property var overview
+    Component.onCompleted: check.run("fixtures/panel.json", function (json) {
+        panelJson = json
+        return startChecks()
+    })
+
+    function startChecks() {
         // Before any answer, no snapshot and no rows - the widget draws its
         // empty state rather than indexing into nothing.
         check.equal("no snapshot yet", usage.snapshot, null)
@@ -38,7 +46,7 @@ Item {
         // Against the recording rather than literals, for the same reason the
         // version is: adding a provider moved `allProviders` from 5 to 6 and
         // turned this suite red over a number no reader of it can act on.
-        var recorded = JSON.parse(panelJson)
+        recorded = JSON.parse(panelJson)
         check.equal("the snapshot landed", usage.rows.length, recorded.rows.length)
         check.equal("the first row is the pinned one", usage.primary, recorded.primary)
         check.equal("the provider list is the full one",
@@ -133,21 +141,27 @@ Item {
         check.equal("switch before the command answers", usage.panelOptions.overview, true)
         var save = Registry.find("overview=true")
         check.ok("saving overview in the background", save !== null)
-        var overview = JSON.parse(panelJson)
+        overview = JSON.parse(panelJson)
         overview.panel_options.overview = true
         usage.setPanel("overview", "false")
         check.equal("switch back while saving", usage.panelOptions.overview, false)
         check.equal("only one save in flight", Registry.find("overview=false"), null)
         save.answer(JSON.stringify(overview), "", 0)
         check.equal("the first reply cannot switch views", usage.panelOptions.overview, false)
-        usage.saveOverview()
+        return confirmQueuedView
+    }
+
+    function confirmQueuedView() {
         Registry.find("overview=false").answer(panelJson, "", 0)
         check.equal("latest choice saved", usage.pendingOverview, null)
         Registry.clear()
         usage.setPanel("overview", "true")
         usage.setPanel("overview", "false")
         Registry.find("overview=true").answer("", "snapshot failed", 1)
-        usage.saveOverview()
+        return confirmRetry
+    }
+
+    function confirmRetry() {
         var restore = Registry.find("overview=false")
         check.ok("write the queued choice even if the previous snapshot failed", restore !== null)
         if (restore) restore.answer(panelJson, "", 0)
@@ -164,7 +178,10 @@ Item {
         check.equal("a busy snapshot cannot block a switch", usage.panelOptions.overview, true)
         check.equal("no concurrent write", Registry.find("overview=true"), null)
         refresh.answer(panelJson, "", 0)
-        usage.saveOverview()
+        return queuePin
+    }
+
+    function queuePin() {
         usage.setPrimary("codex")
         check.equal("queue pin during save", Registry.find("--set-primary"), null)
         usage.launch("Claude")
@@ -173,7 +190,10 @@ Item {
         start.answer("", "", 0)
         Registry.find("overview=true").answer(JSON.stringify(overview), "", 0)
         check.equal("queued choice confirmed", usage.panelOptions.overview, true)
-        usage.savePending()
+        return confirmPin
+    }
+
+    function confirmPin() {
         var pinAfterSave = Registry.find("--set-primary")
         check.ok("pin runs after the view save", pinAfterSave !== null)
         if (pinAfterSave) pinAfterSave.answer(JSON.stringify(overview), "", 0)
@@ -232,5 +252,5 @@ Item {
             check.equal("and the last good snapshot stays",
                         usage.rows.length, recorded.rows.length)
         }
-    })
+    }
 }

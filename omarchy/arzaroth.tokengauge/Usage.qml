@@ -35,16 +35,23 @@ Item {
   // needs the full list to draw a switch for each.
   readonly property var allProviders: snapshot && Array.isArray(snapshot.providers) ? snapshot.providers : []
   readonly property var providerCatalog: snapshot && Array.isArray(snapshot.provider_catalog) ? snapshot.provider_catalog : []
-  readonly property string primary: snapshot ? String(snapshot.primary || "") : ""
+  readonly property string primary: {
+    var name = pendingPrimary || savingPrimary || savedPrimary || (snapshot && snapshot.primary) || ""
+    return name === "highest" ? "" : name
+  }
   // An older binary carries no `panel_options`; its panel is drawn with the
   // defaults, so that is what the switches show.
   property var pendingOverview: null
   property var savingOverview: null
   property string pendingPrimary: ""
+  property string savingPrimary: ""
+  property string savedPrimary: ""
+  property var savedOverview: null
+  property var pendingSettings: ({})
   readonly property var panelOptions: {
     var o = snapshot && snapshot.panel_options ? snapshot.panel_options : {}
     return {
-      overview: pendingOverview !== null ? pendingOverview : o.overview === true,
+      overview: pendingOverview !== null ? pendingOverview : savedOverview !== null ? savedOverview : o.overview === true,
       active_credential_only: o.active_credential_only === true,
       plans_total: o.plans_total === "absolute" ? "absolute" : "weighted",
       split_bars: o.split_bars !== false,
@@ -187,7 +194,7 @@ Item {
   }
 
   function setPrimary(name) {
-    pendingPrimary = name
+    pendingPrimary = name.toLowerCase()
     savePending()
   }
 
@@ -196,10 +203,20 @@ Item {
     if (pendingOverview !== null) {
       saveOverview()
     } else if (pendingPrimary !== "") {
-      var name = pendingPrimary
+      savingPrimary = pendingPrimary
       pendingPrimary = ""
-      action("--set-primary " + shellQuote(name))
+      savePreference("--set-primary " + shellQuote(savingPrimary))
+    } else {
+      var key = Object.keys(pendingSettings)[0]
+      if (!key) return
+      var value = pendingSettings[key]
+      delete pendingSettings[key]
+      action("--set-panel " + shellQuote(key + "=" + value))
     }
+  }
+
+  function savePreference(flag) {
+    run(shellQuote(binary) + " " + flag + " && { " + shellQuote(binary) + " --json || :; }")
   }
 
   function launch(provider) {
@@ -221,13 +238,14 @@ Item {
       saveOverview()
       return
     }
-    action("--set-panel " + shellQuote(key + "=" + value))
+    pendingSettings[key] = value
+    savePending()
   }
 
   function saveOverview() {
     if (pendingOverview === null || loading || snapshotProcess.running) return
     savingOverview = pendingOverview
-    action("--set-panel " + shellQuote("overview=" + savingOverview))
+    savePreference("--set-panel " + shellQuote("overview=" + savingOverview))
   }
 
   // `--sync-setup` returns as soon as it has spawned a terminal, so the
@@ -259,9 +277,15 @@ Item {
       root.updating = false
       if (exitCode !== 0 && root.lastError === "")
         root.lastError = "tokengauge-waybar exited " + exitCode
+      if (exitCode === 0 && root.savingOverview !== null)
+        root.savedOverview = root.savingOverview
+      if (exitCode === 0 && root.savingPrimary !== "")
+        root.savedPrimary = root.savingPrimary
+      root.reconcile()
+      root.savingPrimary = ""
       if (root.savingOverview === root.pendingOverview) root.pendingOverview = null
       root.savingOverview = null
-      if (root.pendingOverview !== null || root.pendingPrimary !== "") Qt.callLater(root.savePending)
+      if (root.pendingOverview !== null || root.pendingPrimary !== "" || Object.keys(root.pendingSettings).length) Qt.callLater(root.savePending)
     }
 
     stdout: StdioCollector {
@@ -278,6 +302,12 @@ Item {
     }
   }
 
+  function reconcile() {
+    if (!snapshot) return
+    if (snapshot.panel_options && snapshot.panel_options.overview === savedOverview) savedOverview = null
+    if (String(snapshot.primary || "highest").toLowerCase() === savedPrimary) savedPrimary = ""
+  }
+
   function parse(text) {
     var raw = String(text || "").trim()
     if (raw === "") return
@@ -285,6 +315,7 @@ Item {
       var parsed = JSON.parse(raw)
       if (parsed && typeof parsed === "object") {
         root.snapshot = parsed
+        root.reconcile()
         root.lastError = ""
         root.revision++
       }

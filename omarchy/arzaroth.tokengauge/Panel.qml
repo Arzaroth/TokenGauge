@@ -866,7 +866,10 @@ Panel {
               spacing: Style.space(6)
               HoverHandler {
                 id: rowHover
-                onHoveredChanged: if (hovered) root.keyboardSelection = false
+                onHoveredChanged: if (hovered && root.overview) {
+                  root.selectProvider(summary.index)
+                  root.keyboardSelection = true
+                }
               }
               Rectangle { width: parent.width; height: 1; color: root.track }
 

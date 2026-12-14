@@ -431,13 +431,18 @@ fn main() -> Result<()> {
         Action::Json => emit_json(&config),
         Action::Launch(mut provider) => {
             if provider.is_empty() {
-                let (rows, _) = rows_from_cache(&config);
-                let idx = selected_provider_for_tooltip(&config, &rows).unwrap_or(0);
-                provider = rows
-                    .get(idx)
-                    .ok_or_else(|| anyhow::anyhow!("no selected provider"))?
-                    .provider
-                    .clone();
+                let (rows, errors) = rows_from_cache(&config);
+                let key = resolved_selection_key(&config, &rows, &errors).unwrap_or_default();
+                let mut names = rows
+                    .iter()
+                    .map(|r| &r.provider)
+                    .chain(errors.iter().map(|e| &e.provider));
+                provider = names
+                    .clone()
+                    .find(|name| name.eq_ignore_ascii_case(&key))
+                    .or_else(|| names.next())
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("no selected provider"))?;
             }
             config.launch.start(&provider)
         }

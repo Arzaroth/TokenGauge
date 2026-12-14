@@ -7,8 +7,9 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import qs.Ui as Ui
 
-Panel {
+Ui.Panel {
   id: root
   moduleName: "arzaroth.tokengauge"
   ipcTarget: "arzaroth.tokengauge"

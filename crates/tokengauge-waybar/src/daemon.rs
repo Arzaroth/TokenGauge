@@ -790,6 +790,7 @@ mod tests {
             update: Default::default(),
             credentials: tokengauge_core::CredentialsConfig::off(),
             panel: Default::default(),
+            launch: Default::default(),
             unknown: Default::default(),
         }
     }

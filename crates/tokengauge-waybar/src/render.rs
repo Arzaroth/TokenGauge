@@ -220,7 +220,11 @@ pub(crate) fn render_output(
     } else {
         format!("   {text_inner}")
     };
-    let selected = selected_provider_for_tooltip(config, rows);
+    let selected = if config.panel.overview {
+        None
+    } else {
+        selected_provider_for_tooltip(config, rows)
+    };
     let tooltip_rows: Vec<&ProviderRow> = match selected {
         Some(idx) => vec![&rows[idx]],
         None => rows.iter().collect(),
@@ -475,7 +479,24 @@ pub(crate) fn format_tooltip_with_errors(
 ) -> String {
     let cards: Vec<String> = rows
         .iter()
-        .map(|row| format_provider_card(row, options))
+        .map(|row| {
+            if !options.overview || rows.len() == 1 {
+                return format_provider_card(row, options);
+            }
+            let mut lines = vec![format_header(row)];
+            for line in tokengauge_core::panel::overview(row) {
+                lines.push(format!(
+                    "<span foreground=\"{}\">{}</span>",
+                    tone_color(line.tone),
+                    pango_escape(&line.text(14))
+                ));
+            }
+            lines.push(pango_escape(&tokengauge_core::refresh_hint(
+                row.updated_iso.as_deref(),
+                tokengauge_core::now_ms(),
+            )));
+            format!("<tt>{}</tt>", lines.join("\n"))
+        })
         .chain(errors.iter().map(format_error_card))
         .collect();
     let cards_refs: Vec<&str> = cards.iter().map(String::as_str).collect();

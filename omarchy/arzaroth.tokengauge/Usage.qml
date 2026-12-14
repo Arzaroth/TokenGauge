@@ -41,6 +41,7 @@ Item {
   readonly property var panelOptions: {
     var o = snapshot && snapshot.panel_options ? snapshot.panel_options : {}
     return {
+      overview: o.overview === true,
       active_credential_only: o.active_credential_only === true,
       plans_total: o.plans_total === "absolute" ? "absolute" : "weighted",
       split_bars: o.split_bars !== false,
@@ -184,6 +185,10 @@ Item {
 
   function setPrimary(name) {
     action("--set-primary " + shellQuote(name))
+  }
+
+  function launch(provider) {
+    action("--launch=" + shellQuote(String(provider)))
   }
 
   function setPanel(key, value) {

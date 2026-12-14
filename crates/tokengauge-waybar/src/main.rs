@@ -58,6 +58,9 @@ pub struct Args {
     /// sheet.
     #[arg(long, value_enum)]
     open: Option<OpenTarget>,
+    /// Start a session for a provider, defaulting to the bar selection.
+    #[arg(long, num_args=0..=1, default_missing_value="")]
+    launch: Option<String>,
     /// Print a diagnostic checklist (deps, config, cache, providers, waybar wiring).
     #[arg(long)]
     doctor: bool,
@@ -251,6 +254,7 @@ enum Action {
     PanelOpened,
     Rotate(RotateDir),
     Open(OpenTarget),
+    Launch(String),
     /// `--waybar`: emit one waybar payload and exit.
     Bar,
     /// No action flag: the table for a terminal.
@@ -334,6 +338,9 @@ impl Action {
         }
         if let Some(dir) = args.rotate {
             add!("--rotate", Action::Rotate(dir));
+        }
+        if let Some(provider) = &args.launch {
+            add!("--launch", Action::Launch(provider.clone()));
         }
         if let Some(target) = args.open {
             add!("--open", Action::Open(target));
@@ -422,6 +429,18 @@ fn main() -> Result<()> {
             Ok(())
         }
         Action::Json => emit_json(&config),
+        Action::Launch(mut provider) => {
+            if provider.is_empty() {
+                let (rows, _) = rows_from_cache(&config);
+                let idx = selected_provider_for_tooltip(&config, &rows).unwrap_or(0);
+                provider = rows
+                    .get(idx)
+                    .ok_or_else(|| anyhow::anyhow!("no selected provider"))?
+                    .provider
+                    .clone();
+            }
+            config.launch.start(&provider)
+        }
         Action::SetProvider(spec) => handle_set_provider(&config_path, &spec),
         Action::SetPrimary(name) => handle_set_primary(&config, &config_path, &name),
         Action::SetPanel(spec) => handle_set_panel(&config, &config_path, &spec),
@@ -895,6 +914,7 @@ mod tests {
             update: Default::default(),
             credentials: tokengauge_core::CredentialsConfig::off(),
             panel: Default::default(),
+            launch: Default::default(),
             unknown: Default::default(),
         }
     }

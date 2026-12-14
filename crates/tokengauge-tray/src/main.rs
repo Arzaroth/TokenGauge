@@ -118,6 +118,8 @@ mod gui {
         /// itself. The weekly one went with the tooltip that re-derived it.
         session_used: Option<u8>,
         panel: Vec<Section>,
+        overview: Vec<tokengauge_core::panel::OverviewLine>,
+        can_launch: bool,
         /// Every range, resolved by the core. The second screen behind the
         /// History button draws one of these and formats none of it.
         history: HistoryPanel,
@@ -165,7 +167,8 @@ mod gui {
         }
     }
 
-    fn to_row(r: &ProviderRow, history: &HistoryInputs, options: &PanelConfig) -> Row {
+    fn to_row(r: &ProviderRow, history: &HistoryInputs, config: &TokenGaugeConfig) -> Row {
+        let options = &config.panel;
         Row {
             provider: r.provider.clone(),
             plan: r.plan_label.clone(),
@@ -178,6 +181,8 @@ mod gui {
             bar_tooltip: tokengauge_core::bar_tooltip(r, options),
             session_used: r.session_used,
             panel: panel_spec(r, options),
+            overview: tokengauge_core::panel::overview(r),
+            can_launch: config.launch.command(&r.provider).is_some(),
             history: history.panel(&r.provider),
         }
     }
@@ -220,6 +225,7 @@ mod gui {
         PanelOpened,
         SetProvider(String, bool),
         SetPrimary(String),
+        Launch(String),
         SetPanel(&'static str, &'static str),
     }
 
@@ -488,6 +494,14 @@ mod gui {
                                     self.history_open = false;
                                 }
                             }
+                            let zone = egui::Rect::from_min_size(
+                                ui.max_rect().min,
+                                egui::vec2(ui.max_rect().width(), 32.),
+                            );
+                            let reveal = ui.rect_contains_pointer(zone)
+                                || self.history_open
+                                || ui.memory(|m| m.focused().is_some());
+                            ui.set_opacity(if reveal { 1. } else { 0. });
                             // No glyph on this one. egui's bundled fonts carry
                             // the gear and the refresh arrow above, but not the
                             // chart emoji, and a tofu box in the header is the
@@ -558,6 +572,8 @@ mod gui {
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.history_pane(ui, row);
                                 }
+                            } else if snap.panel.overview && snap.rows.len() > 1 {
+                                self.overview(ui, &snap);
                             } else {
                                 self.provider_tabs(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
@@ -585,6 +601,98 @@ mod gui {
     }
 
     impl TrayApp {
+        fn start_button(&self, ui: &mut egui::Ui, row: &Row) {
+            if row.can_launch
+                && ui
+                    .small_button(">_")
+                    .on_hover_text(tr("Start session"))
+                    .clicked()
+            {
+                let _ = self.action_tx.send(Action::Launch(row.provider.clone()));
+            }
+        }
+
+        fn overview(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
+            for (index, row) in snap.rows.iter().enumerate() {
+                ui.push_id(index, |ui| {
+                    let zone = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), 30. + row.overview.len() as f32 * 25.),
+                    );
+                    let hover = ui.rect_contains_pointer(zone);
+                    let mut focus = false;
+                    ui.horizontal(|ui| {
+                        let details = ui.button(
+                            RichText::new(tokengauge_core::provider_label(&row.provider)).strong(),
+                        );
+                        focus = details.has_focus();
+                        if details.clicked() {
+                            self.selected = index;
+                            let _ = self.action_tx.send(Action::SetPanel("overview", "false"));
+                        }
+                        if let Some(plan) = &row.plan {
+                            ui.label(RichText::new(plan).small().color(SUB));
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            self.start_button(ui, row);
+                            let pinned = snap.primary.eq_ignore_ascii_case(&row.provider);
+                            if (hover || focus || pinned)
+                                && ui
+                                    .small_button(if pinned { "★" } else { "☆" })
+                                    .on_hover_text(tr("Pin to bar"))
+                                    .clicked()
+                            {
+                                let _ = self.action_tx.send(Action::SetPrimary(if pinned {
+                                    "highest".into()
+                                } else {
+                                    row.provider.to_lowercase()
+                                }));
+                            }
+                        });
+                    });
+                    for line in &row.overview {
+                        ui.horizontal(|ui| {
+                            let color = tone_color(line.tone);
+                            let Some(fraction) = line.fraction else {
+                                ui.label(
+                                    RichText::new(format!("{} {}", line.label, line.value))
+                                        .color(color),
+                                );
+                                return;
+                            };
+                            ui.add_sized([85., 18.], egui::Label::new(&line.label).truncate());
+                            let value = if hover || focus || line.tone == Tone::Critical {
+                                &line.value
+                            } else {
+                                ""
+                            };
+                            ui.add_sized(
+                                [38., 18.],
+                                egui::Label::new(RichText::new(value).color(color)),
+                            );
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2((ui.available_width() - 86.).max(1.), 5.),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(rect, 2., CARD);
+                            let mut filled = rect;
+                            filled.set_width(rect.width() * fraction as f32);
+                            ui.painter().rect_filled(filled, 2., color);
+                            if let Some(marker) = line.marker {
+                                ui.painter().vline(
+                                    rect.left() + rect.width() * marker as f32,
+                                    rect.expand(3.).y_range(),
+                                    (2., SUB),
+                                );
+                            }
+                            ui.label(RichText::new(&line.reset).small().color(SUB));
+                        });
+                    }
+                    ui.separator();
+                });
+            }
+        }
+
         /// One chip per provider. Hidden with a single provider, where a tab
         /// strip is just a label repeating the card header below it.
         fn provider_tabs(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
@@ -592,6 +700,9 @@ mod gui {
                 return;
             }
             ui.horizontal_wrapped(|ui| {
+                if !self.history_open && ui.button(tr("Overview")).clicked() {
+                    let _ = self.action_tx.send(Action::SetPanel("overview", "true"));
+                }
                 for (i, row) in snap.rows.iter().enumerate() {
                     let active = i == self.selected;
                     let chip = egui::Button::new(
@@ -618,6 +729,7 @@ mod gui {
                             .size(16.0)
                             .strong(),
                     );
+                    self.start_button(ui, row);
                     if row.stale {
                         ui.label(RichText::new("stale").small().color(PEACH));
                     }
@@ -1464,7 +1576,7 @@ mod gui {
         let history = HistoryInputs::load(&config);
         let rows = payload_to_rows_with_costs(payloads, &costs)
             .iter()
-            .map(|r| to_row(r, &history, &config.panel))
+            .map(|r| to_row(r, &history, &config))
             .collect();
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
         s.rows = rows;
@@ -1523,7 +1635,7 @@ mod gui {
                     let history = HistoryInputs::load(&config);
                     let rows = payload_to_rows_with_costs(result.payloads, &result.costs)
                         .iter()
-                        .map(|r| to_row(r, &history, &config.panel))
+                        .map(|r| to_row(r, &history, &config))
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.rows = rows;
@@ -1572,7 +1684,8 @@ mod gui {
                     Action::SetProvider(name, enable) => {
                         config_set_oauth_provider(&cfg_path, &name, enable)
                     }
-                    // "highest" is the absence of a pin, not a provider name.
+                    Action::Launch(name) => load_config(Some(cfg_path.clone()))
+                        .and_then(|config| config.launch.start(&name)),
                     Action::SetPrimary(name) => {
                         config_set_primary(&cfg_path, (name != "highest").then_some(name.as_str()))
                     }

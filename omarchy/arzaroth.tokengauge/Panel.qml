@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Effects
 import Quickshell
@@ -55,6 +56,14 @@ Panel {
     return null
   }
   readonly property bool alarming: !!headline && (Number(headline.fraction) || 0) >= 0.9
+
+  readonly property bool overview: showPanel && providers.length > 1 && usage.panelOptions.overview
+  property bool keyboardSelection: false
+
+  function viewDetails(index) {
+    selectProvider(index)
+    usage.setPanel("overview", "false")
+  }
 
   property bool settingsOpen: false
   property bool historyOpen: false
@@ -573,16 +582,25 @@ Panel {
       anchors.fill: parent
 
       onMoveRequested: function(dx, dy) {
+        if (root.overview) {
+          root.keyboardSelection = true
+          root.selectProvider(root.providerIndex + (dy || dx))
+          var item = overviewRows.itemAt(root.providerIndex)
+          if (item) panelFlick.contentY = root.clamp(item.y - Style.space(50), 0, Math.max(0, panelFlick.contentHeight - panelFlick.height))
+          return
+        }
         if (dx !== 0) root.selectProvider(root.providerIndex + dx)
         if (dy !== 0)
           panelFlick.contentY = root.clamp(panelFlick.contentY + dy * Style.space(56), 0,
                                            Math.max(0, panelFlick.contentHeight - panelFlick.height))
       }
-      onActivateRequested: usage.refreshNow()
+      onActivateRequested: root.overview ? root.viewDetails(root.providerIndex) : usage.refreshNow()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t) {
         if (t === "r" || t === "R") usage.refreshNow()
+        else if (root.showPanel && t === "o" && root.providers.length > 1) root.togglePanelOption("overview")
+        else if (root.showPanel && t === "x" && root.provider && root.provider.can_launch) usage.launch(root.provider.provider)
         else if (t === ",") root.openScreen(root.settingsOpen ? "panel" : "settings")
         // `.` next to `,`: h and l already move between providers, so the
         // obvious letter was taken.
@@ -668,12 +686,15 @@ Panel {
           PanelHero {
             visible: !!root.provider
             width: parent.width
-            title: root.provider ? String(root.provider.label || root.provider.provider) : ""
-            meta: root.provider ? String(root.provider.plan_label || "") : ""
+            HoverHandler { id: headerHover }
+            title: root.overview ? usage.t("Overview") : root.provider ? String(root.provider.label || root.provider.provider) : ""
+            meta: !root.overview && root.provider ? String(root.provider.plan_label || "") : ""
             foreground: root.foreground
             fontFamily: root.fontFamily
 
-            iconComponent: Component {
+            iconComponent: root.overview ? null : brandIcon
+            Component {
+              id: brandIcon
               BrandMark {
                 entry: root.provider
                 ink: root.markColor
@@ -684,8 +705,23 @@ Panel {
 
             trailingControl: Component {
               Row {
-                spacing: Style.space(8)
+                spacing: Style.space(4)
                 PanelActionButton {
+                  iconText: "󰕮"
+                  tooltipText: (root.overview ? usage.t("Details") : usage.t("Overview")) + "  o"
+                  visible: root.showPanel && root.providers.length > 1
+                  foreground: root.overview ? Commons.Color.accent : root.foreground
+                  onClicked: root.togglePanelOption("overview")
+                }
+                PanelActionButton {
+                  visible: root.showPanel && !root.overview && !!root.provider && !!root.provider.can_launch
+                  iconText: ""
+                  tooltipText: usage.t("Start session") + "  x"
+                  foreground: root.foreground
+                  onClicked: usage.launch(root.provider.provider)
+                }
+                PanelActionButton {
+                  opacity: headerHover.hovered || activeFocus ? 1 : 0
                   iconText: "󰑐"
                   tooltipText: root.provider && root.provider.refresh_hint
                     ? "Refresh  r\n" + root.provider.refresh_hint
@@ -697,6 +733,7 @@ Panel {
                   onClicked: usage.refreshNow()
                 }
                 PanelActionButton {
+                  opacity: headerHover.hovered || activeFocus || root.historyOpen ? 1 : 0
                   iconText: "󰄨"
                   tooltipText: usage.t("History") + "  ."
                   foreground: root.historyOpen ? Commons.Color.accent : root.dim
@@ -705,6 +742,7 @@ Panel {
                   onClicked: root.openScreen(root.historyOpen ? "panel" : "history")
                 }
                 PanelActionButton {
+                  opacity: headerHover.hovered || activeFocus ? 1 : 0
                   iconText: "󰀉"
                   tooltipText: usage.t("Open remuda") + "  m"
                   visible: usage.remudaServing
@@ -715,6 +753,7 @@ Panel {
                   onClicked: usage.openRemuda()
                 }
                 PanelActionButton {
+                  opacity: headerHover.hovered || activeFocus ? 1 : 0
                   iconText: "󰐕"
                   tooltipText: usage.t("Add an account in remuda") + "  +"
                   visible: usage.remudaServing
@@ -753,7 +792,7 @@ Panel {
           // current.
           Text {
             textFormat: Text.PlainText
-            visible: !!root.provider && root.provider.stale === true
+            visible: !root.overview && !!root.provider && root.provider.stale === true
             width: parent.width
             text: usage.t("Showing last known values")
             color: root.urgent
@@ -776,7 +815,7 @@ Panel {
 
           // ---------- Provider switch ----------
           ButtonGroup {
-            visible: root.providers.length > 1
+            visible: !root.overview && root.providers.length > 1
             width: parent.width
             foreground: root.foreground
             accent: Commons.Color.accent
@@ -793,12 +832,130 @@ Panel {
             onChanged: function(value) { root.selectedProviderId = value }
           }
 
+          Repeater {
+            id: overviewRows
+            model: root.overview ? root.providers : []
+            Column {
+              id: summary
+              required property int index
+              required property var modelData
+              readonly property bool selected: root.keyboardSelection && index === root.providerIndex
+              readonly property bool reveal: rowHover.hovered || selected
+              readonly property bool pinned: usage.primary.toLowerCase() === String(modelData.provider).toLowerCase()
+              width: column.width
+              spacing: Style.space(6)
+              HoverHandler {
+                id: rowHover
+                onHoveredChanged: if (hovered) root.keyboardSelection = false
+              }
+              Rectangle { width: parent.width; height: 1; color: root.track }
+
+              RowLayout {
+                width: parent.width
+                spacing: Style.space(6)
+                BrandMark {
+                  entry: summary.modelData
+                  ink: summary.modelData.mark_color || root.foreground
+                  size: Style.font.title
+                }
+                Text {
+                  Layout.fillWidth: true
+                  textFormat: Text.PlainText
+                  text: (summary.modelData.label || summary.modelData.provider) + (summary.modelData.plan_label ? "  " + summary.modelData.plan_label : "")
+                  color: summary.reveal ? Commons.Color.accent : root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  font.bold: true
+                  elide: Text.ElideRight
+                  TapHandler { onTapped: root.viewDetails(summary.index) }
+                }
+                PanelActionButton {
+                  opacity: summary.reveal || summary.pinned ? 1 : 0
+                  iconText: summary.pinned ? "" : ""
+                  tooltipText: usage.t("Pin to bar")
+                  foreground: summary.pinned ? Commons.Color.accent : root.dim
+                  onClicked: usage.setPrimary(summary.pinned ? "highest" : summary.modelData.provider)
+                }
+                PanelActionButton {
+                  visible: !!summary.modelData.can_launch
+                  iconText: ""
+                  tooltipText: usage.t("Start session") + " · " + summary.modelData.label
+                  foreground: root.foreground
+                  onClicked: usage.launch(summary.modelData.provider)
+                }
+              }
+              Repeater {
+                model: summary.modelData.overview || []
+                RowLayout {
+                  id: line
+                  required property var modelData
+                  readonly property bool metered: modelData.fraction != null
+                  width: summary.width
+                  spacing: Style.space(8)
+                  TapHandler { onTapped: root.viewDetails(summary.index) }
+                  Text {
+                    Layout.preferredWidth: line.metered ? Style.space(86) : -1
+                    Layout.fillWidth: !line.metered
+                    textFormat: Text.PlainText
+                    text: line.modelData.label
+                    color: line.metered ? root.dim : root.toneColor(line.modelData.tone)
+                    elide: Text.ElideRight
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: line.modelData.value
+                    opacity: !line.metered || summary.reveal || line.modelData.tone === "critical" ? 1 : 0
+                    Layout.preferredWidth: line.metered ? Style.space(40) : -1
+                    horizontalAlignment: Text.AlignRight
+                    color: root.toneColor(line.modelData.tone)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+                  Rectangle {
+                    visible: line.metered
+                    Layout.fillWidth: true
+                    implicitHeight: Style.space(4)
+                    radius: height / 2
+                    color: root.track
+                    Rectangle {
+                      width: parent.width * (line.modelData.fraction || 0)
+                      height: parent.height
+                      radius: parent.radius
+                      color: root.toneColor(line.modelData.tone)
+                    }
+                    Rectangle {
+                      visible: line.modelData.marker != null
+                      x: (parent.width - width) * (line.modelData.marker || 0)
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: Style.space(2)
+                      height: Style.space(10)
+                      color: root.dim
+                    }
+                  }
+                  Text {
+                    visible: line.metered
+                    Layout.preferredWidth: Style.space(80)
+                    textFormat: Text.PlainText
+                    text: line.modelData.reset
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+                }
+              }
+            }
+          }
+
           // ---------- Panel sections ----------
           // The core hands over an ordered list of sections; a section knows
           // its own kind, and each kind has exactly one delegate below. A new
           // section in the core appears here with no edit to this file.
           Repeater {
-            model: root.sections
+            model: root.overview ? [] : root.sections
 
             Column {
               required property var modelData

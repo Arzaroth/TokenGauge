@@ -131,6 +131,14 @@ pub(crate) fn json_snapshot(
                         .map(|p| serde_json::Value::from(p.to_string_lossy().into_owned()))
                         .unwrap_or(serde_json::Value::Null),
                 );
+                map.insert(
+                    "overview".into(),
+                    serde_json::json!(tokengauge_core::panel::overview(r)),
+                );
+                map.insert(
+                    "can_launch".into(),
+                    config.launch.command(&r.provider).is_some().into(),
+                );
                 map.insert("glyph".into(), icon.glyph.into());
                 // What the refresh control says on hover. Resolved on every
                 // render like the reset countdowns, for the same reason: the
@@ -244,6 +252,7 @@ pub(crate) fn json_snapshot(
         // already drawn with them; this is only so a toggle reads its state.
         "strings": tokengauge_core::i18n::strings(),
         "panel_options": {
+            "overview": config.panel.overview,
             "active_credential_only": config.panel.active_credential_only,
             "plans_total": config.panel.plans_total,
             "language": config.panel.language,

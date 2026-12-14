@@ -294,6 +294,38 @@ impl App {
         }
         let tab = self.state.active_tab;
         match key.code {
+            KeyCode::Char('o') | KeyCode::Enter
+                if self.state.rows.len() > 1
+                    && (key.code != KeyCode::Enter || self.state.panel.overview) =>
+            {
+                let path = self
+                    .config_override
+                    .clone()
+                    .unwrap_or_else(tokengauge_core::default_config_path);
+                let next = !self.state.panel.overview;
+                match tokengauge_core::config_set_panel(
+                    &path,
+                    "overview",
+                    if next { "true" } else { "false" },
+                ) {
+                    Ok(()) => {
+                        self.state.panel.overview = next;
+                        self.state.detail_offset = 0;
+                        tokengauge_core::bump_revision(&self.state.cache_file);
+                        #[cfg(unix)]
+                        tokengauge_core::signal_daemon_reload();
+                    }
+                    Err(e) => self.state.status_message = Some(e.to_string()),
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some(row) = self.state.rows.get(self.state.active_tab) {
+                    self.state.status_message = load_config(self.config_override.clone())
+                        .and_then(|cfg| cfg.launch.start(&row.provider))
+                        .err()
+                        .map(|e| e.to_string());
+                }
+            }
             KeyCode::Char('?') => self.state.overlay = Overlay::Help,
             KeyCode::Char('J') => {
                 self.state.detail_offset = self.state.detail_offset.saturating_add(3)

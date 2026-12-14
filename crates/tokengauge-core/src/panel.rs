@@ -578,6 +578,118 @@ fn status_rows(row: &ProviderRow, credential: Option<&str>) -> Vec<PanelRow> {
 // Limits
 // ---------------------------------------------------------------------------
 
+#[derive(Debug, Clone, Serialize)]
+pub struct OverviewLine {
+    pub label: String,
+    pub value: String,
+    pub tone: Tone,
+    pub fraction: Option<f64>,
+    pub marker: Option<f64>,
+    pub reset: String,
+}
+
+impl OverviewLine {
+    fn message(label: &str, value: &str, tone: Tone) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            tone,
+            fraction: None,
+            marker: None,
+            reset: String::new(),
+        }
+    }
+
+    pub fn text(&self, width: usize) -> String {
+        let bar = self
+            .fraction
+            .map(|fill| {
+                let mark = self
+                    .marker
+                    .map(|m| (m * width.saturating_sub(1) as f64).round() as usize);
+                (0..width)
+                    .map(|i| {
+                        if Some(i) == mark {
+                            '│'
+                        } else if i < (fill * width as f64).round() as usize {
+                            '█'
+                        } else {
+                            '░'
+                        }
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        format!("{:<10} {:>4} {bar} {}", self.label, self.value, self.reset)
+            .trim_end()
+            .to_string()
+    }
+}
+
+pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
+    let credential = row.credential.as_ref();
+    if let Some(state) = credential.and_then(|c| c.state) {
+        return vec![OverviewLine::message(
+            &state_row(state).label,
+            "",
+            Tone::Critical,
+        )];
+    }
+    if !row.credentials.is_empty() && credential.and_then(|c| c.active) != Some(true) {
+        return vec![OverviewLine::message(tr("No active login"), "", Tone::Warn)];
+    }
+    let mut lines: Vec<_> = status_rows(row, None)
+        .into_iter()
+        .map(|r| OverviewLine::message(&r.label, &r.value, Tone::Warn))
+        .collect();
+    lines.extend(windows(row).into_iter().map(|w| {
+        let used = f64::from(w.used);
+        let reset = w
+            .resets_at
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes())
+            .filter(|mins| *mins > 0)
+            .map(|mins| crate::fmt::format_duration(mins, 2))
+            .unwrap_or_else(|| {
+                if w.reset == "\u{2014}" {
+                    String::new()
+                } else {
+                    w.reset.into()
+                }
+            });
+        OverviewLine {
+            label: w.label.into(),
+            value: format!("{}%", w.used),
+            tone: Tone::for_percent(w.used),
+            fraction: Some((used / 100.).min(1.)),
+            marker: w
+                .pace
+                .map(|p| ((used - p.delta_percent) / 100.).clamp(0., 1.)),
+            reset,
+        }
+    }));
+    if lines.iter().all(|l| l.fraction.is_none()) {
+        if let Some(balance) = row.credits {
+            lines.extend(
+                cost_rows(
+                    None,
+                    Some((balance, row.credit_unit)),
+                    row.credit_limit.as_ref(),
+                )
+                .into_iter()
+                .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
+            );
+        } else if lines.is_empty() {
+            lines.push(OverviewLine::message(
+                tr("No limits reported"),
+                "",
+                Tone::Dim,
+            ));
+        }
+    }
+    lines
+}
+
 /// One window a row reports, before it is drawn.
 struct Window<'a> {
     label: &'a str,

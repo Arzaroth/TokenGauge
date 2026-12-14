@@ -484,6 +484,7 @@ fn a_panel_option_is_written_and_read_back_without_asking_a_provider() {
             "active_credential_only": false,
             "plans_total": "weighted",
             "language": "auto",
+            "overview": false,
             "split_bars": true,
         })
     );

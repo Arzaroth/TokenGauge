@@ -94,6 +94,8 @@ PlasmoidItem {
     // already call.
     function t(english, first, second) { return root.service.t(english, first, second) }
     function reload() { root.service.reload() }
+    function launch(provider) { root.service.launch(provider) }
+    function pin(provider) { root.service.action("--set-primary " + root.service.shellQuote(provider)) }
     function action(flag) { root.service.action(flag) }
     function applyUpdate() { root.service.applyUpdate() }
     function openSyncSetup() { root.service.openSyncSetup() }

@@ -157,6 +157,8 @@ fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
             .style(Style::default().fg(Color::Red))
             .block(block);
         frame.render_widget(paragraph, usage_area);
+    } else if state.panel.overview && state.rows.len() > 1 {
+        render_overview(frame, usage_area, state);
     } else if usage_area.width < NARROW_BREAKPOINT {
         // Narrow mode: hide sidebar, show only the active provider's detail.
         render_detail(frame, usage_area, state);
@@ -170,6 +172,36 @@ fn render_body(frame: &mut Frame, area: Rect, state: &mut AppState) {
     if has_errors {
         render_errors(frame, with_errors[1], state);
     }
+}
+
+fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
+    let width = usize::from(area.width.saturating_sub(34)).min(48);
+    let items = state.rows.iter().map(|row| {
+        let mut lines = vec![Line::styled(
+            format!(
+                "{}  {}",
+                tokengauge_core::provider_label(&row.provider),
+                row.plan_label.as_deref().unwrap_or_default()
+            ),
+            Style::default().add_modifier(Modifier::BOLD),
+        )];
+        for line in tokengauge_core::panel::overview(row) {
+            lines.push(Line::styled(
+                line.text(width),
+                Style::default().fg(tone_color(line.tone)),
+            ));
+        }
+        ListItem::new(lines)
+    });
+    let list = List::new(items)
+        .block(section_block(tr("Overview")))
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    frame.render_stateful_widget(
+        list,
+        area,
+        &mut ListState::default().with_selected(Some(state.active_tab)),
+    );
 }
 
 fn render_sidebar(frame: &mut Frame, area: Rect, state: &mut AppState) {
@@ -862,6 +894,10 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &AppState, is_refreshing:
         Span::styled("j/k", key),
         Span::styled(format!(" {}", tr("select")), dim_s),
         Span::styled("  ", sep),
+        Span::styled("o", key),
+        Span::styled(format!(" {}  ", tr("Overview")), dim_s),
+        Span::styled("x", key),
+        Span::styled(format!(" {}  ", tr("Start session")), dim_s),
         Span::styled("J/K", key),
         Span::styled(format!(" {}", tr("scroll")), dim_s),
         Span::styled("  ", sep),
@@ -929,6 +965,8 @@ fn render_help_popup(frame: &mut Frame, area: Rect) {
         binding_line("j / ↓", tr("select next provider"), key, desc),
         binding_line("k / ↑", tr("select previous provider"), key, desc),
         binding_line("h / l", tr("select prev / next provider"), key, desc),
+        binding_line("o", tr("Overview"), key, desc),
+        binding_line("x", tr("Start session"), key, desc),
         binding_line("g / G", tr("first / last provider"), key, desc),
         binding_line(
             "J / K",

@@ -514,6 +514,11 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         if (this._snapshot.update?.available)
             this._content.add_child(this._updateBanner());
 
+        if (this._overview()) {
+            for (const row of this._rows)
+                this._content.add_child(this._summary(row));
+            return;
+        }
         if (this._rows.length > 0)
             this._content.add_child(this._tabStrip());
 
@@ -615,9 +620,83 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         return attachTooltip(button, hint ? `${tooltip}\n${hint}` : tooltip);
     }
 
+    _overview(): boolean {
+        return !this._historyOpen && this._rows.length > 1 && !!this._snapshot.panel_options?.overview;
+    }
+
+    _start(row: Panel.Row): St.Button {
+        return this._iconButton('utilities-terminal-symbolic', _('Start session') + ' · ' + row.label,
+            () => this._action('--launch', row.provider));
+    }
+
+    _reveal(zone: St.BoxLayout, items: Clutter.Actor[], focus?: Clutter.Actor[]): void {
+        zone.reactive = true;
+        zone.track_hover = true;
+        const buttons = focus ?? zone.get_children().filter(child => child instanceof St.Button);
+        const update = () => {
+            const visible = zone.hover || buttons.some(button => button.has_key_focus());
+            for (const item of items)
+                item.opacity = visible ? 255 : 0;
+        };
+        zone.connect('notify::hover', update);
+        for (const button of buttons) {
+            button.connect('key-focus-in', update);
+            button.connect('key-focus-out', update);
+        }
+        update();
+    }
+
+    _summary(row: Panel.Row): St.BoxLayout {
+        const area = box(true, {style_class: 'tokengauge-summary', x_expand: true});
+        const title = box(false, {style_class: 'tokengauge-card'});
+        const icon = this._providerIcon(row, 18);
+        if (icon)
+            title.add_child(icon);
+        title.add_child(label(row.label, 'tokengauge-card-title'));
+        title.add_child(label(row.plan_label || '', 'tokengauge-dim'));
+        const details = new St.Button({child: title, can_focus: true, x_expand: true,
+            x_align: Clutter.ActorAlign.START, style_class: 'tokengauge-icon-button'});
+        details.connect('clicked', () => {
+            this._selectedProviderId = row.provider;
+            this._action('--set-panel', 'overview=false');
+        });
+        const pinned = this._snapshot.primary?.toLowerCase() === row.provider.toLowerCase();
+        const pin = this._iconButton(pinned ? 'starred-symbolic' : 'non-starred-symbolic',
+            _('Pin to bar'), () => this._action('--set-primary', pinned ? 'highest' : row.provider));
+        const actions = box(false, {style_class: 'tokengauge-header'});
+        actions.add_child(pin);
+        if (row.can_launch)
+            actions.add_child(this._start(row));
+        const top = box(false, {x_expand: true});
+        top.add_child(details);
+        top.add_child(actions);
+        area.add_child(top);
+        const reveal: Clutter.Actor[] = pinned ? [] : [pin];
+        for (const line of row.overview || []) {
+            const meter = box(false, {style_class: 'tokengauge-card', x_expand: true});
+            const color = this._toneColor(line.tone);
+            meter.add_child(label(line.label, 'tokengauge-dim', line.fraction == null ? '' : 'width: 7em;'));
+            const value = label(line.value, 'tokengauge-meter-value', 'color: ' + color + ';');
+            meter.add_child(value);
+            if (line.fraction != null) {
+                value.style += ' width: 3em; text-align: right;';
+                if (line.tone !== 'critical')
+                    reveal.push(value);
+                const track = new St.Widget({style_class: 'tokengauge-overview-track',
+                    layout_manager: new Clutter.BinLayout(), x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+                track.add_child(barFill(line.fraction, 3, 'tokengauge-meter-fill', 'color: ' + color + ';', line.marker));
+                meter.add_child(track);
+                meter.add_child(label(line.reset, 'tokengauge-dim', 'width: 6em; text-align: right;'));
+            }
+            area.add_child(meter);
+        }
+        this._reveal(area, reveal, [details, ...actions.get_children()]);
+        return area;
+    }
+
     _header(): St.BoxLayout {
         const header = box(false, {style_class: 'tokengauge-header', x_expand: true});
-        header.add_child(label('TokenGauge', 'tokengauge-title'));
+        header.add_child(label(this._overview() ? _('Overview') : 'TokenGauge', 'tokengauge-title'));
         header.add_child(spacer());
         header.add_child(this._iconButton('view-refresh-symbolic', _('Refresh'),
             () => this._action('--refresh'),
@@ -651,6 +730,11 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                     this._action('--open=remuda-add');
                 }));
         }
+        if (!this._historyOpen)
+            this._reveal(header, header.get_children().slice(2));
+        if (this._rows.length > 1 && !this._historyOpen)
+            header.add_child(this._iconButton('view-list-symbolic', this._overview() ? _('Details') : _('Overview'),
+                () => this._action('--set-panel', 'overview=' + !this._overview())));
         header.add_child(this._iconButton('emblem-system-symbolic', _('Settings'),
             () => {
                 popupOf(this).close();
@@ -719,6 +803,8 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         if (subtitle)
             text.add_child(label(subtitle, 'tokengauge-dim'));
         card.add_child(text);
+        if (row.can_launch)
+            card.add_child(this._start(row));
         if (row.stale)
             card.add_child(label(_('stale'), 'tokengauge-dim', `color: ${this._theme().yellow};`));
         return card;

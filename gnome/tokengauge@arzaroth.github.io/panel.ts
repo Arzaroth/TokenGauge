@@ -121,6 +121,15 @@ export interface UpdateStatus {
 }
 
 export interface Row {
+    overview?: Array<{
+        label: string;
+        value: string;
+        tone: Tone;
+        fraction: number | null;
+        marker: number | null;
+        reset: string;
+    }>;
+    can_launch?: boolean;
     provider: string;
     label: string;
     glyph: string;
@@ -159,6 +168,7 @@ export function translate(english: string): string {
 export type Language = 'auto' | 'en' | 'fr';
 
 export interface PanelOptions {
+    overview: boolean;
     active_credential_only: boolean;
     plans_total: PlansTotal;
     split_bars: boolean;
@@ -166,6 +176,7 @@ export interface PanelOptions {
 }
 
 export const DEFAULT_PANEL_OPTIONS: PanelOptions = {
+    overview: false,
     active_credential_only: false,
     plans_total: 'weighted',
     split_bars: true,

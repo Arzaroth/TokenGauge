@@ -431,6 +431,7 @@ impl Default for TokenGaugeConfig {
             sync: SyncConfig::default(),
             credentials: CredentialsConfig::default(),
             panel: PanelConfig::default(),
+            launch: Default::default(),
             unknown: HashMap::new(),
         }
     }

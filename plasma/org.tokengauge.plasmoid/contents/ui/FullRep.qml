@@ -14,6 +14,7 @@ Item {
     Layout.preferredWidth: Kirigami.Units.gridUnit * 24
     Layout.preferredHeight: Kirigami.Units.gridUnit * 32
 
+    readonly property bool overview: root.rows.length > 1 && root.panelOptions.overview && !settingsOpen && !historyOpen
     property bool settingsOpen: false
     property bool historyOpen: false
     // Which range the history pane is showing, as an index into its series.
@@ -24,7 +25,7 @@ Item {
     // Settings and history are both second screens over the panel, and exactly
     // one of the three is up at a time. A year of bars does not belong above
     // the limit gauges, which is why history is a screen rather than a section.
-    readonly property bool showPanel: !full.settingsOpen && !full.historyOpen
+    readonly property bool showPanel: !full.settingsOpen && !full.historyOpen && !full.overview
 
     function openScreen(which) {
         full.settingsOpen = which === "settings"
@@ -308,6 +309,17 @@ Item {
         }
     }
 
+    component StartButton: PlasmaComponents.ToolButton {
+        required property var entry
+        visible: !!entry && !!entry.can_launch
+        icon.name: "utilities-terminal"
+        text: root.t("Start session") + (entry ? " · " + entry.label : "")
+        display: QQC2.AbstractButton.IconOnly
+        QQC2.ToolTip.text: text
+        QQC2.ToolTip.visible: hovered
+        onClicked: root.launch(entry.provider)
+    }
+
     QQC2.ButtonGroup { id: tabGroup }
 
     // ---- layout --------------------------------------------------------------
@@ -318,12 +330,25 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
+            HoverHandler { id: headerHover }
             PlasmaExtras.Heading {
                 level: 3
-                text: "TokenGauge"
+                text: full.overview ? root.t("Overview") : "TokenGauge"
+                elide: Text.ElideRight
                 Layout.fillWidth: true
             }
             PlasmaComponents.ToolButton {
+                visible: root.rows.length > 1 && (full.overview || full.showPanel)
+                icon.name: "view-list-details"
+                display: QQC2.AbstractButton.IconOnly
+                text: full.overview ? root.t("Details") : root.t("Overview")
+                checked: full.overview
+                onClicked: root.setPanel("overview", full.overview ? "false" : "true")
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+            }
+            PlasmaComponents.ToolButton {
+                opacity: headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "view-refresh"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Refresh")
@@ -337,6 +362,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
+                opacity: headerHover.hovered || activeFocus || full.historyOpen ? 1 : 0
                 icon.name: "view-statistics"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("History")
@@ -348,6 +374,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
+                opacity: headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "system-users"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Open remuda")
@@ -358,6 +385,7 @@ Item {
                 QQC2.ToolTip.delay: 300
             }
             PlasmaComponents.ToolButton {
+                opacity: headerHover.hovered || activeFocus ? 1 : 0
                 icon.name: "list-add"
                 display: QQC2.AbstractButton.IconOnly
                 text: root.t("Add an account in remuda")
@@ -451,6 +479,96 @@ Item {
                 width: scroll.availableWidth
                 spacing: Kirigami.Units.smallSpacing
 
+                Repeater {
+                    model: full.overview ? root.rows : []
+                    ColumnLayout {
+                        id: summary
+                        required property var modelData
+                        readonly property bool pinned: String(root.snapshot.primary || "").toLowerCase() === modelData.provider.toLowerCase()
+                        Layout.fillWidth: true
+                        HoverHandler { id: zone }
+                        Kirigami.Separator { Layout.fillWidth: true }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            PlasmaComponents.ToolButton {
+                                id: detail
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                icon.source: summary.modelData.icon_svg ? "file://" + summary.modelData.icon_svg : ""
+                                text: [summary.modelData.label, summary.modelData.plan_label].filter(Boolean).join("  ")
+                                onClicked: {
+                                    root.selectedProviderId = summary.modelData.provider
+                                    root.setPanel("overview", "false")
+                                }
+                            }
+                            PlasmaComponents.ToolButton {
+                                opacity: summary.pinned || zone.hovered || activeFocus ? 1 : 0
+                                icon.name: summary.pinned ? "rating" : "rating-unrated"
+                                text: root.t("Pin to bar")
+                                display: QQC2.AbstractButton.IconOnly
+                                QQC2.ToolTip.text: text
+                                QQC2.ToolTip.visible: hovered
+                                onClicked: root.pin(summary.pinned ? "highest" : summary.modelData.provider)
+                            }
+                            StartButton { entry: summary.modelData }
+                        }
+                        Repeater {
+                            model: summary.modelData.overview || []
+                            RowLayout {
+                                id: line
+                                required property var modelData
+                                readonly property bool metered: modelData.fraction != null
+                                Layout.fillWidth: true
+                                TapHandler { onTapped: detail.clicked() }
+                                PlasmaComponents.Label {
+                                    Layout.preferredWidth: line.metered ? Kirigami.Units.gridUnit * 5 : -1
+                                    Layout.fillWidth: !line.metered
+                                    textFormat: Text.PlainText
+                                    text: line.modelData.label
+                                    elide: Text.ElideRight
+                                }
+                                PlasmaComponents.Label {
+                                    Layout.preferredWidth: line.metered ? Kirigami.Units.gridUnit * 2.5 : -1
+                                    textFormat: Text.PlainText
+                                    text: line.modelData.value
+                                    opacity: !line.metered || zone.hovered || detail.activeFocus || line.modelData.tone === "critical" ? 1 : 0
+                                    color: root.toneColor(line.modelData.tone)
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                                Rectangle {
+                                    visible: line.metered
+                                    Layout.fillWidth: true
+                                    implicitHeight: Kirigami.Units.smallSpacing
+                                    radius: height / 2
+                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+                                    Rectangle {
+                                        width: parent.width * (line.modelData.fraction || 0)
+                                        height: parent.height
+                                        radius: parent.radius
+                                        color: root.toneColor(line.modelData.tone)
+                                    }
+                                    Rectangle {
+                                        visible: line.modelData.marker != null
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 2
+                                        height: parent.height * 2
+                                        x: (parent.width - width) * (line.modelData.marker || 0)
+                                        color: Kirigami.Theme.textColor
+                                    }
+                                }
+                                PlasmaComponents.Label {
+                                    visible: line.metered
+                                    Layout.preferredWidth: Kirigami.Units.gridUnit * 5
+                                    textFormat: Text.PlainText
+                                    text: line.modelData.reset
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignRight
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ---- provider card ----
                 PlasmaComponents.Label {
                     textFormat: Text.PlainText
@@ -462,6 +580,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     visible: full.showPanel && full.row !== null
+                    StartButton { entry: full.row }
                     Image {
                         visible: full.row && full.row.icon_svg && status === Image.Ready
                         source: full.row && full.row.icon_svg ? "file://" + full.row.icon_svg : ""

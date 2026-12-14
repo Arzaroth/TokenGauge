@@ -140,6 +140,7 @@ pub struct TokenGaugeConfig {
     pub sync: SyncConfig,
     pub credentials: CredentialsConfig,
     pub panel: PanelConfig,
+    pub launch: crate::launch::LaunchConfig,
     /// Unknown top-level keys (e.g. the removed `codexbar_bin`) left over from
     /// older configs. Captured so `--doctor` can warn instead of ignoring.
     #[serde(flatten)]
@@ -249,6 +250,8 @@ impl CredentialsConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct PanelConfig {
+    #[serde(deserialize_with = "or_default")]
+    pub overview: bool,
     /// Draw the active credential's limits and none of the others'. The
     /// `plans` header still adds them all up, and says how many there are.
     #[serde(deserialize_with = "or_default")]
@@ -291,6 +294,7 @@ where
 impl Default for PanelConfig {
     fn default() -> Self {
         Self {
+            overview: false,
             active_credential_only: false,
             plans_total: PlansTotal::default(),
             split_bars: true,
@@ -440,6 +444,7 @@ click_action = "tui"
 # inactive_refresh_secs = 1800
 
 [panel]
+overview = true
 # With several credentials for one provider: draw only the active one's
 # limits. The ALL PLANS header still adds every credential up.
 # active_credential_only = false
@@ -553,6 +558,7 @@ pub fn config_set_oauth_provider(path: &Path, name: &str, enabled: bool) -> Resu
 
 /// The keys `--set-panel` accepts, with the values each takes.
 pub const PANEL_KEYS: &[(&str, &[&str])] = &[
+    ("overview", &["true", "false"]),
     ("active_credential_only", &["true", "false"]),
     ("plans_total", &["weighted", "absolute"]),
     ("split_bars", &["true", "false"]),

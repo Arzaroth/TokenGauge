@@ -95,7 +95,7 @@ export function spacer(): St.Widget {
 // `notify::width` handler is a frame behind the allocation it tracks. Draw it
 // instead: the repaint runs with the width the popup actually gave the row.
 export function barFill(
-    fraction: number | null, radius: number, styleClass: string, style?: string,
+    fraction: number | null, radius: number, styleClass: string, style?: string, marker?: number | null,
 ): St.DrawingArea {
     const clamped = Math.max(0, Math.min(1, Number(fraction) || 0));
     const area = new St.DrawingArea({
@@ -110,7 +110,7 @@ export function barFill(
     area.connect('repaint', () => {
         const [width, height] = area.get_surface_size();
         const w = Math.round(width * clamped);
-        if (w <= 0 || height <= 0)
+        if (height <= 0 || width <= 0)
             return;
         const r = Math.min(radius, w / 2, height / 2);
         const cr = area.get_context();
@@ -125,6 +125,11 @@ export function barFill(
         const c = area.get_theme_node().get_foreground_color();
         cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255, c.alpha / 255);
         cr.fill();
+        if (marker != null) {
+            cr.rectangle(Math.round(marker * (width - 2)), 0, 2, height);
+            cr.setSourceRGBA(1, 1, 1, 0.9);
+            cr.fill();
+        }
         cr.$dispose();
     });
     return area;

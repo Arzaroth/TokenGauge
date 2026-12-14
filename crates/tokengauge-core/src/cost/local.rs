@@ -246,3 +246,65 @@ impl Scan {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cost::{build_report, pricing::PriceTable};
+
+    #[test]
+    fn cloud_routes_are_not_local_even_when_using_the_ollama_daemon() {
+        assert!(self_hosted("omarchy-local-workstation", "qwen"));
+        assert!(self_hosted("llama.cpp", "gpt-4o"));
+        assert!(!self_hosted("ollama", "gpt-oss:120b-cloud"));
+        assert!(!self_hosted("ollama", "gpt-oss:cloud"));
+        assert!(!self_hosted("ollama-cloud", "gpt-oss"));
+        assert!(!self_hosted("openrouter", "llama"));
+    }
+
+    #[test]
+    fn pi_and_both_opencode_formats_count_each_local_reply_once() {
+        let dir = std::env::temp_dir().join(format!("tg-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pi = dir.join("s.jsonl");
+        let db_path = dir.join("opencode.db");
+        let since = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        std::fs::write(&pi, r#"{"type":"session","id":"s"}
+{"type":"message","id":"m","timestamp":"2026-05-10T12:00:00Z","message":{"role":"assistant","provider":"omarchy-local","model":"gpt-4o","usage":{"input":10,"output":6,"cacheRead":4,"cacheWrite":5}}}
+{"type":"message","id":"c","timestamp":"2026-05-10T12:00:00Z","message":{"role":"assistant","provider":"openai","model":"gpt-4o","usage":{"input":500}}}
+"#).unwrap();
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(r#"
+            CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, time_created INTEGER, data TEXT);
+            CREATE TABLE session_v2(id TEXT, time_created INTEGER);
+            INSERT INTO session_v2 VALUES ('s', 1778414390000);
+            INSERT INTO session_message VALUES ('m1','s','assistant',1778414400000,
+              '{"model":{"providerID":"ollama","id":"gpt-4o"},"tokens":{"input":20,"output":5,"reasoning":2,"cache":{"read":6,"write":2}}}');
+            INSERT INTO session_message VALUES ('fork','s','assistant',1778414300000,
+              '{"model":{"providerID":"ollama","id":"gpt-4o"},"tokens":{"input":700}}');
+            CREATE TABLE message(id TEXT, session_id TEXT, data TEXT);
+            INSERT INTO message VALUES ('m1','s','{"role":"assistant","providerID":"ollama","modelID":"gpt-4o","time":{"created":1778414400000},"tokens":{"input":100}}');
+            INSERT INTO message VALUES ('m2','s','{"role":"assistant","providerID":"vllm","modelID":"gpt-4o","time":{"created":1778414400000},"tokens":{"input":40}}');
+        "#).unwrap();
+        drop(db);
+        let mut scan = Scan::default();
+        scan.pi(&pi, since).unwrap();
+        scan.pi(&pi, since).unwrap();
+        scan.opencode(&db_path, since).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(scan.events.len(), 3);
+        let prices = PriceTable::vendored();
+        assert!(prices.get("gpt-4o").is_some());
+        let today = scan.events[0].date;
+        let report = build_report(&scan.events, &prices, today);
+        let local = &report.costs["local"];
+        assert_eq!(local.monthly_tokens, 100);
+        assert_eq!(local.monthly_usd, 0.);
+        assert!(report.unpriced.is_empty());
+        let payload = crate::fetch_single_provider("local", std::time::Duration::ZERO).unwrap();
+        let rows = crate::payload_to_rows_with_costs(payload, &report.costs);
+        let panel = crate::panel_spec(&rows[0], &Default::default());
+        let ids: Vec<_> = panel.iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["tokens_by_day", "tokens_by_model"]);
+    }
+}

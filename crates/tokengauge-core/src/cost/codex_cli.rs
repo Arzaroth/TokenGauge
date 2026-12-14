@@ -699,6 +699,29 @@ mod tests {
     }
 
     #[test]
+    fn local_rollouts_keep_their_runtime_even_with_a_cloud_model_name() {
+        let lines = [
+            r#"{"type":"session_meta","payload":{"id":"offline","model_provider":"lmstudio"}}"#,
+            CONTEXT,
+            &token_count("2026-05-11T06:18:00.000Z", 100, 4, 10),
+        ]
+        .join("\n");
+        let events = read(&lines);
+        assert_eq!(events[0].provider, "local");
+        assert_eq!(events[0].tokens.total(), 110);
+        let result = super::super::TranscriptRead {
+            events,
+            ..Default::default()
+        };
+        assert!(
+            result
+                .with_local(&crate::ProvidersConfig::default())
+                .events
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn a_codex_session_is_the_login_of_the_seat_it_names() {
         let meta = r#"{"timestamp":"2026-05-11T06:17:00.000Z","type":"session_meta","payload":{"id":"sess-1","creator_user_id":"user-1","creator_account_id":"acct-1"}}"#;
         let lines = [

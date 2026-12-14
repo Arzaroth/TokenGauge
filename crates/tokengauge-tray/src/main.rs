@@ -191,6 +191,8 @@ mod gui {
     struct Snapshot {
         rows: Vec<Row>,
         errors: Vec<String>,
+        launch_error: Option<String>,
+        launching: bool,
         fetching: bool,
         /// The providers currently enabled in the config. The settings pane
         /// draws a switch for every entry in `PROVIDERS` and tests membership
@@ -227,7 +229,6 @@ mod gui {
         PanelOpened,
         SetProvider(String, bool),
         SetPrimary(String),
-        Launch(String),
         SetPanel(&'static str, &'static str, Option<u64>),
     }
 
@@ -569,6 +570,9 @@ mod gui {
                                 });
                             }
 
+                            if let Some(error) = &snap.launch_error {
+                                ui.label(RichText::new(error).color(RED));
+                            }
                             if self.settings_open {
                                 self.settings_pane(ui, &snap);
                             } else if self.history_open {
@@ -607,15 +611,31 @@ mod gui {
     }
 
     impl TrayApp {
-        fn start_button(&self, ui: &mut egui::Ui, row: &Row) {
-            if row.can_launch
-                && ui
-                    .small_button(">_")
-                    .on_hover_text(tr("Start session"))
-                    .clicked()
-            {
-                let _ = self.action_tx.send(Action::Launch(row.provider.clone()));
+        fn start_button(&self, ui: &mut egui::Ui, row: &Row) -> bool {
+            if !row.can_launch {
+                return false;
             }
+            let mut snap = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let response = ui
+                .add_enabled(!snap.launching, egui::Button::new(">_").small())
+                .on_hover_text(tr("Start session"));
+            if response.clicked() {
+                snap.launching = true;
+                snap.launch_error = None;
+                let shared = self.shared.clone();
+                let path = self.cfg_path.clone();
+                let provider = row.provider.clone();
+                let ctx = ui.ctx().clone();
+                thread::spawn(move || {
+                    let result =
+                        load_config(Some(path)).and_then(|cfg| cfg.launch.start(&provider));
+                    let mut snap = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    snap.launching = false;
+                    snap.launch_error = result.err().map(|e| e.to_string());
+                    ctx.request_repaint();
+                });
+            }
+            response.has_focus()
         }
 
         fn set_overview(&self, ui: &egui::Ui, overview: bool) {
@@ -655,14 +675,15 @@ mod gui {
                             ui.label(RichText::new(plan).small().color(SUB));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            self.start_button(ui, row);
+                            focus |= self.start_button(ui, row);
                             let pinned = snap.primary.eq_ignore_ascii_case(&row.provider);
-                            if (hover || focus || pinned)
-                                && ui
-                                    .small_button(if pinned { "★" } else { "☆" })
-                                    .on_hover_text(tr("Pin to bar"))
-                                    .clicked()
-                            {
+                            let mut star = RichText::new(if pinned { "★" } else { "☆" });
+                            if !hover && !focus && !pinned {
+                                star = star.weak();
+                            }
+                            let pin = ui.small_button(star).on_hover_text(tr("Pin to bar"));
+                            focus |= pin.has_focus();
+                            if pin.clicked() {
                                 let _ = self.action_tx.send(Action::SetPrimary(if pinned {
                                     "highest".into()
                                 } else {
@@ -1736,8 +1757,6 @@ mod gui {
                     Action::SetProvider(name, enable) => {
                         config_set_oauth_provider(&cfg_path, &name, enable)
                     }
-                    Action::Launch(name) => load_config(Some(cfg_path.clone()))
-                        .and_then(|config| config.launch.start(&name)),
                     Action::SetPrimary(name) => {
                         config_set_primary(&cfg_path, (name != "highest").then_some(name.as_str()))
                     }

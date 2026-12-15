@@ -467,8 +467,12 @@ rollout once added that much RAM to every refresh, and glibc kept freed
 buffers across workers. Keep transcript text out of the scan result. A late
 read, UTF-8 or decompression error must leave no events, dedup keys, session
 starts or cumulative totals behind. Otherwise a readable fallback copy
-inherits the failed copy’s counters. See `brain/architecture/cost.md` for the
-daemon benchmark.
+inherits the failed copy's counters. The regression tests are
+`a_late_read_error_cannot_upgrade_a_call_or_move_its_session_start` for Claude
+and `a_bad_tail_leaves_the_archived_copy_its_keys_and_cumulative_baseline`
+for Codex. On Linux,
+`a_large_transcript_with_one_call_does_not_need_a_file_sized_buffer`
+checks peak memory. See `brain/architecture/cost.md` for the daemon benchmark.
 
 **A Codex rollout is read once, whatever form it is in.** Codex 0.163 compresses
 a finished rollout to `.jsonl.zst` and deletes the plain file, and `/archive`

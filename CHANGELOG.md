@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The daemon uses less memory during and between refreshes when Claude Code,
+  Codex, Grok or Kimi transcripts are large. This also covers compressed
+  Codex rollouts and the first history scan.
 - The Omarchy plugin ships a `qmldir`, so Quickshell no longer warns that the plugin folder is outside its config folder.
 
 ## [0.65.0] - 2026-12-14

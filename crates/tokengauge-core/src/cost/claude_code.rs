@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 
+use super::jsonl::{self, LineBuffer, merge_firsts};
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, jsonl_files};
 use crate::model_to_provider;
 
@@ -115,9 +116,10 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     for root in roots {
         for file in jsonl_files(root, since, gaps) {
-            if !read_file(&file, since, seen, firsts, &mut events) {
+            if read_file(&file, since, seen, firsts, &mut events, &mut buffer).is_err() {
                 gaps.push(file.clone());
             }
         }
@@ -131,11 +133,13 @@ pub(super) fn read_file(
     seen: &mut HashMap<u64, usize>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
-) -> bool {
-    let Ok(contents) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    for line in contents.lines() {
+    buffer: &mut LineBuffer,
+) -> std::io::Result<()> {
+    let mut reader = jsonl::open(path)?;
+    let mut file_firsts = Firsts::new();
+    let mut file_events = Vec::new();
+    let mut file_seen = HashMap::new();
+    while let Some(line) = buffer.read(&mut reader)? {
         if !line.contains("\"usage\"") {
             continue;
         }
@@ -146,38 +150,44 @@ pub(super) fn read_file(
             && record.message.as_ref().is_some_and(|m| m.usage.is_some())
             && let Ok(at) = record.timestamp.parse::<DateTime<Utc>>()
         {
-            super::first_seen(firsts, &record.session_id, at);
+            super::first_seen(&mut file_firsts, &record.session_id, at);
         }
-        let Some((key, event)) = event_from(&record, since) else {
-            continue;
-        };
-        let Some(key) = key else {
-            // Nothing to match it against, so it stands on its own.
-            events.push(event);
-            continue;
-        };
-        match seen.get(&key) {
-            // The completed record of a streamed message supersedes the
-            // partial ones: same request, strictly more of it. The bounds check
-            // keeps a mismatched `seen`/`events` pair from panicking or
-            // overwriting an unrelated event.
-            Some(&index)
-                if index < events.len() && event.tokens.total() > events[index].tokens.total() =>
-            {
-                events[index] = event;
-            }
-            Some(&index) if index < events.len() => {}
-            _ => {
-                seen.insert(key, events.len());
-                events.push(event);
-            }
+        if let Some(event) = event_from(&record, since) {
+            merge(event, &mut file_seen, &mut file_events);
         }
     }
-    true
+    merge_firsts(firsts, file_firsts);
+    for event in file_events {
+        merge(event, seen, events);
+    }
+    Ok(())
 }
 
-/// The event a record describes, and the key that identifies its request.
-fn event_from(record: &Record, since: NaiveDate) -> Option<(Option<u64>, UsageEvent)> {
+fn merge(event: UsageEvent, seen: &mut HashMap<u64, usize>, events: &mut Vec<UsageEvent>) {
+    let Some(key) = event.key else {
+        // Nothing to match it against, so it stands on its own.
+        events.push(event);
+        return;
+    };
+    match seen.get(&key) {
+        // The completed record of a streamed message supersedes the
+        // partial ones: same request, strictly more of it. The bounds check
+        // keeps a mismatched `seen`/`events` pair from panicking or
+        // overwriting an unrelated event.
+        Some(&index)
+            if index < events.len() && event.tokens.total() > events[index].tokens.total() =>
+        {
+            events[index] = event;
+        }
+        Some(&index) if index < events.len() => {}
+        _ => {
+            seen.insert(key, events.len());
+            events.push(event);
+        }
+    }
+}
+
+fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
     let message = record.message.as_ref()?;
     let usage = message.usage.as_ref()?;
     if !is_billable_model(&message.model) {
@@ -203,29 +213,26 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<(Option<u64>, UsageEv
         _ => (usage.cache_creation_input_tokens, 0),
     };
 
-    Some((
+    Some(UsageEvent {
+        provider,
+        model: message.model.clone(),
+        date,
+        at,
         key,
-        UsageEvent {
-            provider,
-            model: message.model.clone(),
-            date,
-            at,
-            key,
-            one_request: true,
-            service_tier: Default::default(),
-            session: (!record.session_id.is_empty()).then(|| record.session_id.clone()),
-            starts_session: false,
-            login: None,
-            source: crate::cost::Source::Cli,
-            tokens: TokenCounts {
-                input: usage.input_tokens,
-                output: usage.output_tokens,
-                cache_write_5m: write_5m,
-                cache_write_1h: write_1h,
-                cache_read: usage.cache_read_input_tokens,
-            },
+        one_request: true,
+        service_tier: Default::default(),
+        session: (!record.session_id.is_empty()).then(|| record.session_id.clone()),
+        starts_session: false,
+        login: None,
+        source: crate::cost::Source::Cli,
+        tokens: TokenCounts {
+            input: usage.input_tokens,
+            output: usage.output_tokens,
+            cache_write_5m: write_5m,
+            cache_write_1h: write_1h,
+            cache_read: usage.cache_read_input_tokens,
         },
-    ))
+    })
 }
 
 #[cfg(test)]
@@ -250,7 +257,15 @@ mod tests {
         std::fs::write(&path, lines).expect("write fixture");
         let mut seen = HashMap::new();
         let mut events = Vec::new();
-        read_file(&path, since, &mut seen, &mut Firsts::new(), &mut events);
+        read_file(
+            &path,
+            since,
+            &mut seen,
+            &mut Firsts::new(),
+            &mut events,
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         events
     }

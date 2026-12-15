@@ -34,12 +34,15 @@
 //! and it changes mid-session.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
+use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use serde::Deserialize;
 
+use super::jsonl::{FileEvents, LineBuffer};
 use super::pricing::ServiceTier;
 use super::{Firsts, TokenCounts, UsageEvent, dedup_key, first_seen, transcript_files};
 use crate::model_to_provider;
@@ -293,19 +296,40 @@ fn plain_path(path: &Path) -> PathBuf {
     }
 }
 
-/// A rollout's text. A `.zst` may hold several frames back to back.
-fn read_rollout(path: &Path) -> Option<String> {
-    if !is_compressed(path) {
-        return std::fs::read_to_string(path).ok();
+struct Frames(Option<StreamingDecoder<BufReader<File>, FrameDecoder>>);
+
+impl Frames {
+    fn new(mut input: BufReader<File>) -> io::Result<Self> {
+        if input.fill_buf()?.is_empty() {
+            return Ok(Self(None));
+        }
+        let frame = StreamingDecoder::new(input).map_err(io::Error::other)?;
+        Ok(Self(Some(frame)))
     }
-    let compressed = std::fs::read(path).ok()?;
-    let mut input = compressed.as_slice();
-    let mut text = Vec::new();
-    while !input.is_empty() {
-        let mut frame = ruzstd::decoding::StreamingDecoder::new(&mut input).ok()?;
-        frame.read_to_end(&mut text).ok()?;
+}
+
+impl Read for Frames {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while let Some(frame) = self.0.as_mut() {
+            let n = frame.read(buf)?;
+            if n != 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            // A frame boundary can split a line, even inside a UTF-8 character.
+            let input = self.0.take().unwrap().into_inner();
+            *self = Self::new(input)?;
+        }
+        Ok(0)
     }
-    String::from_utf8(text).ok()
+}
+
+fn open_rollout(path: &Path) -> io::Result<Box<dyn Read>> {
+    let file = File::open(path)?;
+    if is_compressed(path) {
+        Ok(Box::new(Frames::new(BufReader::new(file))?))
+    } else {
+        Ok(Box::new(file))
+    }
 }
 
 pub fn read_events(
@@ -316,6 +340,7 @@ pub fn read_events(
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
     let mut events = Vec::new();
+    let mut buffer = LineBuffer::default();
     // Running totals per session, not per file: a session continued into a
     // second rollout picks its cumulative up where the first left off, and
     // starting from zero there would bill its entire history again as one
@@ -343,7 +368,17 @@ pub fn read_events(
         if read.contains(&rollout) {
             continue;
         }
-        if read_file(&file, since, seen, &mut totals, firsts, &mut events) {
+        if read_file(
+            &file,
+            since,
+            seen,
+            &mut totals,
+            firsts,
+            &mut events,
+            &mut buffer,
+        )
+        .is_ok()
+        {
             read.insert(rollout);
         } else {
             unread.push((rollout, file));
@@ -365,15 +400,11 @@ pub(super) fn read_file(
     totals: &mut HashMap<String, Cumulative>,
     firsts: &mut Firsts,
     events: &mut Vec<UsageEvent>,
-) -> bool {
-    let Some(contents) = read_rollout(path) else {
-        return false;
-    };
-
-    // `events` is the accumulator shared by every file in the read, so the
-    // fix-up at the end must touch only what this call appended. Rescanning the
-    // whole vector once per file is quadratic in the number of transcripts.
-    let appended_from = events.len();
+    buffer: &mut LineBuffer,
+) -> io::Result<()> {
+    let mut reader = BufReader::with_capacity(64 * 1024, open_rollout(path)?);
+    let mut file = FileEvents::default();
+    let mut file_totals = HashMap::new();
     // A rollout with no session_meta is its own bucket; there is nothing to
     // continue it from.
     // Named as the plain file, so a rollout compressed or archived between two
@@ -386,7 +417,7 @@ pub(super) fn read_file(
         .into_owned();
     let mut model: Option<String> = None;
     let mut tier = ServiceTier::Standard;
-    // Index into `events` of rows emitted before any `turn_context` announced a
+    // Index into `file.events` of rows emitted before any `turn_context` announced a
     // model. A session states its model on the first turn, so these are filled
     // in from the first one seen rather than dropped.
     let mut pending: Vec<usize> = Vec::new();
@@ -402,7 +433,7 @@ pub(super) fn read_file(
     let mut login: Option<String> = None;
     let mut runtime = String::new();
 
-    for line in contents.lines() {
+    while let Some(line) = buffer.read(&mut reader)? {
         let Ok(record) = serde_json::from_str::<Record>(line) else {
             continue;
         };
@@ -432,7 +463,7 @@ pub(super) fn read_file(
             let Some(at) = at else {
                 continue;
             };
-            first_seen(firsts, &session_id, at);
+            first_seen(&mut file.firsts, &session_id, at);
             let date = at.with_timezone(&Local).date_naive();
             if date < since {
                 continue;
@@ -441,7 +472,7 @@ pub(super) fn read_file(
                 &session_id,
                 &format!("exec|{bare_rows}|{}", at.to_rfc3339()),
             );
-            if !seen.insert(key) {
+            if !file.insert(seen, key) {
                 continue;
             }
             let name = match bare
@@ -453,12 +484,12 @@ pub(super) fn read_file(
                 Some(named) => named.to_string(),
                 None => {
                     if model.is_none() {
-                        pending.push(events.len());
+                        pending.push(file.events.len());
                     }
                     model.clone().unwrap_or_default()
                 }
             };
-            events.push(UsageEvent {
+            file.events.push(UsageEvent {
                 provider: model_to_provider(&name).unwrap_or("codex"),
                 model: name,
                 date,
@@ -507,7 +538,7 @@ pub(super) fn read_file(
             if let Some(m) = payload.model.as_deref().filter(|m| !m.is_empty()) {
                 model = Some(m.to_string());
                 for index in pending.drain(..) {
-                    events[index].model = m.to_string();
+                    file.events[index].model = m.to_string();
                 }
             }
             continue;
@@ -543,7 +574,9 @@ pub(super) fn read_file(
         }
 
         let cumulative = info.total_token_usage;
-        let previous = totals.entry(session_id.clone()).or_default();
+        let previous = file_totals
+            .entry(session_id.clone())
+            .or_insert_with(|| totals.get(&session_id).copied().unwrap_or_default());
         // Checked before the latch, never after: a stale reading that became
         // the baseline is what makes the next one bill the span twice.
         if cumulative.regressed_from(previous) {
@@ -570,7 +603,7 @@ pub(super) fn read_file(
         let Ok(timestamp) = record.timestamp.parse::<DateTime<Utc>>() else {
             continue;
         };
-        first_seen(firsts, &session_id, timestamp);
+        first_seen(&mut file.firsts, &session_id, timestamp);
         let date = timestamp.with_timezone(&Local).date_naive();
         if date < since {
             continue;
@@ -582,15 +615,15 @@ pub(super) fn read_file(
             &session_id,
             &format!("{}|{}", record.timestamp, cumulative.total_tokens),
         );
-        if !seen.insert(key) {
+        if !file.insert(seen, key) {
             continue;
         }
 
         let name = model.clone().unwrap_or_default();
         if model.is_none() {
-            pending.push(events.len());
+            pending.push(file.events.len());
         }
-        events.push(UsageEvent {
+        file.events.push(UsageEvent {
             provider: model_to_provider(&name).unwrap_or("codex"),
             model: name,
             date,
@@ -609,10 +642,10 @@ pub(super) fn read_file(
     // A session that never named its model contributes tokens under no model
     // name at all; that is a row nothing can price, so drop it.
     for index in pending.into_iter().rev() {
-        events.remove(index);
+        file.events.remove(index);
     }
     // The provider is settled by the model, which may have arrived late.
-    for event in events[appended_from..].iter_mut() {
+    for event in &mut file.events {
         if super::local::self_hosted(&runtime, &event.model) {
             event.provider = "local";
             event.login = None;
@@ -620,7 +653,9 @@ pub(super) fn read_file(
             event.provider = provider;
         }
     }
-    true
+    totals.extend(file_totals);
+    file.commit(seen, firsts, events);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -657,7 +692,9 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
-        );
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         events
     }
@@ -899,7 +936,9 @@ mod tests {
     fn read_rollout_bytes(dir: &Path, name: &str, bytes: &[u8]) -> Option<String> {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
-        read_rollout(&path)
+        let mut text = String::new();
+        open_rollout(&path).ok()?.read_to_string(&mut text).ok()?;
+        Some(text)
     }
 
     /// Codex keeps both forms for a while, and ccusage reads one of them.
@@ -992,6 +1031,46 @@ mod tests {
         by_day.sort();
         assert_eq!(by_day, vec![(day(2026, 5, 9), 100), (day(2026, 5, 11), 50)]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bad_tail_leaves_the_archived_copy_its_keys_and_cumulative_baseline() {
+        let first = rollout("continued", 100);
+        let mut broken = rollout("continued", 900).into_bytes();
+        broken.push(0xff);
+        let mut frames = compress(&rollout("continued", 800));
+        frames.extend_from_slice(b"broken frame");
+        let (dir, roots) = home(
+            "bad-tail",
+            &[
+                ("sessions/a.jsonl", first.into_bytes()),
+                ("sessions/b.jsonl", broken),
+                ("sessions/b.jsonl.zst", frames),
+                (
+                    "archived_sessions/b.jsonl",
+                    rollout("continued", 800).into_bytes(),
+                ),
+            ],
+        );
+        assert_eq!(inputs(&roots), vec![100, 700]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn frames_can_split_a_character_and_the_last_record_needs_no_newline() {
+        let text = rollout("café", 123);
+        let bytes = text.trim_end().as_bytes();
+        let split = text.find('é').unwrap() + 1;
+        let mut frames = Vec::new();
+        for part in [&bytes[..split], &bytes[split..]] {
+            frames.extend(ruzstd::encoding::compress_to_vec(
+                part,
+                ruzstd::encoding::CompressionLevel::Fastest,
+            ));
+        }
+        let (dir, roots) = home("split-utf8", &[("sessions/a.jsonl.zst", frames)]);
+        assert_eq!(inputs(&roots), vec![123]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1170,7 +1249,9 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
-        );
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         read_file(
             &b,
             day(2026, 1, 1),
@@ -1178,7 +1259,9 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
-        );
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(events.len(), 2);
@@ -1223,7 +1306,9 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
-        );
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         read_file(
             &b,
             day(2026, 1, 1),
@@ -1231,7 +1316,9 @@ mod tests {
             &mut totals,
             &mut Firsts::new(),
             &mut events,
-        );
+            &mut LineBuffer::default(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(events.len(), 2);

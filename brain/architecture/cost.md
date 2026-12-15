@@ -38,6 +38,13 @@ read behind the backfill (see [../features/spend-history.md](../features/spend-h
 names) leans on an mtime filter that a deep read defeats, so the deep read
 never runs on a poll.
 
+Claude, Codex, Kimi and Grok share the line buffer in `cost/jsonl.rs`.
+Each reader reuses one string for its whole scan. A file contributes its
+events, dedup keys, earliest session times and any cumulative counters only
+after EOF. A malformed JSON record is still skipped individually. See
+[the streaming decision](../decisions.md#0010-stream-transcripts-on-the-refresh-thread)
+and the read failure rule in `CLAUDE.md`.
+
 Codex compresses a finished rollout to `.jsonl.zst` (decoded with `ruzstd`,
 frames back to back) and deletes the plain file, and `/archive` moves a session
 under `archived_sessions`. Both roots' files are read in the order of their
@@ -161,10 +168,35 @@ with `scripts/make-cost-fixture.py`: emit **compact JSON** (ccusage prefilters b
 string match) and **compare token counts, never days or money**. The generator
 refuses a fixture that stopped covering the traps.
 
+## Measuring daemon memory on Linux
+
+Build the two revisions with `cargo build --release --locked -p tokengauge-waybar`
+and keep a copy of each binary. Use Python 3.10 or later and bubblewrap.
+Point `--home` at the same private copy of the transcript trees on both runs,
+preserving modification times. The default is the current home.
+
+```sh
+python3 scripts/bench-daemon-memory.py target/release/tokengauge \
+  --home "$TRANSCRIPT_HOME" --interval 10 --cycles 10
+```
+
+The script mounts the Claude, Codex and Grok trees read-only, disables
+networking, and gives each run its own socket, state and directory fleet.
+Provider logins are absent. Use `--prices PATH` for a fixed copy of the price
+table. Use `--backfill` for a first history scan, `--interval 300` for the
+five-minute schedule or `--force --interval 300 --cycles 30` to exercise the
+signal worker without waiting between scans.
+
+Compare the largest sampled `RssAnon` (5 ms sampling), idle `RssAnon` 250 ms
+after each fetch, process-wide peak RSS, CPU time per cycle and the daemon's
+own fetch duration. Peak RSS includes file-backed pages. The longest JSON
+record, the decoder window, billed events and fleet data still take space.
+
 ## Sources
 
-- `crates/tokengauge-core/src/cost/{mod,pricing,claude_code,codex_cli,kimi_cli,grok_cli,remuda}.rs` (`TranscriptRead`, `UsageEvent.one_request`, `UsageEvent.service_tier`, `ModelPrice::cost_of_request`, `ModelPrice::at_tier`, `PriceTable::or_vendored`, `mark_starts`)
+- `crates/tokengauge-core/src/cost/{mod,jsonl,pricing,claude_code,codex_cli,kimi_cli,grok_cli,remuda}.rs` (`TranscriptRead`, `UsageEvent.one_request`, `UsageEvent.service_tier`, `ModelPrice::cost_of_request`, `ModelPrice::at_tier`, `PriceTable::or_vendored`, `mark_starts`)
 - `crates/tokengauge-core/src/cost/prices.json`, `crates/tokengauge-core/src/cost/price-archive.json`
 - `crates/tokengauge-core/src/ccusage.rs`, `crates/tokengauge-core/src/providers.rs` (`natively_read`)
 - `crates/tokengauge-core/tests/cost_fixture.rs`, `crates/tokengauge-core/tests/fixtures/`
+- `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/tests/transcript_memory.rs`, `scripts/bench-daemon-memory.py`
 - `scripts/make-prices.py`, `scripts/make-cost-fixture.py`

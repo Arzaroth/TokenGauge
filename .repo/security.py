@@ -2,13 +2,14 @@ import argparse
 import collections
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True).strip()
+    return subprocess.check_output(["git", *args], text=True, errors="surrogateescape").strip()
 
 
 def step_key(lines, index, indent):
@@ -87,12 +88,16 @@ def lint_findings(root, diagnostics, current=None):
         yield (location, "actionlint/" + item["kind"], item["message"])
 
 
-def zizmor_key(root, path, loc):
+def zizmor_key(root, path, loc, current=None):
     route = loc["symbolic"]["route"]["route"]
     concrete = loc["concrete"]
     for index, field in enumerate(route[:-1]):
         if field == {"Key": "steps"} and "Index" in route[index + 1]:
             row = concrete["location"]["start_point"]["row"]
+            if current is not None:
+                mapped = matching_lines(root / path, current / path).get(row + 1)
+                if mapped is not None:
+                    root, row = current, mapped - 1
             context, _ = list(workflow_lines(root / path))[row]
             return context, concrete["feature"]
     return json.dumps(route, sort_keys=True), concrete["feature"]
@@ -122,14 +127,14 @@ def findings(root, current=None):
                     path = sym["key"]["Local"]["verbatim_path"]
                     if path not in files:
                         raise SystemExit("Unexpected zizmor workflow path")
-                    yield (path, finding["ident"], zizmor_key(root, path, loc))
+                    yield (path, finding["ident"], zizmor_key(root, path, loc, current))
     output = subprocess.check_output([
         "trivy", "fs", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
         "--ignore-unfixed", "--include-dev-deps", "--format", "json", "--no-progress", ".",
     ], cwd=root)
     for result in json.loads(output).get("Results", []):
         for vuln in result.get("Vulnerabilities", []):
-            yield (result["Target"], vuln["VulnerabilityID"], vuln["PkgName"])
+            yield (result["Target"], vuln["VulnerabilityID"], f"{vuln['PkgName']}@{vuln['InstalledVersion']}")
 
 
 def snapshot(ref, root):
@@ -180,13 +185,32 @@ def compare(base):
     return after - before, sum((after & before).values())
 
 
-def leak_report(report):
+def introduced_by_merge(item):
+    commit = item["Commit"]
+    parents = git("rev-list", "--parents", "-n1", commit).split()[1:]
+    start = item["StartLine"]
+    end = item.get("EndLine", start)
+    for parent in parents[1:]:
+        patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0",
+                    parent, commit, "--", ":(literal)" + item["File"])
+        if not patch:
+            return False
+        spans = re.findall(r"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
+        if spans and not any(int(n) <= end and int(n) + int(count or 1) > start and count != "0"
+                             for n, count in spans):
+            return False
+    return True
+
+
+def leak_report(report, octopus=False):
     try:
         items = json.loads(report.stdout)
     except (ValueError, UnicodeError):
         items = None
     if not isinstance(items, list) or report.returncode not in (0, 1) or (report.returncode and not items):
         raise SystemExit(f"Betterleaks failed (exit {report.returncode}). Check scanner installation and Git history.")
+    if octopus:
+        items = [item for item in items if introduced_by_merge(item)]
     for item in items:
         print(f"{item['File']}:{item['StartLine']} {item['RuleID']} in {item['Commit'][:10]}")
     return bool(items)
@@ -221,7 +245,7 @@ def main():
     failed = False
     for revisions in leak_history(base):
         report = subprocess.run([*leaks, f"--log-opts={revisions}"], capture_output=True)
-        failed |= leak_report(report)
+        failed |= leak_report(report, octopus="--min-parents=3" in revisions)
     failed |= subprocess.run(semgrep).returncode != 0
     added, existing = compare(base)
     for path, issue, detail in added.elements():

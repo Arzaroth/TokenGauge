@@ -3,6 +3,7 @@ import fnmatch
 import json
 import posixpath
 import re
+import string
 import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -13,6 +14,10 @@ def git(*args):
 
 
 LINK_END = re.compile(r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)""")
+
+
+def unescape(text):
+    return re.sub(r"\\([" + re.escape(string.punctuation) + r" ])", r"\1", text)
 
 
 def destinations(line):
@@ -34,7 +39,7 @@ def destinations(line):
             end = line.find(">", start)
             if end != -1 and "\n" not in line[start:end] and (tail := LINK_END.match(line, end + 1)):
                 cursor = tail.end()
-                yield match.start(), cursor, line[start+1:end]
+                yield match.start(), cursor, unescape(line[start+1:end])
             continue
         depth = 0
         escaped = False
@@ -51,7 +56,7 @@ def destinations(line):
             elif ch == ")" or ch.isspace():
                 if not depth and (tail := LINK_END.match(line, index)):
                     cursor = tail.end()
-                    yield match.start(), cursor, re.sub(r"\\([() ])", r"\1", line[start:index])
+                    yield match.start(), cursor, unescape(line[start:index])
                 break
 
 
@@ -112,16 +117,25 @@ def prose(text):
 def blocks(text):
     block = []
     start = 0
+    quote_depth = 0
     for number, line in prose(text):
+        depth = 0
+        while quote := re.match(r" {0,3}>[ \t]?", line):
+            line = line[quote.end():]
+            depth += 1
+        new_quote = depth != quote_depth
+        quote_depth = depth
+        item = re.match(r"^ {0,3}(?:[-+*]|[0-9]+[.)])(?:[ \t]+|$)", line)
+        if item:
+            line = line[item.end():]
         if re.fullmatch(r" {0,3}(?:=+|-+|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*", line):
             continue
-        if not line.strip() or number != start + len(block) or re.match(
-            r"^ {0,3}(?:[-+*]|[0-9]+[.)]|#{1,6})(?:\s|$)", line
-        ):
+        heading = re.match(r"^ {0,3}#{1,6}(?:\s|$)", line)
+        if not line.strip() or number != start + len(block) or new_quote or item or heading:
             if block:
                 yield start, "\n".join(block)
                 block = []
-        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
+        if heading:
             yield number, line
         elif line.strip():
             if not block:
@@ -151,7 +165,7 @@ def link_targets(text):
         )
         offset = 0
         while match := DEFINITION.match(body, offset):
-            definitions.setdefault(label(match[1]), match[2] or match[3])
+            definitions.setdefault(label(match[1]), unescape(match[2] or match[3]))
             offset = match.end() + 1
         sections.append((number + body.count("\n", 0, offset), body[offset:]))
     for number, body in sections:
@@ -279,6 +293,8 @@ def main():
     args = parser.parse_args()
     if (args.audit or args.base) and git("rev-parse", "--is-shallow-repository").strip() == "true":
         raise SystemExit("Documentation history checks require a full checkout. Run git fetch --unshallow")
+    if args.base and git("status", "--porcelain"):
+        raise SystemExit("Commit changes before checking branch contracts. Use mise run check while editing.")
     files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
              if f and Path(f).is_file()}
     try:
@@ -288,8 +304,7 @@ def main():
     errors = validate(files, mapping)
     if not errors and args.base:
         base = git("merge-base", args.base, "HEAD").strip()
-        changed = set(git("diff", "--no-renames", "--name-only", "-z", base).split("\0"))
-        changed.update(git("ls-files", "-z", "--others", "--exclude-standard").split("\0"))
+        changed = set(git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0"))
         messages = git("log", "--format=%b", f"{base}..HEAD")
         changed.discard("")
         previous = {}

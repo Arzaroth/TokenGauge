@@ -1267,6 +1267,7 @@ mod tests {
             let mut other = provider_with_sync_note();
             other.provider = "codex".into();
             other.plan_label = Some("second plan".into());
+            other.session_used = Some(74);
             state.rows.push(other);
             state.active_tab = 1;
             let overview = screen(|frame| render_body(frame, frame.area(), &mut state));
@@ -1278,10 +1279,13 @@ mod tests {
             state.panel.overview = false;
             let detail = screen(|frame| render_body(frame, frame.area(), &mut state));
             assert!(detail.contains("Providers"));
-            assert!(detail.contains("codex  31%"));
+            assert!(detail.contains("codex  74%"));
             assert!(detail.contains("second plan"));
             assert!(!detail.contains("first plan"));
             assert!(!detail.contains("Overview"));
+            let active = screen(|frame| render_detail(frame, frame.area(), &mut state));
+            assert!(active.contains("74%"), "{active}");
+            assert!(!active.contains("31%"));
         });
     }
 

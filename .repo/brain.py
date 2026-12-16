@@ -228,6 +228,8 @@ def main():
     parser.add_argument("--base")
     parser.add_argument("--audit", action="store_true")
     args = parser.parse_args()
+    if (args.audit or args.base) and git("rev-parse", "--is-shallow-repository").strip() == "true":
+        raise SystemExit("Documentation history checks require a full checkout. Run git fetch --unshallow")
     files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
              if f and Path(f).is_file()}
     try:

@@ -3,7 +3,7 @@
   "files": {
     ".claude/skills/brain/SKILL.md": "c5c866d371e646beb1ebdf25d218f7a970c3436e365e318f6163e88192740059",
     ".claude/skills/feature-treatment/SKILL.md": "8620dca82174c6ba74580acb75500c99565e6f5bfc8d7f25414dcbd7c9e76481",
-    ".github/workflows/baseline.yml": "7e4a3c260e87a5d1a97b45b6f2d1c149a61b21bf3547482766975510708ac3d3",
+    ".github/workflows/baseline.yml": "8cc0d4d8ee5b895f572c492fe3bead58c27b7aa8802e7292d642643e483b37ee",
     ".repo/brain.py": "859bd99152ceee26b5fb190f33eb1bd53b70f200c06ea3bd8b839bc38daec50a",
     ".repo/scan": "36f2ba68e94e1506e0c0e10ae32975f6f758ef41ffd4577de396de406c8845cf",
     ".repo/security.py": "887d3aa5514fc8a31343668cae3c1f66edc4ebaa4079773b3e31f9e894577640",

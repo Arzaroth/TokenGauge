@@ -1773,4 +1773,76 @@ mod gui {
             }
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn row(provider: &str, percent: Option<u8>) -> Row {
+            let mut row = Row {
+                provider: provider.into(),
+                percent,
+                ..Default::default()
+            };
+            row.bar_tooltip.title = provider.into();
+            row
+        }
+
+        #[test]
+        fn the_tray_number_and_tooltip_follow_the_same_favorite() {
+            let mut snap = Snapshot {
+                rows: vec![
+                    row("Codex", Some(37)),
+                    row("Claude", Some(80)),
+                    row("Local", None),
+                ],
+                primary: "codex".into(),
+                ..Default::default()
+            };
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(37)));
+            snap.primary = "local".into();
+            assert_eq!(tray_summary(&snap), ("Local".into(), None));
+            snap.primary.clear();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
+            snap.primary = "grok".into();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
+            snap.enabled.push("grok".into());
+            assert_eq!(tray_summary(&snap), ("Grok".into(), None));
+        }
+
+        #[test]
+        fn provider_arrows_wrap_in_both_directions() {
+            let rows = [
+                row("Codex", Some(37)),
+                row("Claude", Some(80)),
+                row("Local", None),
+            ];
+            let ctx = egui::Context::default();
+            let mut selected = 0;
+            let mut frame = |events| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| {
+                    ui.horizontal(|ui| selected = provider_arrows(ui, &rows, selected));
+                });
+                selected
+            };
+            let click = |x| {
+                let pos = egui::pos2(x, 8.);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+            };
+            assert_eq!(frame(vec![]), 0);
+            assert_eq!(frame(click(6.)), 2);
+            frame(vec![]);
+            assert_eq!(frame(click(60.)), 0);
+        }
+    }
 }

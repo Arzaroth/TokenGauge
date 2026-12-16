@@ -488,6 +488,54 @@ fn the_bar_follows_the_window_and_the_pin() {
     assert_eq!(row(&daily.json(), "claude")["bar"]["percent"], 31);
 }
 
+#[test]
+fn waybar_rotation_browses_details_without_replacing_the_favorite() {
+    let machine = Machine::with(
+        &[("claude", true), ("codex", true)],
+        Some("codex"),
+        "weekly",
+    );
+    machine.seed();
+    let bar = || {
+        let (code, out, err) = machine.run(&["--waybar"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    assert_eq!(machine.json()["highest_provider"], "Claude");
+    let before = bar();
+    assert!(before["text"].as_str().unwrap().contains("44%"));
+    assert_eq!(machine.run(&["--rotate=next"]).0, 0);
+    let after = bar();
+    assert_eq!(after["text"], before["text"]);
+    assert!(after["tooltip"].as_str().unwrap().contains("Claude"));
+    assert_eq!(machine.run(&["--set-primary", "highest"]).0, 0);
+    assert!(bar()["text"].as_str().unwrap().contains("68%"));
+}
+
+#[test]
+fn the_snapshot_and_waybar_name_a_failed_provider_once() {
+    let machine = Machine::with(&[("claude", true), ("antigravity", true)], None, "daily");
+    machine.seed();
+    let mut seed: Value = serde_json::from_slice(&std::fs::read(machine.cache()).unwrap()).unwrap();
+    let message = "Antigravity not signed in - run `agy`";
+    seed["errors"] =
+        serde_json::json!([{"provider":"antigravity","message":message,"raw":message}]);
+    std::fs::write(machine.cache(), serde_json::to_vec(&seed).unwrap()).unwrap();
+    assert_eq!(machine.json()["errors"][0]["display"], message);
+    let (code, out, err) = machine.run(&["--waybar"]);
+    assert_eq!(code, 0, "{err}");
+    let bar: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        bar["tooltip"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .matches("antigravity")
+            .count(),
+        1
+    );
+}
+
 /// A panel option is config work too, and lands in the options the settings
 /// panes read back; a value the key does not take is refused before any write.
 #[test]
@@ -942,6 +990,58 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn local_launch_uses_omarchys_model_in_the_session_terminal() {
+    let machine = Machine::with(&[("local", true)], None, "weekly");
+    let agent = machine.root.join("omarchy-agent");
+    let terminal = machine.root.join("omarchy-launch-tui");
+    std::fs::copy("/bin/true", &agent).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(
+        &terminal,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args.tmp\"\n/bin/mv \"$HOME/args.tmp\" \"$HOME/args\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |arg: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+        cmd.env_clear()
+            .env("OMARCHY_PATH", &machine.root)
+            .env("PATH", &machine.root);
+        machine.run_in(cmd, &[arg])
+    };
+    let can_launch = || {
+        let (code, out, err) = run("--json");
+        assert_eq!(code, 0, "{err}");
+        let snapshot: Value = serde_json::from_str(&out).unwrap();
+        row(&snapshot, "local")["can_launch"].as_bool().unwrap()
+    };
+    assert!(can_launch());
+    assert_eq!(run("--launch=local").0, 0);
+    let out = machine.root.join("args");
+    for _ in 0..100 {
+        if out.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_to_string(out).unwrap(),
+        format!(
+            "--app-id=org.omarchy.agent\n{}\n--inline\n--agent\nlocal\n",
+            agent.display()
+        )
+    );
+    let config = machine.root.join("config.toml");
+    let original = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{original}\n[launch]\nlocal = ''\n")).unwrap();
+    assert!(!can_launch());
+    std::fs::write(&config, original).unwrap();
+    std::fs::remove_file(agent).unwrap();
+    assert!(!can_launch());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
     let machine = Machine::with(&[("local", false)], None, "weekly");
     let config = machine.root.join("config.toml");
@@ -983,6 +1083,7 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
         local["overview"][0]["label"],
         "Self-hosted tokens this month"
     );
+    assert_eq!(local["overview"][0]["value"], "1.2K");
     let tabs = local["token_tabs"].as_array().unwrap();
     assert_eq!(tabs.len(), 2);
     assert_eq!(tabs[0]["value"], "tokens_by_day");

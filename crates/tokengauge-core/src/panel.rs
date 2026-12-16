@@ -1988,6 +1988,48 @@ mod tests {
     }
 
     #[test]
+    fn highest_usage_compares_the_configured_window_and_preserves_a_real_zero() {
+        use crate::WaybarWindow::{Daily, Weekly};
+        let mut a = row();
+        let mut b = row();
+        b.provider = "Codex".into();
+        b.session_used = Some(0);
+        b.weekly_used = Some(87);
+        assert_eq!(bar_percent(&b, &Daily), Some(0));
+        assert_eq!(
+            highest_usage(&[a.clone(), b.clone()], &Daily),
+            Some("Claude")
+        );
+        assert_eq!(
+            highest_usage(&[a.clone(), b.clone()], &Weekly),
+            Some("Codex")
+        );
+        a.session_used = None;
+        assert_eq!(bar_percent(&a, &Daily), a.weekly_used);
+        b.weekly_used = a.weekly_used;
+        assert_eq!(highest_usage(&[a, b], &Weekly), Some("Claude"));
+    }
+
+    #[test]
+    fn local_overview_distinguishes_empty_usage_from_monthly_tokens() {
+        let mut r = row();
+        r.provider = "Local".into();
+        r.session_used = None;
+        r.weekly_used = None;
+        let empty = overview(&r);
+        assert_eq!(empty[0].label, "No self-hosted tokens recorded");
+        r.cost = Some(cost());
+        let lines = overview(&r);
+        assert_eq!(lines[0].label, "Self-hosted tokens this month");
+        assert_eq!(lines[0].value, format_tokens(1_400_000_000));
+        assert!(lines[0].fraction.is_none());
+        assert_eq!(bar_tooltip(&r).lines[0].value, lines[0].value);
+        r.stale = true;
+        assert_eq!(overview(&r)[0].label, "Stale");
+        assert!(bar_tooltip(&r).lines.is_empty());
+    }
+
+    #[test]
     fn local_usage_keeps_sync_failures_and_device_qualifications_without_spend() {
         let mut r = row();
         r.provider = "Local".into();

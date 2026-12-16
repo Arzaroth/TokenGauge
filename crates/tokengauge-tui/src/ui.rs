@@ -1092,6 +1092,39 @@ mod tests {
     }
 
     #[test]
+    fn overview_renders_local_tokens_and_names_a_failed_provider_once() {
+        in_english(|| {
+            let mut state = AppState::new(std::path::PathBuf::new());
+            let mut local = provider_with_sync_note();
+            local.provider = "Local".into();
+            local.session_used = None;
+            state.rows = vec![provider_with_sync_note(), local];
+            state.panel.overview = true;
+            state.errors.push(tokengauge_core::ProviderFetchError::new(
+                "antigravity".into(),
+                "Antigravity not signed in - run `agy`",
+            ));
+            let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+            terminal
+                .draw(|frame| draw(frame, &mut state, false))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(
+                text.contains("Self-hosted tokens this month   90"),
+                "{text}"
+            );
+            assert!(text.contains("31%"));
+            assert_eq!(text.to_lowercase().matches("antigravity").count(), 1);
+        });
+    }
+
+    #[test]
     fn idle_footer_and_help_fit_eighty_by_thirty() {
         in_english(|| {
             let state = AppState::new(std::path::PathBuf::new());

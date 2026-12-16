@@ -107,6 +107,11 @@ The workflow includes the four platform builds, `linux-packages`,
 and runs `scripts/check-package.sh`, runs `install.sh` against the assets), and
 `publish`, which needs `verify` and runs only from a tag.
 
+Before checking packages, `verify` reuses local images and pulls missing images
+up to three times, waiting 15 and 60 seconds between attempts. Only x86_64
+uses the Arch image. A failed final pull, signature check or package test
+blocks publication.
+
 Signing is on because `packaging/tokengauge.asc` is committed (from 0.49.0): a tag
 without `TOKENGAUGE_GPG_KEY` / `TOKENGAUGE_GPG_PASSPHRASE` refuses to publish. It
 signs the `.rpm`s (`rpmsign`), each Arch package (`.sig`) and `SHA256SUMS`

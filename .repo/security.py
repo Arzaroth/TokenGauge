@@ -38,13 +38,28 @@ def workflow_lines(path):
         yield tuple(parents), line
 
 
+def without_step_names(key):
+    parents, line = key
+    return tuple(
+        (indent, tuple(f for f in value if not f.startswith(b"name:")) if isinstance(value, tuple) else value)
+        for indent, value in parents
+    ), line
+
+
 def matching_lines(before, after):
     if not after.is_file():
         return {}
+    previous = list(workflow_lines(before))
+    current = list(workflow_lines(after))
     positions = collections.defaultdict(collections.deque)
-    for number, key in enumerate(workflow_lines(after), 1):
+    for number, key in enumerate(current, 1):
         positions[key].append(number)
-    return {i: positions[key].popleft() for i, key in enumerate(workflow_lines(before), 1) if positions[key]}
+    matches = {i: positions[key].popleft() for i, key in enumerate(previous, 1) if positions[key]}
+    used = set(matches.values())
+    for i, (old, new) in enumerate(zip(previous, current), 1):
+        if i not in matches and i not in used and without_step_names(old) == without_step_names(new):
+            matches[i] = i
+    return matches
 
 
 def lint_findings(root, diagnostics, current=None):

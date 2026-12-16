@@ -17,8 +17,17 @@ LINK_END = re.compile(r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)""")
 
 def destinations(line):
     cursor = 0
-    for match in re.finditer(r"\]\(\s*", line):
+    labels = 0
+    for match in re.finditer(r"\\.|\[|\](?:\(\s*)?", line):
         if match.start() < cursor:
+            continue
+        if match[0] == "[":
+            labels += 1
+            continue
+        if not match[0].startswith("]") or not labels:
+            continue
+        labels -= 1
+        if match[0] == "]":
             continue
         start = match.end()
         if line[start:start + 1] == "<":
@@ -46,17 +55,50 @@ def destinations(line):
                 break
 
 
+INLINE_OR_COMMENT = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)|<!--")
+
+
 def prose(text):
     fence = None
+    comment = False
+    list_indent = 0
+    paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
                 fence = None
             continue
-        if match := re.match(r" {0,3}(`{3,}|~{3,})", line):
+        indent = len(line.expandtabs(4)) - len(line.lstrip().expandtabs(4))
+        if not comment and line.strip() and indent < list_indent:
+            list_indent = 0
+        if not comment and not paragraph and line.strip() and indent >= list_indent + 4:
+            continue
+        if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", line)):
             if match[1][0] != "`" or "`" not in line[match.end():]:
                 fence = match[1]
+                paragraph = False
                 continue
+        visible = []
+        cursor = 0
+        while cursor < len(line):
+            if comment:
+                end = line.find("-->", cursor)
+                if end < 0:
+                    break
+                comment = False
+                cursor = end + 3
+            elif marker := INLINE_OR_COMMENT.search(line, cursor):
+                visible.append(line[cursor:marker.start()])
+                comment = marker[0] == "<!--"
+                visible.append(" " if comment else marker[0])
+                cursor = marker.end()
+            else:
+                visible.append(line[cursor:])
+                break
+        line = "".join(visible)
+        if item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])\s+", line):
+            list_indent = item.end()
+        paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
         yield number, line
 
 
@@ -132,13 +174,13 @@ def links(path, text):
             yield number, f"invalid URL {target}"
             continue
         if not url.scheme and not url.netloc and url.path:
-            target = posixpath.join(posixpath.dirname(path), unquote(url.path))
-            if not posixpath.isabs(target):
-                try:
-                    target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
-                except (ValueError, OSError, RuntimeError):
-                    yield number, f"invalid local target {target}"
-                    continue
+            raw = unquote(url.path)
+            target = raw.lstrip("/") if raw.startswith("/") else posixpath.join(posixpath.dirname(path), raw)
+            try:
+                target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
+            except (ValueError, OSError, RuntimeError):
+                yield number, f"invalid local target {target}"
+                continue
             yield number, target
 
 

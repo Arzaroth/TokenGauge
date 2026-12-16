@@ -54,9 +54,9 @@ def destinations(line, descriptions=None, definitions=None):
         opening = labels.pop()
         image = image_label(line, opening)
         if match[0] == "]":
-            if image and descriptions is not None and definitions:
+            if image and descriptions is not None:
                 ref = REFERENCE.match(line, match.end())
-                if ref and label(ref[1]) in definitions:
+                if ref and (definitions is None or label(ref[1]) in definitions):
                     descriptions.append((opening, ref.end(1) + 1))
             continue
         start = match.end()
@@ -367,11 +367,11 @@ def planned_title(title):
     spans = list(destinations(body, descriptions))
     visible = list(body)
     for start, end in descriptions:
-        visible[start:end] = " " * (end - start)
+        visible[start:end] = [""] * (end - start)
     for start, end, _, _ in spans:
-        visible[start + 1:end] = " " * (end - start - 1)
-    text = REFERENCE.sub(lambda m: "" if image_label(body, m.start()) else m[1], "".join(visible))
-    return any(token.strip("*_") == "(Planned)" for token in text.split())
+        visible[start + 1:end] = ["\x01"] * (end - start - 1)
+    text = REFERENCE.sub(lambda m: "" if image_label(m.string, m.start()) else m[1], "".join(visible))
+    return any(token.strip("*_") == "(Planned)" for token in text.replace("\x01", "").split())
 
 
 def validate(files, mapping):

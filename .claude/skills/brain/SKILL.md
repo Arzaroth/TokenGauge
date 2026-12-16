@@ -1,13 +1,13 @@
 ---
 name: brain
-description: Use and maintain the brain/ knowledge base - the committed docs describing how TokenGauge works (architecture, features, decisions, glossary) - together with CLAUDE.md, which holds the rules a change can break. Invoke when the user asks how or where something works ("how does staleness work", "where does the panel get built", "explain fleet sync"), when onboarding, or when asked to update, audit or fix the brain after a change. Read brain/BRAIN.md first; navigate via the indexes, not a whole-tree grep.
+description: Use and maintain the brain/ knowledge base - the committed docs describing how TokenGauge works (architecture, features, decisions, glossary) - together with GUIDE.md, which holds the rules a change can break. Invoke when the user asks how or where something works ("how does staleness work", "where does the panel get built", "explain fleet sync"), when onboarding, or when asked to update, audit or fix the brain after a change. Read brain/BRAIN.md first; navigate via the indexes, not a whole-tree grep.
 ---
 
 # The brain
 
 `brain/` is the committed knowledge base: how TokenGauge works, written so you
 can answer without reading the source. Use it as the first stop for
-understanding, and keep it true to the code. `CLAUDE.md` is its companion: the
+understanding, and keep it true to the code. `GUIDE.md` is its companion: the
 rules a change can break, each with the incident that taught it.
 
 ## Navigating (to answer a question)
@@ -23,8 +23,8 @@ rules a change can break, each with the incident that taught it.
 4. Terms -> `brain/glossary.md` (each with the synonyms to avoid). Rationale /
    "why not the other way" -> `brain/decisions.md` (the former ADRs keep their
    numbers: "ADR 0003" in a commit is `### 0003` there).
-5. About to change code -> also read the matching `CLAUDE.md` section
-   (`grep -n '^##' CLAUDE.md`): frontend parity, snapshot and staleness,
+5. About to change code -> also read the matching `GUIDE.md` section
+   (`grep -n '^##' GUIDE.md`): frontend parity, snapshot and staleness,
    credentials, costs, history, the harnesses, the binary name, the updater,
    macOS, Windows.
 
@@ -42,7 +42,7 @@ brain/features/index.md        providers several-plans cost-tracking
 
 ## Maintaining (after a change)
 
-The brain is load-bearing and the rule is in `CLAUDE.md` ("The brain
+The brain is load-bearing and the rule is in `GUIDE.md` ("The brain
 (knowledge base)"). The code is the source of truth - if a doc disagrees with
 reality, fix the doc.
 
@@ -59,7 +59,7 @@ reality, fix the doc.
 - New or renamed term -> `brain/glossary.md` under its area: bold term, one
   definition, a link to its doc, and an `Avoid:` list of synonyms.
 - New rule a future change could break -> a paragraph in the matching
-  `CLAUDE.md` section stating the rule and the incident behind it, naming the
+  `GUIDE.md` section stating the rule and the incident behind it, naming the
   test that asserts it; the brain doc links there rather than repeating it.
 - Stack or toolchain change -> `brain/stack.md`; gate, script, CI or release
   change -> `brain/operations.md`.
@@ -88,7 +88,7 @@ When asked to verify the brain matches reality:
    path that no longer exists.
 
 For a broad audit, fan out read-only agents (one per architecture or feature
-doc, plus one for the `CLAUDE.md` sections) that each diff their doc against
+doc, plus one for the `GUIDE.md` sections) that each diff their doc against
 its `## Sources` and return `{doc, claim, reality, fix}`, then apply the fixes
 yourself. A personal `docs-update` skill, where installed, can do the scoping;
 this skill is the map it should follow here.

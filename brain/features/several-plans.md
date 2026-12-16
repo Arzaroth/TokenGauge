@@ -85,7 +85,7 @@ Plasma, GNOME, Omarchy and the tray (waybar and the TUI use the file):
   PLANS section, the active group says how many groups are shown out of all of
   them ("1 of 2 shown"). A title one credential reports twice (two scoped
   windows with one name) is never pooled for that credential. The rule and its
-  tests live in [CLAUDE.md](../../CLAUDE.md), under the `[panel]` options.
+  tests live in [GUIDE.md](../../GUIDE.md), under the `[panel]` options.
 - `plans_total = "weighted" | "absolute"` - absolute counts every asked credential
   100% and needs no weight (five plans read `409% of 500%`).
 - `split_bars = true` - one segment per credential under each ALL PLANS meter,

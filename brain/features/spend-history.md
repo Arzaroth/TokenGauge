@@ -3,7 +3,7 @@
 The panel answers "what have I spent today, this week, this month". History
 answers "and before that": 30 days, 90 days or 12 months as a chart, on a
 **second screen** behind a toggle, because a year of bars does not belong above
-the limit gauges. Rules not to regress: `CLAUDE.md` ("History is a second
+the limit gauges. Rules not to regress: `GUIDE.md` ("History is a second
 screen, and the store is not sync's").
 
 For [Local](local-usage.md), `history::build_series` scales each bar by its

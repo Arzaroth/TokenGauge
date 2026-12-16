@@ -99,7 +99,7 @@ installed copy at `/usr/share/omarchy/shell/plugins/agents/` is easier to read
 than the API. Their manifest's `defaults` and `schema` are the quickest diff
 against `omarchy/arzaroth.tokengauge/manifest.json`. Feature parity is a
 judgement call, not an obligation: they ship Claude, Codex, and Fireworks only,
-and our five-frontend rule (see `CLAUDE.md`) makes a panel feature five
+and our five-frontend rule (see `GUIDE.md`) makes a panel feature five
 implementations, not one.
 
 A monthly systemd timer that did check 1 automatically shipped in 0.17.0 and was

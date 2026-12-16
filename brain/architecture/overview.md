@@ -72,4 +72,4 @@ here nothing knows which provider it is looking at) -> `cost` -> `sync` ->
 
 - `crates/tokengauge-core/src/lib.rs` (module map), `Cargo.toml` (workspace)
 - `crates/tokengauge-core/src/{providers,fetch,rows,panel,snapshot}.rs`
-- `CLAUDE.md` (the hard rules)
+- `GUIDE.md` (the hard rules)

@@ -44,7 +44,7 @@ Diff: `git diff origin/master...HEAD -- . ':(exclude)Cargo.lock' ':(exclude)pnpm
 
 Spawn independent finder agents in one message, each over the same diff with a
 different lens. Scale to the feature, 4-6 is typical. Give each one the
-relevant `CLAUDE.md` section(s) by name so it reviews against the rules rather
+relevant `GUIDE.md` section(s) by name so it reviews against the rules rather
 than rediscovering them.
 
 - **Correctness** - line by line: inverted conditions, off-by-one, `unwrap` on
@@ -60,7 +60,7 @@ than rediscovering them.
   that reads a credential, a cache file or a provider endpoint itself is a
   finding. The recorded exceptions are not: waybar draws no history screen and
   the TUI is exempt from layout parity (see "History is a second screen" and
-  the parity table in `CLAUDE.md`).
+  the parity table in `GUIDE.md`).
 - **Credentials / security** - a credential check that stats instead of
   validates; a hollow source shadowing a good one; tokens in logs, errors that
   reach the snapshot, or `--doctor` output; `CLAUDE_CONFIG_DIR` not routed
@@ -102,7 +102,7 @@ feature commits.
 ## 4. Update the brain
 
 Apply the `brain` skill's maintain checklist to what the branch changed: new
-rules into `CLAUDE.md`, a new or changed feature into `brain/features/` (plus
+rules into `GUIDE.md`, a new or changed feature into `brain/features/` (plus
 its index and `brain/BRAIN.md` rows), subsystem changes into
 `brain/architecture/`, new terms into `brain/glossary.md`, a decision with real
 alternatives into `brain/decisions.md` (next `NNNN` number), `README.md` for
@@ -123,7 +123,7 @@ tests/gnome/run.sh
 
 Plus qmllint on touched QML (a `[syntax]` diagnostic is the failure; see
 `ci.yml`). If the tray crate changed, clippy it for Windows and macOS (the
-`cross-target-clippy` memory, or the cfg swap in `CLAUDE.md`, reverted after).
+`cross-target-clippy` memory, or the cfg swap in `GUIDE.md`, reverted after).
 If a transcript reader changed, `cargo test -- --ignored agrees_with_ccusage_on_real_transcripts`
 too. If the panel JSON shape changed, regenerate `tests/qml/fixtures/panel.json`
 with `scripts/make-panel-fixture.sh`.

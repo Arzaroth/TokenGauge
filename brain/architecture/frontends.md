@@ -2,7 +2,7 @@
 
 The six surfaces that draw the gauge, and what each is built with. Everything a
 user reads comes from [panel-spec.md](panel-spec.md); a frontend owns only
-chrome. The hard rule is in `CLAUDE.md` ("Frontend parity"): a user-facing
+chrome. The hard rule is in `GUIDE.md` ("Frontend parity"): a user-facing
 feature lands on all six or it is not done.
 
 | Surface | Where | Toolkit | Gets its data |

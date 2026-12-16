@@ -6,7 +6,7 @@ and the two contracts with [remuda](https://github.com/Arzaroth/remuda): the
 remuda reads back). The decision and its rejected alternatives are
 [0003 in ../decisions.md](../decisions.md#0003-credentials-under-a-provider);
 the user view is [../features/several-plans.md](../features/several-plans.md).
-Regression rules live in `CLAUDE.md` ("A credential is where the tool put it"
+Regression rules live in `GUIDE.md` ("A credential is where the tool put it"
 and "A provider holds several credentials").
 
 ## Live credential sources

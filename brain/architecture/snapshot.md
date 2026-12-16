@@ -2,7 +2,7 @@
 
 The one state file every frontend renders from, the single decision about when
 to fetch, and how a change reaches a frontend. The regression rules with their
-incidents are in `CLAUDE.md` ("Snapshot, staleness, and how a change reaches a
+incidents are in `GUIDE.md` ("Snapshot, staleness, and how a change reaches a
 frontend").
 
 ## The snapshot and its siblings

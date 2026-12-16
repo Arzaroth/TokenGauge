@@ -18,7 +18,7 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
 3. Need a term defined? See [glossary.md](glossary.md).
 4. Want the "why" behind a design? See [decisions.md](decisions.md).
 5. About to change something? The rules a change can break, each with the
-   incident behind it, are in the repo's `CLAUDE.md`.
+   incident behind it, are in the repo's `GUIDE.md`.
 
 The brain is a tree: this file -> two folder indexes
 ([architecture/index.md](architecture/index.md),
@@ -101,7 +101,7 @@ use the indexes.
 This brain is **load-bearing documentation**: it must stay true to the code.
 When a change makes a brain doc wrong, fix the doc in the same change. When you
 discover the brain disagrees with reality, the code wins: correct the brain and
-note it. The enforceable version of this rule lives in the repo's `CLAUDE.md`
+note it. The enforceable version of this rule lives in the repo's `GUIDE.md`
 ("The brain (knowledge base)"). New feature -> new `features/<name>.md` + a row
 in [features/index.md](features/index.md) + a row here. New subsystem -> an
 `architecture/*.md` + rows in its index and here. New term ->

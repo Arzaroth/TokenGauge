@@ -2,7 +2,7 @@
 
 The abstraction that keeps six frontends in agreement: the whole panel is
 resolved once, in `crates/tokengauge-core/src/panel.rs`, and every frontend only
-draws it. The parity rule this serves is the first hard rule in `CLAUDE.md`
+draws it. The parity rule this serves is the first hard rule in `GUIDE.md`
 ("Frontend parity"); the per-frontend side is [frontends.md](frontends.md).
 
 ## Overview

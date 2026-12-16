@@ -1,7 +1,7 @@
 # Distribution: binaries, updater, platforms
 
 How TokenGauge is named, packaged, installed and updated on Linux, macOS and
-Windows. The rules with their incidents are in `CLAUDE.md` ("The binary is
+Windows. The rules with their incidents are in `GUIDE.md` ("The binary is
 `tokengauge`", "The updater is a crate", "macOS is two LaunchAgents", "Windows
 installs itself three ways"). The release procedure is in
 [../operations.md](../operations.md).

@@ -45,7 +45,7 @@ compatibility event.
 the entire threshold-notification feature, a README headline, is silently absent
 for every Windows tray user, even though the tray is a long-lived polling
 process perfectly placed to fire it. This is a live violation of the frontend
-parity rule in `CLAUDE.md`.
+parity rule in `GUIDE.md`.
 
 The state machine is already portable: `statefiles::thresholds_to_fire` is in
 core with fourteen tests behind it. Only the transport is not.
@@ -180,7 +180,7 @@ endpoint is BigModel CN-only, nil for the global region the coding plan sells.
 ### A macOS surface
 
 macOS is the strangest hole in the project. `claude.rs` reads the macOS keychain
-and `CLAUDE.md` admits that path "is exercised only by the Windows CI job and
+and `GUIDE.md` admits that path "is exercised only by the Windows CI job and
 never on Mac" - code written *for* macOS, shipped, and never once compiled on
 it. Meanwhile `release.yml` builds linux-x86_64, linux-aarch64 and windows-msvc
 and nothing else, so a Mac user has no binary at all. Claude Code's largest user
@@ -190,7 +190,7 @@ population is on macOS.
 
 - **First slice, ~a day:** add `aarch64-apple-darwin` to CI and the release
   matrix. This alone earns its keep by *compiling* the keychain path, and gives
-  Mac users the TUI. Mind selvedge's `arch_target` - `CLAUDE.md` is emphatic that
+  Mac users the TUI. Mind selvedge's `arch_target` - `GUIDE.md` is emphatic that
   naming a new release asset carelessly breaks `--update` on machines whose
   binaries can no longer be changed.
 - **Second slice:** a menu bar app. "Just reuse the tray" understates it - the
@@ -244,7 +244,7 @@ one product rather than five.
   does, so the same gesture means different things on two Linux bars.
 - **The Omarchy widget still defaults `binary` to `tokengauge-waybar`**, with a
   note that it moves to `tokengauge` "a release after the rename". Check that
-  against the rule in `CLAUDE.md` about 0.22.x updaters before flipping it.
+  against the rule in `GUIDE.md` about 0.22.x updaters before flipping it.
 - **`--client-tail` is hidden and experimental** ("most waybar versions don't
   pick up streaming exec output"). Either make it work or retire it.
 - **The Omarchy widget drops an action's stderr** into `console.warn` and

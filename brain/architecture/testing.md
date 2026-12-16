@@ -60,7 +60,22 @@ compiler can; the list is in [panel-spec.md](panel-spec.md#the-source-grepping-g
 (event loops, `main`, the daemon accept loop) stay uncovered on purpose; a logic
 file drifting down the list is the signal.
 
+## Branch checks
+
+Run `mise run check` during development. Run `mise run gate` on committed
+changes after fetching the target branch. Set `BASE_REF` for a non-default
+target. Run `pnpm install --frozen-lockfile` first. The gate builds and drives the GNOME and QML frontends. Windows and macOS tray checks stay in CI. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
+
+PRs check mapped contracts and compare security findings with the merge base.
+`mise run audit` checks the full history for secrets and the current tree for
+security issues. It also lists source changes since each mapped page was edited.
+Review those candidates against the tests before changing the documentation.
+
 ## Sources
+
+[Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
+[coverage](../../.repo/coverage), [security workflow](../../.github/workflows/baseline.yml),
+[documentation checks](../../.repo/brain.py)
 
 - [`crates/tokengauge-waybar/tests/e2e.rs`](../../crates/tokengauge-waybar/tests/e2e.rs), [`crates/tokengauge-waybar/tests/fixtures/snapshot.json`](../../crates/tokengauge-waybar/tests/fixtures/snapshot.json)
 - `tests/qml/{run.sh,plasma.qml,omarchy.qml,plasma-contract.qml,Check.qml}`, [`tests/qml/fixtures/panel.json`](../../tests/qml/fixtures/panel.json)

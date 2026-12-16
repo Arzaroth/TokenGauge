@@ -15,7 +15,9 @@
     "crates/tokengauge-core/src/sync/*.rs"
   ],
   "brain/architecture/distribution.md": [
-    "crates/tokengauge-core/src/project.rs"
+    "crates/tokengauge-core/src/project.rs",
+    ".github/workflows/release.yml",
+    "rust-toolchain.toml"
   ],
   "brain/architecture/testing.md": [
     ".github/workflows/ci.yml",

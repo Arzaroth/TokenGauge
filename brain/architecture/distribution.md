@@ -96,9 +96,12 @@ Decision 0005 in [../decisions.md](../decisions.md). `scripts/package.sh` turns 
 
 ### The release workflow
 
-`release.yml` also runs on a pull request touching it or the packaging, as a
-rehearsal: everything a tag builds and checks, unsigned, published nowhere
-(`PUBLISH` false). Jobs: the four platform builds, `linux-packages`,
+A pull request changing [the toolchain](../../rust-toolchain.toml), packaging
+or `release.yml` rehearses the release. Each platform installs the toolchain
+from the checkout before adding cross-compilation targets. The rehearsal builds
+and verifies unsigned assets with `PUBLISH` false. It never publishes them.
+
+The workflow includes the four platform builds, `linux-packages`,
 `arch-packages`, `checksums` (signs, then writes `SHA256SUMS` over every asset),
 `verify` (checks the sums and signatures, installs each package on a clean image
 and runs `scripts/check-package.sh`, runs `install.sh` against the assets), and

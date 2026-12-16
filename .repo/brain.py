@@ -20,7 +20,7 @@ LINK_END = re.compile(r"(?:\s+" + LINK_TITLE + r")?\s*\)")
 
 
 DESTINATION_ESCAPE = re.compile(
-    r"\\([" + re.escape(string.punctuation) + r" ])|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]+);"
+    r"\\([" + re.escape(string.punctuation) + r"])|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]+);"
 )
 
 
@@ -52,7 +52,7 @@ HTML_TAG = re.compile(
 INLINE_LITERAL = re.compile(r"<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\x00-\x20]*>|" + HTML_TAG.pattern)
 
 
-def destinations(line, descriptions=None, definitions=None):
+def destinations(line, descriptions=None, definitions=None, literals=None):
     cursor = 0
     labels = []
 
@@ -63,6 +63,8 @@ def destinations(line, descriptions=None, definitions=None):
         if match[0] == "<":
             if literal := INLINE_LITERAL.match(line, match.start()):
                 cursor = literal.end()
+                if literals is not None:
+                    literals.append(literal.span())
             continue
         if match[0] == "[":
             labels.append((match.start(), last_link))
@@ -112,7 +114,7 @@ def inline_destination(line, start):
         if escaped:
             escaped = False
         elif ch == "\\":
-            escaped = True
+            escaped = index + 1 < len(line) and line[index + 1] in string.punctuation
         elif ch == "(":
             depth += 1
         elif ch == ")" and depth:
@@ -150,25 +152,24 @@ def protect_comment_examples(text):
     return "".join(result)
 
 
-def inline_comment_closes(lines, number, cursor, depth, indent, nested):
+def inline_comment_closes(lines, number, cursor, depth, indent, nested, heading):
     if "-->" in lines[number - 1][cursor:]:
         return True
-    outer = re.compile(r"(?: {0,3}>(?: |(?! ))){" + str(depth) + "}")
+    if heading:
+        return False
+    outer = re.compile(r"(?: {0,3}>(?: |(?! ))){0," + str(depth) + "}")
     for index in range(number, len(lines)):
         line = lines[index].expandtabs(4)
-        container = outer.match(line)
-        if not container:
-            break
-        body = line[container.end():]
+        body = line[outer.match(line).end():]
         if indent and not body.startswith(" " * indent):
-            if nested or re.match(r" *[0-9]{1,9}[.)](?:\s|$)", body):
+            if re.match(r" *(?:>|[0-9]{1,9}[.)](?:\s|$))", body):
                 break
         body = body.removeprefix(" " * indent)
         prefix = re.match(r"(?: {0,3}> ?)*", body)[0]
         body = body[len(prefix):]
         if re.fullmatch(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+|-+)[ \t]*", body):
             break
-        if prefix.count(">") != nested or not body.strip() or re.match(
+        if prefix.count(">") > nested or not body.strip() or re.match(
             r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|0{0,8}1[.)])\s+\S)", body
         ):
             break
@@ -225,7 +226,7 @@ def prose(text, setext=None):
             part = line[len(prefix):] if quote_depth else line
             if part.strip() and len(part.expandtabs(4)) - len(part.expandtabs(4).lstrip()) < indents[-1]:
                 comment = False
-        if comment and prefix.count(">") < quote_depth:
+        if comment and block_comment and prefix.count(">") < quote_depth:
             comment = False
         if comment:
             prefix = ""
@@ -294,6 +295,7 @@ def prose(text, setext=None):
                 raw_block = (re.compile(outer + "(?:" + " " * indents[-1] + nested + ")"), RAW_END if raw else None)
             paragraph = False
             continue
+        heading = re.match(r" {0,3}#{1,6}(?:\s|$)", content)
         nested_quotes = quote[0].count(">") if quote else 0
         visible = []
         cursor = 0
@@ -317,7 +319,7 @@ def prose(text, setext=None):
                 block_comment = line.find("<!--") == start and bool(re.match(r" {0,3}<!--", content))
                 comment = not escaped and (
                     block_comment or inline_comment_closes(
-                        lines, number, cursor + len(prefix), quote_depth, indents[-1], nested_quotes
+                        lines, number, cursor + len(prefix), quote_depth, indents[-1], nested_quotes, heading
                     )
                 )
                 visible.append(segment + (" " if comment else "<!--"))
@@ -326,7 +328,7 @@ def prose(text, setext=None):
             setext.add(number)
         list_paragraph = bool(indents[-1]) or (paragraph and list_paragraph)
         paragraph = bool(line.strip()) and not (
-            re.match(r" {0,3}#{1,6}(?:\s|$)", content) or underline or THEMATIC.fullmatch(content)
+            heading or underline or THEMATIC.fullmatch(content)
         )
         item = indents[-1] > prior_indent
         if indents[-1]:
@@ -384,7 +386,9 @@ def mask_code(body):
         return body
     cursor = 0
     parts = []
-    spans = iter(destinations(body))
+    protected = []
+    links = [(start, end) for start, end, _, _ in destinations(body, literals=protected)]
+    spans = iter(sorted(protected + links))
     link = next(spans, None)
     copied = 0
     while code := CODE_SPAN.search(body, cursor):

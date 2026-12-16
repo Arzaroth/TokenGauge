@@ -131,7 +131,11 @@ def reindented_steps(lines):
             indent = parents[index + 1][0]
             nested = tuple((depth - indent, field) for depth, field in parents[index + 1:])
             if line.strip() and line.startswith(b" " * indent):
-                candidates[parents[:index + 1], nested, line[indent:]].append(number)
+                relative = line[indent:]
+                if len(nested) == 1 and step_id(parents) and relative.startswith(b"- "):
+                    relative = b"  " + relative[2:]
+                    nested += ((2, relative.lstrip()),)
+                candidates[parents[:index + 1], nested, relative].append(number)
             break
     return candidates
 
@@ -197,7 +201,7 @@ def lint_findings(root, diagnostics, current=None, renames=None):
                     old = before.read_bytes().splitlines()
                     new = after.read_bytes().splitlines()
                     for i, j in matched.items():
-                        shift = len(new[j - 1]) - len(old[i - 1]) if old[i - 1].lstrip() == new[j - 1].lstrip() else 0
+                        shift = len(new[j - 1]) - len(old[i - 1])
                         locations[path][i] = j, shift
             if line not in locations[path]:
                 continue

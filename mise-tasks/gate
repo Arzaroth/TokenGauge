@@ -16,7 +16,8 @@ if [[ -z "$base" ]] || ! base=$(git merge-base "$base" HEAD 2>/dev/null); then
     exit 1
 fi
 if [[ $base == "$(git rev-parse HEAD)" ]]; then
-    echo "Warning: no branch changes to check. Set BASE_REF to the intended upstream base or use mise run audit." >&2
+    echo "There are no branch changes to check. Set BASE_REF to the intended upstream base or use mise run audit." >&2
+    exit 1
 fi
 mise run check
 .repo/test

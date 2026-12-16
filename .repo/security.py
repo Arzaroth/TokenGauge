@@ -66,7 +66,7 @@ def unordered_fields(fields):
     return tuple(sorted(tuple(group) for group in groups))
 
 
-def rename_candidates(lines, other, matched, omit_timeout):
+def rename_candidates(lines, other, matched, mode):
     names_here = step_fields(lines, b"name:")
     names_there = step_fields(other, b"name:")
     actions_here = step_fields(lines, b"uses:")
@@ -88,10 +88,10 @@ def rename_candidates(lines, other, matched, omit_timeout):
                 fields = (names[0],)
             else:
                 fields = tuple(field for field in step if field not in names)
-                if omit_timeout:
+                if mode == "timeout":
                     fields = tuple(field for field in fields if not field.startswith(b"timeout-minutes:"))
                 actions = [field for field in fields if field.startswith(b"uses:")]
-                if omit_timeout and not names and len(actions) == 1 and index and parents[index - 1][1] == b"steps:":
+                if mode == "action" and not names and len(actions) == 1 and index and parents[index - 1][1] == b"steps:":
                     key = (parents[:index], actions[0])
                     if actions_here[key] == actions_there[key] == 1:
                         fields = tuple(actions)
@@ -132,11 +132,11 @@ def matching_lines(before, after):
     for number, key in enumerate(current, 1):
         positions[key].append(number)
     matches = {i: positions[key].popleft() for i, key in enumerate(previous, 1) if positions[key]}
-    for omit_timeout in (False, True):
+    for mode in ("rename", "timeout", "action"):
         if len(matches) == min(len(previous), len(current)):
             break
-        removed = rename_candidates(previous, current, matches, omit_timeout)
-        added = rename_candidates(current, previous, set(matches.values()), omit_timeout)
+        removed = rename_candidates(previous, current, matches, mode)
+        added = rename_candidates(current, previous, set(matches.values()), mode)
         for key in removed.keys() & added.keys():
             if len(removed[key]) == len(added[key]) == 1:
                 matches[removed[key][0]] = added[key][0]

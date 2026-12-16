@@ -1,0 +1,31 @@
+rules:
+  - id: rust-unverified-tls
+    languages: [rust]
+    severity: ERROR
+    message: Keep certificate and host verification enabled.
+    pattern-either:
+      - pattern: $CLIENT.danger_accept_invalid_certs(true)
+      - pattern: $CLIENT.danger_accept_invalid_hostnames(true)
+      - pattern: $CLIENT.tls_danger_accept_invalid_certs(true)
+  - id: rust-shell-interpolation
+    languages: [rust]
+    severity: ERROR
+    message: Pass dynamic arguments separately instead of formatting shell code.
+    pattern-either:
+      - pattern: $CMD.arg("-c").arg(format!(...))
+      - pattern: $CMD.args(["-c", &format!(...)])
+  - id: javascript-unverified-tls
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Keep TLS verification enabled.
+    pattern: '({..., rejectUnauthorized: false, ...})'
+  - id: python-unverified-tls
+    languages: [python]
+    severity: ERROR
+    message: Keep TLS verification enabled.
+    pattern: $CLIENT.$METHOD(..., verify=False, ...)
+  - id: go-unverified-tls
+    languages: [go]
+    severity: ERROR
+    message: Keep TLS verification enabled.
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'

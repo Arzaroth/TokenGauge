@@ -155,6 +155,7 @@ def findings(root, current=None):
     if files:
         with tempfile.TemporaryDirectory() as tmp:
             inputs = Path(tmp)
+            (inputs / ".git").mkdir()
             (inputs / ".github/workflows").mkdir(parents=True)
             for path in files:
                 (inputs / path).write_bytes((root / path).read_bytes())

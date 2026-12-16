@@ -387,6 +387,18 @@ def planned_title(title):
     return any(token.strip("*_") == "(Planned)" for token in text.replace("\x01", "").split())
 
 
+def read_document(path):
+    try:
+        resolved = Path(path).resolve(strict=True)
+        if not resolved.is_relative_to(Path.cwd()):
+            raise SystemExit(f"{path}: outside the checkout")
+        if not resolved.is_file():
+            raise SystemExit(f"{path}: expected a regular file")
+        return resolved.read_text()
+    except (OSError, RuntimeError, UnicodeError):
+        raise SystemExit(f"{path}: cannot read document") from None
+
+
 def validate(files, mapping):
     errors = []
     if not isinstance(mapping, dict) or not mapping:
@@ -399,7 +411,7 @@ def validate(files, mapping):
         if path not in files:
             errors.append(f"Missing {path}")
             continue
-        text = Path(path).read_text()
+        text = read_document(path)
         graph[path] = set()
         definition_lines = set()
         images = []
@@ -506,7 +518,7 @@ def main():
     files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
              if f and Path(f).is_file()}
     try:
-        mapping = json.loads(Path("brain/impact.json").read_text())
+        mapping = json.loads(read_document("brain/impact.json"))
     except (OSError, ValueError) as error:
         raise SystemExit(f"brain/impact.json: {error}") from None
     errors = validate(files, mapping)

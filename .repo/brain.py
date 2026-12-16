@@ -16,12 +16,16 @@ LINK_END = re.compile(r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)""")
 
 
 def destinations(line):
+    cursor = 0
     for match in re.finditer(r"\]\(\s*", line):
+        if match.start() < cursor:
+            continue
         start = match.end()
         if line[start:start + 1] == "<":
             end = line.find(">", start)
-            if end != -1 and "\n" not in line[start:end] and LINK_END.match(line, end + 1):
-                yield match.start(), line[start+1:end]
+            if end != -1 and "\n" not in line[start:end] and (tail := LINK_END.match(line, end + 1)):
+                cursor = tail.end()
+                yield match.start(), cursor, line[start+1:end]
             continue
         depth = 0
         escaped = False
@@ -36,8 +40,9 @@ def destinations(line):
             elif ch == ")" and depth:
                 depth -= 1
             elif ch == ")" or ch.isspace():
-                if not depth and LINK_END.match(line, index):
-                    yield match.start(), re.sub(r"\\([() ])", r"\1", line[start:index])
+                if not depth and (tail := LINK_END.match(line, index)):
+                    cursor = tail.end()
+                    yield match.start(), cursor, re.sub(r"\\([() ])", r"\1", line[start:index])
                 break
 
 
@@ -96,13 +101,23 @@ def link_targets(text):
             r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)",
             lambda m: "\0" + m[0].encode().hex() + "\n" * m[0].count("\n"), body, flags=re.S,
         )
-        for match in DEFINITION.finditer(body):
+        offset = 0
+        while match := DEFINITION.match(body, offset):
             definitions.setdefault(label(match[1]), match[2] or match[3])
-        sections.append((number, DEFINITION.sub(lambda m: "\n" * m[0].count("\n"), body)))
+            offset = match.end() + 1
+        sections.append((number + body.count("\n", 0, offset), body[offset:]))
     for number, body in sections:
-        for start, target in destinations(body):
+        references = []
+        cursor = 0
+        for start, end, target in destinations(body):
             yield number + body.count("\n", 0, start), target
+            if definitions:
+                references.append(body[cursor:start + 2])
+                references.append("\n" * body.count("\n", start, end))
+                cursor = end
         if definitions:
+            references.append(body[cursor:])
+            body = "".join(references)
             for match in REFERENCE.finditer(body):
                 target = definitions.get(label(match[2] or match[1]))
                 if target:
@@ -152,7 +167,9 @@ def validate(files, mapping):
             prefix, _, sources = body.partition("\n## Sources\n")
             heading = prefix.count("\n") + 2
             next_heading = re.search(
-                r"^ {0,3}(?:#{1,2}(?:[ \t]|$)|[^\s].*\n {0,3}(?:=+|-+)[ \t]*$)", sources, re.M,
+                r"^ {0,3}(?:#{1,2}(?:[ \t]|$)|"
+                r"(?!>|(?:[-+*]|[0-9]+[.)]|#{3,6})(?:[ \t]|$))\S.*\n {0,3}(?:=+|-+)[ \t]*$)",
+                sources, re.M,
             )
             if not sources.strip() or next_heading:
                 errors.append(f"{path} must end with Sources")

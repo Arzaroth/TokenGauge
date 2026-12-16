@@ -15,6 +15,8 @@ def step_key(lines, index, indent):
     key = lines[index].lstrip()[2:].lstrip()
     for n in range(index + 1, len(lines)):
         field = lines[n]
+        if field.lstrip().startswith(b"#"):
+            continue
         if key.startswith(b"id:") or (field.strip() and len(field) - len(field.lstrip()) <= indent):
             break
         if field.startswith((b" " * (indent + 2) + b"id:", b" " * (indent + 2) + b"name:")):
@@ -25,6 +27,7 @@ def step_key(lines, index, indent):
 def workflow_lines(path):
     lines = path.read_bytes().splitlines()
     parents = []
+    occurrences = collections.Counter()
     for index, line in enumerate(lines):
         content = line.lstrip()
         if content and not content.startswith(b"#"):
@@ -32,7 +35,10 @@ def workflow_lines(path):
             while parents and parents[-1][0] >= indent:
                 parents.pop()
             if content.startswith(b"- "):
-                content = step_key(lines, index, indent)
+                key = step_key(lines, index, indent)
+                scope = tuple(parents), key
+                occurrences[scope] += 1
+                content = key, occurrences[scope]
             parents.append((indent, content))
         yield tuple(parents), line
 
@@ -178,8 +184,8 @@ def main():
              "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
                "--disable-version-check", "--error", "--strict"]
-    revisions = f"{base}..HEAD" if base else "--all"
-    leaks.append(f"--log-opts=--diff-merges=first-parent {revisions}")
+    revisions = f"--diff-merges=remerge {base}..HEAD" if base else "--diff-merges=first-parent --all"
+    leaks.append(f"--log-opts={revisions}")
     if base:
         semgrep.extend(["--baseline-commit", base])
     report = subprocess.run(leaks, capture_output=True)

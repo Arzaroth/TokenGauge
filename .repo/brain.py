@@ -77,7 +77,7 @@ def blocks(text):
 def link_targets(text):
     for number, body in blocks(text):
         body = re.sub(
-            r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)",
+            r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)",
             lambda m: "\n" * m[0].count("\n"), body, flags=re.S,
         )
         for start, target in destinations(body):

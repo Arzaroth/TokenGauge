@@ -299,7 +299,7 @@ def main():
     leaks = ["betterleaks", "git", "--redact", "--no-banner", "--report-path", "-",
              "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
-               "--disable-version-check", "--error", "--strict"]
+               "--disable-version-check", "--x-ignore-semgrepignore-files", "--error", "--strict"]
     if base:
         semgrep.extend(["--baseline-commit", base])
     failed = False

@@ -107,6 +107,12 @@ The workflow includes the four platform builds, `linux-packages`,
 and runs `scripts/check-package.sh`, runs `install.sh` against the assets), and
 `publish`, which needs `verify` and runs only from a tag.
 
+The Arch build container and the verification jobs use Docker Official Images
+from Amazon ECR Public. The workflow pins the image index for each distribution.
+The Arch build and verification share one pin. To refresh a pin, compare the
+index digest for the tag on Docker Hub and ECR Public, check the Linux platforms
+and run the release rehearsal. Refresh Arch regularly to keep its keyring current.
+
 Before checking packages, `verify` reuses local images and pulls missing images
 up to three times, waiting 15 and 60 seconds between attempts. Only x86_64
 uses the Arch image. A failed final pull, signature check or package test

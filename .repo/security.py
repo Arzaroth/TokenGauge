@@ -11,7 +11,67 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def findings(root):
+def step_key(lines, index, indent):
+    key = lines[index].lstrip()[2:].lstrip()
+    for n in range(index + 1, len(lines)):
+        field = lines[n]
+        if key.startswith(b"id:") or (field.strip() and len(field) - len(field.lstrip()) <= indent):
+            break
+        if field.startswith((b" " * (indent + 2) + b"id:", b" " * (indent + 2) + b"name:")):
+            key = field.strip()
+    return key
+
+
+def workflow_lines(path):
+    lines = path.read_bytes().splitlines()
+    parents = []
+    for index, line in enumerate(lines):
+        content = line.lstrip()
+        if content and not content.startswith(b"#"):
+            indent = len(line) - len(content)
+            while parents and parents[-1][0] >= indent:
+                parents.pop()
+            if content.startswith(b"- "):
+                content = step_key(lines, index, indent)
+            parents.append((indent, content))
+        yield tuple(parents), line
+
+
+def matching_lines(before, after):
+    if not after.is_file():
+        return {}
+    positions = collections.defaultdict(collections.deque)
+    for number, key in enumerate(workflow_lines(after), 1):
+        positions[key].append(number)
+    return {i: positions[key].popleft() for i, key in enumerate(workflow_lines(before), 1) if positions[key]}
+
+
+def lint_findings(root, diagnostics, current=None):
+    locations = {}
+    for item in diagnostics:
+        path, line = item["filepath"], item["line"]
+        if current is not None:
+            if path not in locations:
+                locations[path] = matching_lines(root / path, current / path)
+            line = locations[path].get(line)
+            if line is None:
+                continue
+        location = f"{path}:{line}:{item['column']}"
+        yield (location, "actionlint/" + item["kind"], item["message"])
+
+
+def zizmor_key(root, path, loc):
+    route = loc["symbolic"]["route"]["route"]
+    concrete = loc["concrete"]
+    for index, field in enumerate(route[:-1]):
+        if field == {"Key": "steps"} and "Index" in route[index + 1]:
+            row = concrete["location"]["start_point"]["row"]
+            context, _ = list(workflow_lines(root / path))[row]
+            return context, concrete["feature"]
+    return json.dumps(route, sort_keys=True), concrete["feature"]
+
+
+def findings(root, current=None):
     workflows = root / ".github/workflows"
     files = sorted(str(f.relative_to(root)) for f in workflows.glob("*.y*ml") if f.suffix in {".yml", ".yaml"})
     if files:
@@ -22,9 +82,7 @@ def findings(root):
         diagnostics = json.loads(lint.stdout)
         if lint.returncode and not diagnostics:
             raise SystemExit("actionlint failed without diagnostics")
-        for item in diagnostics:
-            location = f"{item['filepath']}:{item['line']}:{item['column']}"
-            yield (location, "actionlint/" + item["kind"], item["message"])
+        yield from lint_findings(root, diagnostics, current)
 
         output = subprocess.check_output([
             "zizmor", "--offline", "--min-severity", "high", "--format", "json",
@@ -35,7 +93,9 @@ def findings(root):
                 sym = loc["symbolic"]
                 if sym["kind"] == "Primary":
                     path = sym["key"]["Local"]["verbatim_path"]
-                    yield (path, finding["ident"], loc["concrete"]["feature"])
+                    if path not in files:
+                        raise SystemExit("Unexpected zizmor workflow path")
+                    yield (path, finding["ident"], zizmor_key(root, path, loc))
     output = subprocess.check_output([
         "trivy", "fs", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
         "--ignore-unfixed", "--include-dev-deps", "--format", "json", "--no-progress", ".",
@@ -80,14 +140,15 @@ def snapshot(ref, root):
 def compare(base):
     with tempfile.TemporaryDirectory() as tmp:
         before = collections.Counter()
+        current = Path(tmp) / "current"
+        current.mkdir()
         if base:
             root = Path(tmp) / "base"
             root.mkdir()
             snapshot(base, root)
-            before.update(findings(root))
-        current = Path(tmp) / "current"
-        current.mkdir()
         snapshot("HEAD", current)
+        if base:
+            before.update(findings(root, current))
         after = collections.Counter(findings(current))
     return after - before, sum((after & before).values())
 
@@ -108,17 +169,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
     args = parser.parse_args()
-    base = git("merge-base", args.base, "HEAD") if args.base else None
     if git("status", "--porcelain"):
         raise SystemExit("Commit changes before scanning the branch. Use mise run check while editing.")
-    if not base and git("rev-parse", "--is-shallow-repository") == "true":
-        raise SystemExit("Fetch full history before auditing: git fetch --unshallow")
+    if git("rev-parse", "--is-shallow-repository") == "true":
+        raise SystemExit("Fetch full history before scanning: git fetch --unshallow")
+    base = git("merge-base", args.base, "HEAD") if args.base else None
     leaks = ["betterleaks", "git", "--redact", "--no-banner", "--report-path", "-",
              "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
                "--disable-version-check", "--error", "--strict"]
+    revisions = f"{base}..HEAD" if base else "--all"
+    leaks.append(f"--log-opts=--diff-merges=first-parent {revisions}")
     if base:
-        leaks.append(f"--log-opts={base}..HEAD")
         semgrep.extend(["--baseline-commit", base])
     report = subprocess.run(leaks, capture_output=True)
     failed = leak_report(report)

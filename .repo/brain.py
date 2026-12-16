@@ -20,8 +20,8 @@ def destinations(line):
         start = match.end()
         if line[start:start + 1] == "<":
             end = line.find(">", start)
-            if end != -1 and LINK_END.match(line, end + 1):
-                yield line[start+1:end]
+            if end != -1 and "\n" not in line[start:end] and LINK_END.match(line, end + 1):
+                yield match.start(), line[start+1:end]
             continue
         depth = 0
         escaped = False
@@ -37,7 +37,7 @@ def destinations(line):
                 depth -= 1
             elif ch == ")" or ch.isspace():
                 if not depth and LINK_END.match(line, index):
-                    yield re.sub(r"\\([() ])", r"\1", line[start:index])
+                    yield match.start(), re.sub(r"\\([() ])", r"\1", line[start:index])
                 break
 
 
@@ -54,21 +54,52 @@ def prose(text):
         yield number, line
 
 
+def blocks(text):
+    block = []
+    start = 0
+    for number, line in prose(text):
+        if not line.strip() or number != start + len(block) or re.match(
+            r"^ {0,3}(?:[-+*]|[0-9]+[.)]|#{1,6})(?:\s|$)", line
+        ):
+            if block:
+                yield start, "\n".join(block)
+                block = []
+        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
+            yield number, line
+        elif line.strip():
+            if not block:
+                start = number
+            block.append(line)
+    if block:
+        yield start, "\n".join(block)
+
+
+def link_targets(text):
+    for number, body in blocks(text):
+        body = re.sub(
+            r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)",
+            lambda m: "\n" * m[0].count("\n"), body, flags=re.S,
+        )
+        for start, target in destinations(body):
+            yield number + body.count("\n", 0, start), target
+
+
 def links(path, text):
-    lines = dict(prose(text))
-    for number, line in lines.items():
-        following = lines.get(number + 1, "").lstrip()
-        if following.startswith((")", '"', "'", "(")):
-            line += " " + following
-        line = re.sub(r"`+[^`]*`+", "", line)
-        for target in destinations(line):
-            try:
-                url = urlsplit(target)
-            except ValueError:
-                yield number, f"invalid URL {target}"
-                continue
-            if not url.scheme and not url.netloc and url.path:
-                yield number, posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(url.path)))
+    for number, target in link_targets(text):
+        try:
+            url = urlsplit(target)
+        except ValueError:
+            yield number, f"invalid URL {target}"
+            continue
+        if not url.scheme and not url.netloc and url.path:
+            target = posixpath.join(posixpath.dirname(path), unquote(url.path))
+            if not posixpath.isabs(target):
+                try:
+                    target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
+                except (ValueError, OSError, RuntimeError):
+                    yield number, f"invalid local target {target}"
+                    continue
+            yield number, target
 
 
 def validate(files, mapping):
@@ -92,7 +123,7 @@ def validate(files, mapping):
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             body = "\n".join(line for _, line in prose(text))
             sources = body.partition("\n## Sources\n")[2]
-            if not sources.strip() or "\n## " in sources:
+            if not sources.strip() or re.search(r"^ {0,3}#{1,2}(?:[ \t]|$)", sources, re.M):
                 errors.append(f"{path} must end with Sources")
             elif "(Planned)" not in text.splitlines()[0] and not any(
                 target in files and not target.startswith("brain/") for _, target in links(path, sources)

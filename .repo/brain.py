@@ -49,8 +49,9 @@ def prose(text):
                 fence = None
             continue
         if match := re.match(r" {0,3}(`{3,}|~{3,})", line):
-            fence = match[1]
-            continue
+            if match[1][0] != "`" or "`" not in line[match.end():]:
+                fence = match[1]
+                continue
         yield number, line
 
 
@@ -76,14 +77,36 @@ def blocks(text):
         yield start, "\n".join(block)
 
 
+DEFINITION = re.compile(
+    r"""^ {0,3}\[([^\[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))"""
+    r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$""", re.M,
+)
+REFERENCE = re.compile(r"(?<!\\)\[([^\[\]\n]+)\](?:\[([^\[\]\n]*)\]|(?![(:\[]))")
+
+
+def label(text):
+    return " ".join(text.split()).casefold()
+
+
 def link_targets(text):
+    definitions = {}
+    sections = []
     for number, body in blocks(text):
         body = re.sub(
             r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)",
             lambda m: "\n" * m[0].count("\n"), body, flags=re.S,
         )
+        for match in DEFINITION.finditer(body):
+            definitions.setdefault(label(match[1]), match[2] or match[3])
+        sections.append((number, DEFINITION.sub(lambda m: "\n" * m[0].count("\n"), body)))
+    for number, body in sections:
         for start, target in destinations(body):
             yield number + body.count("\n", 0, start), target
+        if definitions:
+            for match in REFERENCE.finditer(body):
+                target = definitions.get(label(match[2] or match[1]))
+                if target:
+                    yield number + body.count("\n", 0, match.start()), target
 
 
 def links(path, text):
@@ -118,18 +141,21 @@ def validate(files, mapping):
             continue
         text = Path(path).read_text()
         graph[path] = set()
-        for number, target in links(path, text):
+        targets = list(links(path, text))
+        for number, target in targets:
             if target not in files and target not in dirs:
                 errors.append(f"{path}:{number} missing {target}")
             graph[path].add(target)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             visible = dict(prose(text))
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
-            sources = body.partition("\n## Sources\n")[2]
+            prefix, _, sources = body.partition("\n## Sources\n")
+            heading = prefix.count("\n") + 2
             if not sources.strip() or re.search(r"^ {0,3}#{1,2}(?:[ \t]|$)", sources, re.M):
                 errors.append(f"{path} must end with Sources")
             elif "(Planned)" not in text.splitlines()[0] and not any(
-                target in files and not target.startswith("brain/") for _, target in links(path, sources)
+                number > heading and target in files and not target.startswith("brain/")
+                for number, target in targets
             ):
                 errors.append(f"{path} needs a source link")
     pending, seen = ["brain/BRAIN.md"], set()

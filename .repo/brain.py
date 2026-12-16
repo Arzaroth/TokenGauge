@@ -9,10 +9,35 @@ from urllib.parse import unquote, urlsplit
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True)
+    return subprocess.check_output(["git", *args], text=True, errors="surrogateescape")
 
 
-def links(path, text):
+def destinations(line):
+    for match in re.finditer(r"\]\(", line):
+        start = match.end()
+        if line[start:start + 1] == "<":
+            end = line.find(">", start)
+            if end != -1:
+                yield line[start+1:end]
+            continue
+        depth = 0
+        escaped = False
+        for index in range(start, len(line)):
+            ch = line[index]
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == "(":
+                depth += 1
+            elif ch == ")" and depth:
+                depth -= 1
+            elif ch == ")" or ch.isspace():
+                yield re.sub(r"\\([() ])", r"\1", line[start:index])
+                break
+
+
+def prose(text):
     fence = None
     for number, line in enumerate(text.splitlines(), 1):
         if fence:
@@ -22,9 +47,18 @@ def links(path, text):
         if match := re.match(r" {0,3}(`{3,}|~{3,})", line):
             fence = match[1]
             continue
+        yield number, line
+
+
+def links(path, text):
+    for number, line in prose(text):
         line = re.sub(r"`+[^`]*`+", "", line)
-        for target in re.findall(r"\]\(([^\s)]+)", line):
-            url = urlsplit(target)
+        for target in destinations(line):
+            try:
+                url = urlsplit(target)
+            except ValueError:
+                yield number, f"invalid URL {target}"
+                continue
             if not url.scheme and not url.netloc and url.path:
                 yield number, posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(url.path)))
 
@@ -48,7 +82,8 @@ def validate(files, mapping):
                 errors.append(f"{path}:{number} missing {target}")
             graph[path].add(target)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
-            sources = text.partition("\n## Sources\n")[2]
+            body = "\n".join(line for _, line in prose(text))
+            sources = body.partition("\n## Sources\n")[2]
             if not sources.strip() or "\n## " in sources:
                 errors.append(f"{path} must end with Sources")
             elif "(Planned)" not in text.splitlines()[0] and not any(
@@ -66,7 +101,9 @@ def validate(files, mapping):
             errors.append(f"Invalid impact entry: {doc}")
             continue
         for pattern in patterns:
-            if not fnmatch.filter(files, pattern):
+            if not isinstance(pattern, str) or not pattern:
+                errors.append(f"{doc}: invalid pattern {pattern!r}")
+            elif not fnmatch.filter(files, pattern):
                 errors.append(f"{doc}: no files match {pattern}")
     return errors
 
@@ -81,13 +118,19 @@ def impacted(mapping, changed, messages):
         yield f"{hits[0]} affects {doc}. Update it or explain in a commit: Brain-unchanged: {doc} | reason"
 
 
-def audit(mapping, files):
+def audit(mapping):
     for doc, patterns in mapping.items():
         commit = git("log", "-1", "--format=%H", "--", doc).strip()
         if not commit:
             continue
-        paths = sorted({f for pat in patterns for f in fnmatch.filter(files, pat)})
-        changes = git("log", "-5", "--format=%h", f"{commit}..HEAD", "--", *paths).split()
+        changes = []
+        log = git("log", "--format=%x00%h", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
+        for entry in log.split("\0\0"):
+            sha, _, paths = entry.lstrip("\0").partition("\0")
+            if any(fnmatch.fnmatchcase(p, pat) for p in paths.lstrip("\n").split("\0") for pat in patterns):
+                changes.append(sha)
+                if len(changes) == 5:
+                    break
         if changes:
             print(f"Review {doc} against changes since {commit[:8]}: {', '.join(changes)}")
 
@@ -99,24 +142,32 @@ def main():
     args = parser.parse_args()
     files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
              if f and Path(f).is_file()}
-    mapping = json.loads(Path("brain/impact.json").read_text())
+    try:
+        mapping = json.loads(Path("brain/impact.json").read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"brain/impact.json: {error}") from None
     errors = validate(files, mapping)
-    if args.base:
+    if not errors and args.base:
         base = git("merge-base", args.base, "HEAD").strip()
         changed = set(git("diff", "--no-renames", "--name-only", "-z", base).split("\0"))
         changed.update(git("ls-files", "-z", "--others", "--exclude-standard").split("\0"))
-        messages = git("log", "--format=%B", f"{base}..HEAD")
+        messages = git("log", "--format=%b", f"{base}..HEAD")
         changed.discard("")
         previous = {}
         if git("ls-tree", "--name-only", base, "--", "brain/impact.json"):
             previous = json.loads(git("show", f"{base}:brain/impact.json"))
+        combined = dict(mapping)
+        if not isinstance(previous, dict):
+            raise SystemExit("Invalid base contract map")
         for doc, paths in previous.items():
-            mapping[doc] = sorted(set(mapping.get(doc, [])) | set(paths))
-        errors.extend(impacted(mapping, changed, messages))
+            if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+                raise SystemExit(f"Invalid base contract: {doc}")
+            combined[doc] = sorted(set(mapping.get(doc, [])) | set(paths))
+        errors.extend(impacted(combined, changed, messages))
     if errors:
         raise SystemExit("\n".join(errors))
     if args.audit:
-        audit(mapping, files)
+        audit(mapping)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-base=${BASE_REF:-$(git symbolic-ref --short refs/remotes/origin/HEAD)}
+base=${BASE_REF:-$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || true)}
+if [[ -z "$base" ]] || ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+    echo "Set BASE_REF to a fetched base with shared history, for example origin/master." >&2
+    exit 1
+fi
 mise run check
 .repo/test
 python3 .repo/brain.py --base "$base"

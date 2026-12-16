@@ -690,6 +690,7 @@ jobs:
         run: cd dist && sha256sum -c SHA256SUMS
 
       - name: Fetch package test images
+        timeout-minutes: 12
         env:
           PKG: ${{ matrix.pkg }}
         run: |

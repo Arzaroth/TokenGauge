@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The daemon starts on macOS. It exited at launch because it registered a
+  Linux-only signal, so a Mac never refreshed in the background or synced with
+  its fleet.
+
 ## [0.68.0] - 2026-12-20
 
 ### Added

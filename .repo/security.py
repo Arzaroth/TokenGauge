@@ -51,6 +51,16 @@ def step_names(lines):
     return counts
 
 
+def unordered_fields(fields):
+    groups = []
+    for field in fields:
+        if field.startswith((b" ", b"\t")) and groups:
+            groups[-1].append(field)
+        else:
+            groups.append([field])
+    return tuple(sorted(tuple(group) for group in groups))
+
+
 def rename_candidates(lines, other, matched, omit_timeout):
     names_here = step_names(lines)
     names_there = step_names(other)
@@ -73,6 +83,7 @@ def rename_candidates(lines, other, matched, omit_timeout):
                 fields = tuple(field for field in step if field not in names)
                 if omit_timeout:
                     fields = tuple(field for field in fields if not field.startswith(b"timeout-minutes:"))
+                fields = unordered_fields(fields)
             nested = parents[index + 1:]
             if not nested and line[indent:].startswith(b"- "):
                 line = b" " * (indent + 2) + line[indent + 2:]
@@ -162,7 +173,12 @@ def findings(root, current=None):
             inputs = Path(tmp)
             (inputs / ".git").mkdir()
             (inputs / ".github/workflows").mkdir(parents=True)
-            for path in files:
+            metadata = [
+                p.relative_to(root) for p in root.rglob("action.y*ml")
+                if p.name in ("action.yml", "action.yaml") and p.is_file() and not p.is_symlink()
+            ]
+            for path in [*files, *metadata]:
+                (inputs / path).parent.mkdir(parents=True, exist_ok=True)
                 (inputs / path).write_bytes((root / path).read_bytes())
             lint = subprocess.run([
                 "actionlint", "-shellcheck=", "-format", "{{json .}}", *files,

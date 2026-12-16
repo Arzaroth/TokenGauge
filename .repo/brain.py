@@ -168,7 +168,8 @@ def prose(text):
             indents.pop()
         if not comment and not paragraph and line.strip() and indent >= indents[-1] + 4:
             continue
-        content = line.expandtabs(4)[indents[-1]:]
+        prior_indent = indents[-1]
+        content = line.expandtabs(4)[prior_indent:]
         while not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +)", content)):
             if len(item[1]) > 4:
                 indents.append(indents[-1] + item.start(1) + 1)
@@ -219,23 +220,24 @@ def prose(text):
                 visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
-        yield number, prefix + line, bool(indents[-1])
+        item = indents[-1] > prior_indent
+        if indents[-1]:
+            line = line.expandtabs(4)
+            line = line[indents[-1]:] if item else line.removeprefix(" " * indents[-1])
+        yield number, prefix + line, bool(indents[-1]), item
 
 
 def blocks(text):
     block = []
     start = 0
     quote_depth = 0
-    for number, line, _ in prose(text):
+    for number, line, _, item in prose(text):
         depth = 0
         while quote := re.match(r" {0,3}>[ \t]?", line):
             line = line[quote.end():]
             depth += 1
         new_quote = depth != quote_depth
         quote_depth = depth
-        item = re.match(r"^ {0,3}(?:[-+*]|[0-9]+[.)])(?:[ \t]+|$)", line)
-        if item:
-            line = line[item.end():]
         if re.fullmatch(r" {0,3}(?:=+|-+|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*", line):
             continue
         heading = re.match(r"^ {0,3}#{1,6}(?:\s|$)", line)
@@ -370,7 +372,7 @@ def validate(files, mapping):
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             visible = {
                 n: "    " + line if nested else line
-                for n, line, nested in prose(text) if n not in definition_lines
+                for n, line, nested, _ in prose(text) if n not in definition_lines
             }
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             section = re.search(r"^ {0,3}##[ \t]+Sources(?:[ \t]+#+)?[ \t]*$", body, re.M)
@@ -436,11 +438,15 @@ def audit(mapping):
         commit = git("log", "-1", "--format=%H", "--", doc).strip()
         if not commit:
             continue
+        changed = git("diff", "--no-renames", "--name-only", "-z", commit, "HEAD").split("\0")
+        relevant = {p for p in changed if p and any(fnmatch.fnmatchcase(p, pat) for pat in patterns)}
+        if not relevant:
+            continue
         changes = []
-        log = git("log", "--format=%x00/commit/%h", "--diff-merges=combined", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
+        log = git("log", "--format=%x00/commit/%h", "--diff-merges=separate", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
         for entry in log.split("\0/commit/")[1:]:
             sha, _, paths = entry.partition("\0")
-            if any(fnmatch.fnmatchcase(p, pat) for p in paths.removeprefix("\n").split("\0") for pat in patterns):
+            if sha not in changes and relevant.intersection(paths.removeprefix("\n").split("\0")):
                 changes.append(sha)
                 if len(changes) == 5:
                     break

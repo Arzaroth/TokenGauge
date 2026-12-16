@@ -87,11 +87,17 @@ def protect_comment_examples(text):
 
 def prose(text):
     fence = None
+    fence_container = None
     comment = False
     indents = [0]
     quote_depth = 0
     paragraph = False
     for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
+        if fence and fence_container:
+            if container := fence_container.match(line.expandtabs(4)):
+                line = container[1] + line.expandtabs(4)[container.end():]
+            else:
+                fence = None
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
         if comment and prefix.count(">") < quote_depth:
             comment = False
@@ -133,7 +139,9 @@ def prose(text):
             quote = None
         if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", content)):
             if match[1][0] != "`" or "`" not in content[match.end():]:
+                fence_container = None
                 if quote:
+                    fence_container = re.compile(r"((?: {0,3}> ?){" + str(quote_depth) + "})" + " " * indents[-1])
                     quote_depth += quote[0].count(">")
                     indents = [0]
                 fence = match[1]

@@ -51,7 +51,7 @@ def step_names(lines):
     return counts
 
 
-def rename_candidates(lines, other, matched):
+def rename_candidates(lines, other, matched, omit_timeout):
     names_here = step_names(lines)
     names_there = step_names(other)
     candidates = collections.defaultdict(list)
@@ -71,6 +71,8 @@ def rename_candidates(lines, other, matched):
                 fields = (names[0],)
             else:
                 fields = tuple(field for field in step if field not in names)
+                if omit_timeout:
+                    fields = tuple(field for field in fields if not field.startswith(b"timeout-minutes:"))
             nested = parents[index + 1:]
             if not nested and line[indent:].startswith(b"- "):
                 line = b" " * (indent + 2) + line[indent + 2:]
@@ -104,11 +106,14 @@ def matching_lines(before, after):
     for number, key in enumerate(current, 1):
         positions[key].append(number)
     matches = {i: positions[key].popleft() for i, key in enumerate(previous, 1) if positions[key]}
-    removed = rename_candidates(previous, current, matches)
-    added = rename_candidates(current, previous, set(matches.values()))
-    for key in removed.keys() & added.keys():
-        if len(removed[key]) == len(added[key]) == 1:
-            matches[removed[key][0]] = added[key][0]
+    for omit_timeout in (False, True):
+        if len(matches) == min(len(previous), len(current)):
+            break
+        removed = rename_candidates(previous, current, matches, omit_timeout)
+        added = rename_candidates(current, previous, set(matches.values()), omit_timeout)
+        for key in removed.keys() & added.keys():
+            if len(removed[key]) == len(added[key]) == 1:
+                matches[removed[key][0]] = added[key][0]
     if len(matches) < min(len(previous), len(current)):
         left, right = id_candidates(before), id_candidates(after)
         used = set(matches.values())

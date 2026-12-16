@@ -83,7 +83,7 @@ def protect_comment_examples(text):
     if "<!--" not in text:
         return text
     parts = re.split(
-        r"(^[ \t]*\n|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s).*$|^(?= {0,3}(?:[-*+]|[0-9]+[.)])\s))",
+        r"(^[ \t]*\n|^(?: {0,3}>[ \t]?)* {0,3}<!--.*$|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s).*$|^(?= {0,3}(?:[-*+]|[0-9]+[.)])\s))",
         text, flags=re.M,
     )
     result = []
@@ -201,6 +201,8 @@ def prose(text):
                 if end < 0:
                     break
                 comment = False
+                if block_comment:
+                    break
                 cursor = end + 3
             else:
                 start = line.find("<!--", cursor)
@@ -210,7 +212,7 @@ def prose(text):
                 segment = line[cursor:start]
                 escaped = (len(segment) - len(segment.rstrip("\\"))) % 2
                 cursor = start + 4
-                block_comment = content.lstrip().startswith("<!--") and line.find("<!--") == start
+                block_comment = line.find("<!--") == start and bool(re.match(r" {0,3}<!--", content))
                 comment = not escaped and (
                     block_comment or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth, indents[-1])
                 )

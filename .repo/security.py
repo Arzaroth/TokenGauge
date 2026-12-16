@@ -21,7 +21,7 @@ def step_key(lines, index, indent, omit_id):
         if len(field) - len(field.lstrip()) <= indent:
             break
         fields.append(field[indent + 2:])
-    fields = [re.sub(rb"""^(['"])(id|name|uses)\1[ \t]*:""", rb"\2:", field) for field in fields]
+    fields = [re.sub(rb"""^(['"])(id|name|uses|timeout-minutes)\1[ \t]*:""", rb"\2:", field) for field in fields]
     if omit_id:
         return tuple(field for field in fields if not field.startswith(b"id:"))
     return next((field for field in fields if field.startswith(b"id:")), tuple(fields))
@@ -104,9 +104,15 @@ def rename_candidates(lines, other, matched, mode):
     return candidates
 
 
-def id_candidates(path):
+def id_candidates(path, omit_timeout=False):
     candidates = collections.defaultdict(list)
     for i, (parents, line) in enumerate(workflow_lines(path, omit_id=True), 1):
+        if omit_timeout:
+            parents = tuple(
+                (depth, tuple(f for f in key if not f.startswith(b"timeout-minutes:")))
+                if isinstance(key, tuple) and k and parents[k - 1][1] == b"steps:" else (depth, key)
+                for k, (depth, key) in enumerate(parents)
+            )
         if line.lstrip().startswith(b"- "):
             indent = parents[-1][0] + 2
             line = b" " * indent + line[indent:]
@@ -192,8 +198,10 @@ def matching_lines(before, after):
         for key in removed.keys() & added.keys():
             if len(removed[key]) == len(added[key]) == 1:
                 matches[removed[key][0]] = added[key][0]
-    if len(matches) < min(len(previous), len(current)):
-        left, right = id_candidates(before), id_candidates(after)
+    for omit_timeout in (False, True):
+        if len(matches) == min(len(previous), len(current)):
+            break
+        left, right = id_candidates(before, omit_timeout), id_candidates(after, omit_timeout)
         used = set(matches.values())
         for key in left.keys() & right.keys():
             if len(left[key]) == len(right[key]) == 1:

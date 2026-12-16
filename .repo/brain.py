@@ -141,7 +141,9 @@ def protect_comment_examples(text):
     for part in parts:
         part = CODE_SPAN.sub(lambda m: m[0].replace("<!--", "&lt;!--"), part)
         if "<!--" in part:
-            spans = [(start, end) for start, end, _, _ in destinations(part)]
+            literals = []
+            spans = [(start, end) for start, end, _, _ in destinations(part, literals=literals)]
+            spans.extend(literals)
             spans.extend(match.span() for match in DEFINITION.finditer(part))
             protected = list(part)
             for start, end in spans:
@@ -500,7 +502,7 @@ def links(path, text, definition_lines=None, images=None, checkout=None, linked_
             except (ValueError, OSError, RuntimeError):
                 errors.append(f"{path}:{number} invalid local target {original}")
                 continue
-            if raw.endswith("/") and not Path(target).is_dir():
+            if raw.endswith(("/", "/.")) and not Path(target).is_dir():
                 errors.append(f"{path}:{number} not a directory {target}")
                 continue
             if image and images is not None:

@@ -689,6 +689,27 @@ jobs:
       - name: The checksums
         run: cd dist && sha256sum -c SHA256SUMS
 
+      - name: Fetch package test images
+        env:
+          PKG: ${{ matrix.pkg }}
+        run: |
+          images=(debian:12 ubuntu:22.04 fedora:latest)
+          if [[ -n $PKG ]]; then
+            images+=(archlinux:latest)
+          fi
+          for image in "${images[@]}"; do
+            if docker image inspect "$image" >/dev/null 2>&1; then
+              continue
+            fi
+            for delay in 15 60; do
+              if docker pull "$image"; then
+                continue 2
+              fi
+              sleep "$delay"
+            done
+            docker pull "$image"
+          done
+
       - name: The signatures
         if: hashFiles('dist/SHA256SUMS.asc') != ''
         env:

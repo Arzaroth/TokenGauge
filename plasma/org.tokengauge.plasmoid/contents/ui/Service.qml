@@ -169,7 +169,8 @@ Item {
             if (String(rows[i].provider).toLowerCase() === chosen.toLowerCase()) return i
         return fallback
     }
-    readonly property int pinnedIndex: providerIndex(primary, 0)
+    readonly property int pinnedIndex: providerIndex(primary,
+        primary && (snapshot.enabled || []).includes(primary.toLowerCase()) ? -1 : providerIndex(snapshot.highest_provider || "", 0))
     readonly property var panelOptions: {
         var o = snapshot.panel_options || {}
         return {

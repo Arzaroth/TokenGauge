@@ -25,19 +25,13 @@ PlasmoidItem {
     // user has not picked one, so the pin still leads.
     property string selectedProviderId: ""
 
-    property string wheelProviderId: ""
-    readonly property int compactIndex: service.providerIndex(wheelProviderId, service.pinnedIndex)
-    readonly property int selectedIndex: service.providerIndex(selectedProviderId, compactIndex)
+    readonly property int selectedIndex: service.providerIndex(selectedProviderId, Math.max(0, service.pinnedIndex))
     readonly property string primary: service.primary
-    onPrimaryChanged: wheelProviderId = ""
 
-    // Step the selection by one row, wrapping. Used by the compact view's wheel.
     function stepSelection(delta) {
         var n = rows.length
         if (n === 0) return
-        var next = ((compactIndex + delta) % n + n) % n
-        root.wheelProviderId = String(rows[next].provider)
-        root.selectedProviderId = root.wheelProviderId
+        root.selectedProviderId = String(rows[(selectedIndex + delta + n) % n].provider)
     }
 
     readonly property string waybarBin: Plasmoid.configuration.waybarBinary || "tokengauge-waybar"
@@ -50,7 +44,8 @@ PlasmoidItem {
     readonly property alias updating: root.service.updating
 
     // Row shown in the panel / hovered.
-    readonly property var selRow: rows.length > 0 ? rows[compactIndex] : null
+    readonly property var selRow: rows[service.pinnedIndex]
+        || (snapshot.provider_catalog || []).find(entry => entry.id === primary.toLowerCase()) || null
 
     Plasmoid.icon: "utilities-system-monitor"
     toolTipMainText: selRow ? ((selRow.bar_tooltip && selRow.bar_tooltip.title)

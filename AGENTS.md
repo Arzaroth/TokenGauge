@@ -20,6 +20,7 @@ macOS and the GNOME shell suite for popup layout changes.
   Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
   explain why in a commit body with `Brain-unchanged: path.md | reason`.
 - Update [Unreleased](CHANGELOG.md) for user-visible changes.
+- Install frontend dependencies with `pnpm install --frozen-lockfile` before local checks.
 - Run `mise run check` while editing and `mise run gate` on committed work.
   The Linux Rust coverage floor is 88% on the way to 98%.
   Use `mise run audit` for full history, dependency and documentation checks.

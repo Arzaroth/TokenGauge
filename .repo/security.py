@@ -33,9 +33,12 @@ def workflow_lines(path, omit_id=False):
         content = line.lstrip()
         if content and not content.startswith(b"#"):
             indent = len(line) - len(content)
+            sequence = content.startswith(b"- ")
             while parents and parents[-1][0] >= indent:
+                if sequence and parents[-1] == (indent, b"steps:"):
+                    break
                 parents.pop()
-            if content.startswith(b"- "):
+            if sequence:
                 content = step_key(lines, index, indent, omit_id)
             parents.append((indent, content))
         yield tuple(parents), line

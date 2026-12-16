@@ -157,6 +157,8 @@ def inline_comment_closes(lines, number, cursor, depth, indent, nested):
             r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|0{0,8}1[.)])\s+\S)", body
         ):
             break
+        if HTML_CONTAINER.match(body) or RAW_START.match(body):
+            break
         if "-->" in body:
             return True
     return False
@@ -166,6 +168,7 @@ SETEXT = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
 THEMATIC = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*")
 
 
+RAW_START = re.compile(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.I)
 RAW_END = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
 
 
@@ -267,7 +270,7 @@ def prose(text, setext=None):
                 fence = match[1]
                 paragraph = False
                 continue
-        raw = re.match(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", content, re.I)
+        raw = RAW_START.match(content)
         if not comment and (raw or HTML_CONTAINER.match(content)):
             if not raw or not RAW_END.search(content):
                 outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"

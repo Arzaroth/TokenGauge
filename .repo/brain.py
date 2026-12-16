@@ -127,8 +127,15 @@ def prose(text):
                 continue
             indents.append(indents[-1] + item.end())
             content = content[item.end():]
+        if not comment and (quote := re.match(r"(?: {0,3}>[ \t]?)+", content)):
+            content = content[quote.end():]
+        else:
+            quote = None
         if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", content)):
             if match[1][0] != "`" or "`" not in content[match.end():]:
+                if quote:
+                    quote_depth += quote[0].count(">")
+                    indents = [0]
                 fence = match[1]
                 paragraph = False
                 continue
@@ -265,6 +272,9 @@ def links(path, text, definition_lines=None):
             except (ValueError, OSError, RuntimeError):
                 yield number, f"invalid local target {target}"
                 continue
+            if raw.endswith("/") and not Path(target).is_dir():
+                yield number, f"not a directory {target}"
+                continue
             yield number, target
 
 
@@ -357,7 +367,7 @@ def audit(mapping):
         log = git("log", "--format=%x00/commit/%h", "--diff-merges=combined", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
         for entry in log.split("\0/commit/")[1:]:
             sha, _, paths = entry.partition("\0")
-            if any(fnmatch.fnmatchcase(p, pat) for p in paths.lstrip("\n").split("\0") for pat in patterns):
+            if any(fnmatch.fnmatchcase(p, pat) for p in paths.removeprefix("\n").split("\0") for pat in patterns):
                 changes.append(sha)
                 if len(changes) == 5:
                     break

@@ -39,10 +39,19 @@ def workflow_lines(path):
         yield tuple(parents), line
 
 
+def step_names(lines):
+    counts = collections.Counter()
+    for parents, line in lines:
+        if parents and line.lstrip().startswith(b"- ") and isinstance(parents[-1][1], tuple):
+            for field in parents[-1][1]:
+                if field.startswith(b"name:"):
+                    counts[parents[:-1], field] += 1
+    return counts
+
+
 def rename_candidates(lines, other, matched):
-    retained = {(parents[:index], field) for parents, _ in other
-                for index, (_, step) in enumerate(parents) if isinstance(step, tuple)
-                for field in step if field.startswith(b"name:")}
+    names_here = step_names(lines)
+    names_there = step_names(other)
     candidates = collections.defaultdict(list)
     for i, (parents, line) in enumerate(lines, 1):
         if i in matched:
@@ -51,13 +60,20 @@ def rename_candidates(lines, other, matched):
             if not isinstance(step, tuple):
                 continue
             names = [field for field in step if field.startswith(b"name:")]
-            if not names or (len(names) == 1 and (parents[:index], names[0]) not in retained):
+            if len(names) > 1:
+                break
+            name = (parents[:index], names[0]) if names else None
+            if name and names_there[name]:
+                if names_here[name] != 1 or names_there[name] != 1:
+                    break
+                fields = (names[0],)
+            else:
                 fields = tuple(field for field in step if field not in names)
-                nested = parents[index + 1:]
-                if not nested and line[indent:].startswith(b"- "):
-                    line = b" " * (indent + 2) + line[indent + 2:]
-                    nested = ((indent + 2, line.lstrip()),)
-                candidates[parents[:index], indent, fields, nested, line].append(i)
+            nested = parents[index + 1:]
+            if not nested and line[indent:].startswith(b"- "):
+                line = b" " * (indent + 2) + line[indent + 2:]
+                nested = ((indent + 2, line.lstrip()),)
+            candidates[parents[:index], indent, fields, nested, line].append(i)
             break
     return candidates
 
@@ -112,8 +128,14 @@ def findings(root, current=None):
     workflows = root / ".github/workflows"
     files = sorted(str(f.relative_to(root)) for f in workflows.glob("*.y*ml") if f.suffix in {".yml", ".yaml"})
     if files:
-        lint = subprocess.run(["actionlint", "-shellcheck=", "-format", "{{json .}}", *files],
-                              cwd=root, stdout=subprocess.PIPE)
+        with tempfile.TemporaryDirectory() as tmp:
+            inputs = Path(tmp)
+            (inputs / ".github/workflows").mkdir(parents=True)
+            for path in files:
+                (inputs / path).write_bytes((root / path).read_bytes())
+            lint = subprocess.run([
+                "actionlint", "-shellcheck=", "-format", "{{json .}}", *files,
+            ], cwd=inputs, stdout=subprocess.PIPE)
         if lint.returncode not in (0, 1):
             raise SystemExit(f"actionlint failed (exit {lint.returncode})")
         diagnostics = json.loads(lint.stdout)
@@ -122,7 +144,7 @@ def findings(root, current=None):
         yield from lint_findings(root, diagnostics, current)
 
         output = subprocess.check_output([
-            "zizmor", "--offline", "--min-severity", "high", "--format", "json",
+            "zizmor", "--no-config", "--offline", "--min-severity", "high", "--format", "json",
             "--no-exit-codes", ".github/workflows",
         ], cwd=root)
         for finding in json.loads(output):

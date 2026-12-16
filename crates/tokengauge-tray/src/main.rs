@@ -3,7 +3,7 @@
 //! A small always-available window drawing the same panel every other frontend
 //! draws - limits, cost, tokens by day, tokens by model - from
 //! [`tokengauge_core::panel_spec`], backed by a tray icon that renders the
-//! current peak usage percentage. On Linux this is a stub (the Linux surfaces
+//! favorite provider’s usage percentage. On Linux this is a stub (the Linux surfaces
 //! are the Waybar module, KDE applet, GNOME extension and Quickshell widget).
 
 // Build as a GUI (windowless) binary on Windows so launching it doesn't pop a
@@ -114,9 +114,7 @@ mod gui {
         /// What the tray icon says on hover, resolved by the core - the same
         /// summary the Plasma, GNOME and Quickshell icons carry.
         bar_tooltip: tokengauge_core::BarTooltip,
-        /// Kept out of `panel` because the tray icon paints the raw number on
-        /// itself. The weekly one went with the tooltip that re-derived it.
-        session_used: Option<u8>,
+        percent: Option<u8>,
         panel: Vec<Section>,
         overview: Vec<tokengauge_core::panel::OverviewLine>,
         can_launch: bool,
@@ -179,7 +177,7 @@ mod gui {
                 tokengauge_core::now_ms(),
             ),
             bar_tooltip: tokengauge_core::bar_tooltip(r, options),
-            session_used: r.session_used,
+            percent: tokengauge_core::panel::bar_percent(r, &config.waybar.window),
             panel: panel_spec(r, options),
             overview: tokengauge_core::panel::overview(r),
             can_launch: config.launch.command(&r.provider).is_some(),
@@ -246,7 +244,7 @@ mod gui {
         quit: Arc<AtomicBool>,
         tray: TrayIcon,
         _items: Vec<MenuItem>,
-        last_tip: String,
+        last_summary: (String, Option<u8>),
         cfg_path: std::path::PathBuf,
         last_cache_poll: Instant,
         flyout: Arc<Mutex<Flyout>>,
@@ -360,7 +358,7 @@ mod gui {
                 quit,
                 tray,
                 _items: vec![show_i, refresh_i, sync_i, update_i, quit_i],
-                last_tip: String::new(),
+                last_summary: Default::default(),
                 cfg_path: cfg_path_for_app,
                 last_cache_poll: Instant::now(),
                 flyout,
@@ -414,14 +412,14 @@ mod gui {
             }
         }
 
-        /// Reflect the latest usage in the tray icon (peak %) and tooltip.
         fn sync_tray(&mut self, snap: &Snapshot) {
-            let (tip, peak) = tray_summary(snap, self.selected);
-            if tip != self.last_tip {
-                let color = peak.map(usage_color).unwrap_or(BLUE);
-                let _ = self.tray.set_icon(Some(render_icon(peak, color)));
-                let _ = self.tray.set_tooltip(Some(&tip));
-                self.last_tip = tip;
+            let summary = tray_summary(snap);
+            if summary != self.last_summary {
+                let (tip, percent) = &summary;
+                let color = percent.map(usage_color).unwrap_or(BLUE);
+                let _ = self.tray.set_icon(Some(render_icon(*percent, color)));
+                let _ = self.tray.set_tooltip(Some(tip));
+                self.last_summary = summary;
             }
         }
     }
@@ -576,7 +574,7 @@ mod gui {
                             if self.settings_open {
                                 self.settings_pane(ui, &snap);
                             } else if self.history_open {
-                                self.provider_tabs(ui, &snap);
+                                self.provider_navigation(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.history_pane(ui, row);
                                 }
@@ -585,13 +583,14 @@ mod gui {
                             {
                                 self.overview(ui, &snap);
                             } else {
-                                self.provider_tabs(ui, &snap);
+                                self.provider_navigation(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.provider_panel(ui, row);
                                 }
                             }
 
-                            if !snap.errors.is_empty() {
+                            if !self.settings_open && !self.history_open && !snap.errors.is_empty()
+                            {
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(0x2a, 0x1e, 0x26))
                                     .stroke(egui::Stroke::new(1.0, RED))
@@ -737,53 +736,29 @@ mod gui {
             }
         }
 
-        /// One chip per provider. Hidden with a single provider, where a tab
-        /// strip is just a label repeating the card header below it.
-        fn provider_tabs(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
-            if snap.rows.len() < 2 {
+        fn provider_navigation(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
+            let Some(row) = snap.rows.get(self.selected) else {
                 return;
-            }
+            };
             ui.horizontal_wrapped(|ui| {
-                if !self.history_open && ui.button(tr("Overview")).clicked() {
-                    self.set_overview(ui, true);
-                }
-                for (i, row) in snap.rows.iter().enumerate() {
-                    let active = i == self.selected;
-                    let chip = egui::Button::new(
-                        RichText::new(tokengauge_core::provider_label(&row.provider))
-                            .strong()
-                            .color(if active { DARK } else { SUB }),
-                    )
-                    .fill(if active { BLUE } else { CARD })
-                    .corner_radius(6);
-                    if ui.add(chip).clicked() {
-                        self.selected = i;
+                self.selected = provider_arrows(ui, &snap.rows, self.selected);
+                if !self.history_open {
+                    self.start_button(ui, row);
+                    if snap.rows.len() > 1 && ui.button(tr("Overview")).clicked() {
+                        self.set_overview(ui, true);
                     }
+                }
+                if row.stale {
+                    ui.label(RichText::new(tr("stale")).small().color(PEACH));
+                }
+                if let Some(plan) = &row.plan {
+                    ui.label(RichText::new(plan).small().color(MAUVE));
                 }
             });
-            ui.add_space(4.0);
         }
 
-        /// The header card plus every section the core resolved, in order.
         fn provider_panel(&mut self, ui: &mut egui::Ui, row: &Row) {
             card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(tokengauge_core::provider_label(&row.provider))
-                            .size(16.0)
-                            .strong(),
-                    );
-                    self.start_button(ui, row);
-                    if row.stale {
-                        ui.label(RichText::new("stale").small().color(PEACH));
-                    }
-                    if let Some(plan) = &row.plan {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(plan).small().color(MAUVE));
-                        });
-                    }
-                });
-
                 let tabs = tokengauge_core::panel::token_tabs(&row.panel);
                 let active = tokengauge_core::panel::selected_token_tab(&tabs, self.token_tab)
                     .map(|index| tabs[index]);
@@ -955,6 +930,9 @@ mod gui {
                     }
                 }
 
+                ui.small(tr(
+                    "Local counts tokens from self-hosted models in Pi, Codex and OpenCode.",
+                ));
                 ui.add_space(12.0);
                 ui.label(RichText::new(tr("PIN TO BAR")).small().strong().color(SUB));
                 ui.add_space(4.0);
@@ -1335,21 +1313,34 @@ mod gui {
         tokengauge_core::provider_label(choice).to_string()
     }
 
-    /// Tooltip text + the peak *session* usage percentage (what the icon shows).
-    ///
-    /// The number on the icon is the peak across every provider, but the words
-    /// under it are the selected one's, because that is the provider the panel
-    /// behind the icon opens on. This used to re-derive `session_used` and
-    /// `weekly_used` here and phrase them its own way, which is how the tray
-    /// came to name two windows while the panel one click away drew four.
-    fn tray_summary(snap: &Snapshot, selected: usize) -> (String, Option<u8>) {
-        let mut session_peak: Option<u8> = None;
-        for r in &snap.rows {
-            if let Some(p) = r.session_used {
-                session_peak = Some(session_peak.map_or(p, |cur| cur.max(p)));
-            }
+    fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {
+        let count = rows.len();
+        let mut next = selected;
+        if count > 1
+            && ui
+                .button("‹")
+                .on_hover_text(tr("Previous provider"))
+                .clicked()
+        {
+            next = (selected + count - 1) % count;
         }
-        let Some(row) = snap.rows.get(selected).or_else(|| snap.rows.first()) else {
+        ui.strong(tokengauge_core::provider_label(&rows[selected].provider));
+        if count > 1 && ui.button("›").on_hover_text(tr("Next provider")).clicked() {
+            next = (selected + 1) % count;
+        }
+        next
+    }
+
+    fn tray_summary(snap: &Snapshot) -> (String, Option<u8>) {
+        let favorite = snap
+            .rows
+            .iter()
+            .find(|r| r.provider.eq_ignore_ascii_case(&snap.primary));
+        if favorite.is_none() && snap.enabled.contains(&snap.primary) {
+            return (tokengauge_core::provider_label(&snap.primary).into(), None);
+        }
+        let Some(row) = favorite.or_else(|| snap.rows.iter().rev().max_by_key(|r| r.percent))
+        else {
             return (tr("TokenGauge - no data").to_string(), None);
         };
         let tip = &row.bar_tooltip;
@@ -1359,10 +1350,10 @@ mod gui {
                 .iter()
                 .map(|line| format!("{}: {}", line.label, line.value)),
         );
-        (lines.join("\n"), session_peak)
+        (lines.join("\n"), row.percent)
     }
 
-    // --- Tray icon rendering (peak % drawn with a tiny 3x5 bitmap font) -------
+    // --- Tray icon rendering (percentage drawn with a tiny 3x5 bitmap font) -------
 
     fn render_icon(number: Option<u8>, color: Color32) -> Icon {
         const W: usize = 32;
@@ -1655,10 +1646,7 @@ mod gui {
             .collect();
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
-        s.errors = errors
-            .iter()
-            .map(|e| format!("{}: {}", e.provider, e.message))
-            .collect();
+        s.errors = errors.iter().map(ToString::to_string).collect();
     }
 
     fn fetch_loop(
@@ -1694,11 +1682,7 @@ mod gui {
                         Some(&result.sync),
                         Some(&result.store),
                     );
-                    let errors = result
-                        .errors
-                        .iter()
-                        .map(|e| format!("{}: {}", e.provider, e.message))
-                        .collect();
+                    let errors = result.errors.iter().map(ToString::to_string).collect();
                     let history = HistoryInputs::load(&config);
                     let rows = payload_to_rows_with_costs(result.payloads, &result.costs)
                         .iter()

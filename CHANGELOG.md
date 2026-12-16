@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Local shows this month's self-hosted token count or says when there are
+  no records. On Omarchy, the terminal button opens Pi with your local model.
+
+### Changed
+
+- Previous and next arrows replace the desktop provider tabs in Details
+  and History. Use Overview to jump directly to a provider.
+
+### Fixed
+
+- Hovering a row or browsing providers leaves the bar on your favorite.
+  With no favorite, the bar follows the highest usage for its window.
+- Pin choices wrap on narrow panels. Omarchy Settings has its own heading.
+  Provider sign-in errors show the provider name once.
+
 ## [0.66.0] - 2026-12-15
 
 ### Added

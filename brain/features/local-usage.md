@@ -15,6 +15,10 @@ call of a resumed session. An unreadable source marks the Local row stale.
 The first fetch after enabling Local adds older sessions to
 [history](spend-history.md). The chart measures tokens.
 
+Overview and the bar tooltip show the monthly token count. Overview reports
+an empty state when there are no records. The [session launcher](session-launch.md)
+can open Pi with the Omarchy local model.
+
 The panel retains sync warnings and marks devices with partial coverage.
 Auto skips a provider's ccusage fallback when that aggregate could count
 the same self-hosted calls again.

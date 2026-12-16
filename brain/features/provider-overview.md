@@ -2,7 +2,12 @@
 
 With two or more providers, Overview shows each active login's limits, reset
 times and [pace](pace.md). A balance or status fills in for missing limits.
-The bar keeps its pinned provider. Open Details for [other accounts](several-plans.md),
+Hover reveals exact percentages and the star. Critical usage stays visible.
+Only pinning changes the bar preference. With no pin, it follows the highest
+usage for the configured window. In desktop Details and History, previous
+and next arrows wrap between rows. A single row needs no arrows.
+
+Open Details for [other accounts](several-plans.md),
 costs and tokens. A single provider always opens in Details.
 
 New configs set `[panel] overview = true`. An absent key keeps Details.

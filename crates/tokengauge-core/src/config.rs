@@ -423,8 +423,8 @@ thresholds = [50, 80, 95]
 window = "daily"
 # Where to place the module: "left" or "right"
 placement = "right"
-# Provider key shown in the waybar text. Unset = show all providers stacked.
-# Mouse scroll over the module rotates the selection (overrides this until restart).
+# Provider pinned to the bar. Unset = highest usage in the chosen window.
+# Scrolling browses Details without changing the pin.
 # primary = "claude"
 # Left-click action: "tui" opens the terminal TUI.
 click_action = "tui"

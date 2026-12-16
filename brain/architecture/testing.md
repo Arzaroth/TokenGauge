@@ -1,6 +1,6 @@
 # Testing
 
-Rust unit and integration tests, three harnesses that drive the frontends against
+Rust unit and integration tests, harnesses that drive the frontends against
 one recording of `--json`, and the source-grepping guards that hold the frontends
 to the panel spec. The gate itself is in [../operations.md](../operations.md).
 
@@ -15,6 +15,7 @@ same recording, so a frontend and the binary cannot quietly disagree:
 | ------- | ------------- | -------------- |
 | `crates/tokengauge-waybar/tests/e2e.rs` | the shipped binary | config, cache, staleness, `panel_spec`, the JSON |
 | `tests/qml/run.sh` | `Usage.qml`, `Service.qml` | bindings, the snapshot read back, the next command |
+| `tests/qml/views/run.sh` | Omarchy Panel and Plasma FullRep offscreen | pointer hover, pin layout, Local launch, navigation and settings |
 | `tests/gnome/run.sh` | the compiled `extension.js` | all of that, plus the widget tree it draws |
 | `tests/gnome/shell/run.sh` | the compiled extension in a real headless GNOME Shell | GJS errors, sizing, scrolling; screenshots the popup |
 
@@ -27,6 +28,11 @@ same recording, so a frontend and the binary cannot quietly disagree:
   purpose: history comes out empty, the state a frontend most easily draws wrong.
   The fixture and the e2e harness point `XDG_RUNTIME_DIR` at a temp directory and
   set `[credentials] store = ""`.
+- The optional QML view tests use Qt 6 with QtTest, Qt Quick Effects,
+  Controls and Kirigami 6. Set `QML` if the executable is not `qml6`.
+  They use shell stubs and Qt Controls in place of Plasma's components.
+- Run `cargo test -p tokengauge-tray` on Windows or macOS to exercise tray
+  selection and egui arrow clicks. Linux builds a stub.
 - The GNOME harness runs the compiled JavaScript, so it needs `scripts/build.sh`
   first and says so rather than passing vacuously.
 - The shell harness is local and opt-in (it pulls a Fedora image). Run it after a

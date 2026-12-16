@@ -107,11 +107,17 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 ## 5. Commit, tag, push
 
 ```bash
-git commit -am "[master] chore(release): x.y.z" -m "<body>"
+git commit -am "[master] chore(release): x.y.z" -m "<body>" || exit 1
 BASE_REF=origin/master mise run gate || exit 1
-git tag -a vx.y.z -m vx.y.z
+git tag -a vx.y.z -m vx.y.z || exit 1
 git push origin master --follow-tags
 ```
+
+If the gate fails, leave the release commit untagged and unpushed. Fix the
+failure, commit any correction as a new layer, and rerun the gate on the
+clean tree. For a transient failure, retry the same commit. Resume at the
+tag command only after the gate passes. If the tag already exists, stop
+and verify its target before continuing. Never move a published tag.
 
 The body is two or three short paragraphs of prose on what the release is
 about - the theme, not a copy of the changelog - plus any note for the next

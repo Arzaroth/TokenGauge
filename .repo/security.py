@@ -38,12 +38,22 @@ def workflow_lines(path):
         yield tuple(parents), line
 
 
-def without_step_names(key):
-    parents, line = key
-    return tuple(
-        (indent, tuple(f for f in value if not f.startswith(b"name:")) if isinstance(value, tuple) else value)
-        for indent, value in parents
-    ), line
+def rename_candidates(lines, other, matched):
+    retained = {field for parents, _ in other for _, step in parents if isinstance(step, tuple)
+                for field in step if field.startswith(b"name:")}
+    candidates = collections.defaultdict(list)
+    for i, (parents, line) in enumerate(lines, 1):
+        if i in matched:
+            continue
+        for index, (indent, step) in enumerate(parents):
+            if not isinstance(step, tuple):
+                continue
+            names = [field for field in step if field.startswith(b"name:")]
+            if len(names) == 1 and names[0] not in retained:
+                fields = tuple(field for field in step if field != names[0])
+                candidates[parents[:index], indent, fields, parents[index + 1:], line].append(i)
+            break
+    return candidates
 
 
 def matching_lines(before, after):
@@ -55,10 +65,11 @@ def matching_lines(before, after):
     for number, key in enumerate(current, 1):
         positions[key].append(number)
     matches = {i: positions[key].popleft() for i, key in enumerate(previous, 1) if positions[key]}
-    used = set(matches.values())
-    for i, (old, new) in enumerate(zip(previous, current), 1):
-        if i not in matches and i not in used and without_step_names(old) == without_step_names(new):
-            matches[i] = i
+    removed = rename_candidates(previous, current, matches)
+    added = rename_candidates(current, previous, set(matches.values()))
+    for key in removed.keys() & added.keys():
+        if len(removed[key]) == len(added[key]) == 1:
+            matches[removed[key][0]] = added[key][0]
     return matches
 
 

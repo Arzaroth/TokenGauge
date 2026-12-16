@@ -55,7 +55,14 @@ def destinations(line):
                 break
 
 
-INLINE_OR_COMMENT = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)|<!--")
+CODE_SPAN = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+
+
+def protect_comment_examples(text):
+    if "<!--" not in text:
+        return text
+    parts = re.split(r"(^[ \t]*\n|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s|[-*+]\s).*$)", text, flags=re.M)
+    return "".join(CODE_SPAN.sub(lambda m: m[0].replace("<!--", "&lt;!--"), part) for part in parts)
 
 
 def prose(text):
@@ -63,12 +70,12 @@ def prose(text):
     comment = False
     list_indent = 0
     paragraph = False
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
                 fence = None
             continue
-        indent = len(line.expandtabs(4)) - len(line.lstrip().expandtabs(4))
+        indent = len(line[:len(line) - len(line.lstrip())].expandtabs(4))
         if not comment and line.strip() and indent < list_indent:
             list_indent = 0
         if not comment and not paragraph and line.strip() and indent >= list_indent + 4:
@@ -87,17 +94,17 @@ def prose(text):
                     break
                 comment = False
                 cursor = end + 3
-            elif marker := INLINE_OR_COMMENT.search(line, cursor):
-                visible.append(line[cursor:marker.start()])
-                comment = marker[0] == "<!--"
-                visible.append(" " if comment else marker[0])
-                cursor = marker.end()
             else:
-                visible.append(line[cursor:])
-                break
+                start = line.find("<!--", cursor)
+                if start < 0:
+                    visible.append(line[cursor:])
+                    break
+                visible.append(line[cursor:start] + " ")
+                comment = True
+                cursor = start + 4
         line = "".join(visible)
         if item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])\s+", line):
-            list_indent = item.end()
+            list_indent = len(item[0].expandtabs(4))
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
         yield number, line
 
@@ -139,9 +146,8 @@ def link_targets(text):
     definitions = {}
     sections = []
     for number, body in blocks(text):
-        body = re.sub(
-            r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)",
-            lambda m: "\0" + m[0].encode().hex() + "\n" * m[0].count("\n"), body, flags=re.S,
+        body = CODE_SPAN.sub(
+            lambda m: "\0" + m[0].encode().hex() + "\n" * m[0].count("\n"), body,
         )
         offset = 0
         while match := DEFINITION.match(body, offset):

@@ -28,6 +28,12 @@ is an incomplete review even on exit zero. Verify findings against the code.
 Prioritize concrete regressions, missed tests and simpler designs that eliminate
 a failure mode. Recheck affected paths after fixes. Report unresolved risks.
 
+On GitHub repos enrolled in automatic OCR, check the review artifact and inline
+threads for the current head after publication. A successful OCR status means
+the scan completed. Inspect exclusions, changes to mapped brain pages and
+previous findings that disappeared. Verify fixes against the diff and tests.
+Use the PR summary if artifacts are unavailable. Never apply suggestions blindly.
+
 For authorized delivery, respect the shared review slot before consuming it.
 Hand PR checks and feedback to babysit-pr. Batch fixes into one push per round.
 Follow the project's merge policy. Use release only when a release is requested.

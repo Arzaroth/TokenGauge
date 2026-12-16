@@ -6,7 +6,7 @@
     ".github/workflows/baseline.yml": "8cc0d4d8ee5b895f572c492fe3bead58c27b7aa8802e7292d642643e483b37ee",
     ".repo/brain.py": "9062acae73a121290b86a0acb26bfd43105a5950c257e42a35863ad396359f91",
     ".repo/scan": "36f2ba68e94e1506e0c0e10ae32975f6f758ef41ffd4577de396de406c8845cf",
-    ".repo/security.py": "27c204f4ee9d9474a1783de332b9b4bf1791072837a27de80e8c2c312738d3ac",
+    ".repo/security.py": "c5de489d179d116c871ce1a92d66f6e29d70d9c398a57c09b43bf400f6551186",
     ".repo/semgrep.yml": "cc90f85e75f395904eb8234d398ac0d1d18bd859dc6102c8ecef625c205bcf15",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "mise-tasks/audit": "bff060329b727c16ad7072ed5068294fe1fd1e7b6ffdd5a2408cee1010b51f31",

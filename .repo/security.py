@@ -21,6 +21,7 @@ def step_key(lines, index, indent, omit_id):
         if len(field) - len(field.lstrip()) <= indent:
             break
         fields.append(field[indent + 2:])
+    fields = [re.sub(rb"""^(['"])(id|name|uses)\1[ \t]*:""", rb"\2:", field) for field in fields]
     if omit_id:
         return tuple(field for field in fields if not field.startswith(b"id:"))
     return next((field for field in fields if field.startswith(b"id:")), tuple(fields))

@@ -65,8 +65,9 @@ file drifting down the list is the signal.
 ## Branch checks
 
 Run `mise run check` during development. Run `mise run gate` on committed
-changes after fetching the target branch. Set `BASE_REF` for a non-default
-target. Run `pnpm install --frozen-lockfile` first. On Linux the gate builds and drives the GNOME and QML frontends. Windows and macOS tray checks stay in CI.
+changes after fetching the target branch. If `origin/HEAD` is missing or points to the wrong target,
+set `BASE_REF` to a fetched ref that shares history with the branch, for example
+`BASE_REF=origin/master mise run gate`. Run `pnpm install --frozen-lockfile` first. On Linux the gate builds and drives the GNOME and QML frontends. Windows and macOS tray checks stay in CI.
 CI and release builds use [the workspace toolchain](../../rust-toolchain.toml).
 Keep the local mise pin in sync with its channel. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
 

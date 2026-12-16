@@ -85,6 +85,22 @@ def protect_comment_examples(text):
     return "".join(result)
 
 
+def inline_comment_closes(lines, number, cursor, depth):
+    if "-->" in lines[number - 1][cursor:]:
+        return True
+    for index in range(number, len(lines)):
+        line = lines[index]
+        prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
+        body = line[len(prefix):]
+        if prefix.count(">") != depth or not body.strip() or re.match(
+            r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|\d+[.)])\s)", body
+        ):
+            break
+        if "-->" in body:
+            return True
+    return False
+
+
 def prose(text):
     fence = None
     fence_container = None
@@ -92,7 +108,8 @@ def prose(text):
     indents = [0]
     quote_depth = 0
     paragraph = False
-    for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
+    lines = protect_comment_examples(text).splitlines()
+    for number, line in enumerate(lines, 1):
         if fence and fence_container:
             if container := fence_container.match(line.expandtabs(4)):
                 line = container[1] + line.expandtabs(4)[container.end():]
@@ -126,13 +143,16 @@ def prose(text):
         if not comment and not paragraph and line.strip() and indent >= indents[-1] + 4:
             continue
         content = line.expandtabs(4)[indents[-1]:]
-        if not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +)", content)):
+        while not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +)", content)):
             if len(item[1]) > 4:
                 indents.append(indents[-1] + item.start(1) + 1)
                 paragraph = False
-                continue
+                content = None
+                break
             indents.append(indents[-1] + item.end())
             content = content[item.end():]
+        if content is None:
+            continue
         if not comment and (quote := re.match(r"(?: {0,3}>[ \t]?)+", content)):
             content = content[quote.end():]
         else:
@@ -163,19 +183,20 @@ def prose(text):
                     break
                 segment = line[cursor:start]
                 escaped = (len(segment) - len(segment.rstrip("\\"))) % 2
-                visible.append(segment + ("<!--" if escaped else " "))
-                comment = not escaped
                 cursor = start + 4
+                block = content.lstrip().startswith("<!--") and line.find("<!--") == start
+                comment = not escaped and (block or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth))
+                visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
-        yield number, prefix + line
+        yield number, prefix + line, bool(indents[-1])
 
 
 def blocks(text):
     block = []
     start = 0
     quote_depth = 0
-    for number, line in prose(text):
+    for number, line, _ in prose(text):
         depth = 0
         while quote := re.match(r" {0,3}>[ \t]?", line):
             line = line[quote.end():]
@@ -307,7 +328,10 @@ def validate(files, mapping):
                 errors.append(f"{path}:{number} missing {target}")
             graph[path].add(target)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
-            visible = {n: "    " + line if n in definition_lines else line for n, line in prose(text)}
+            visible = {
+                n: "    " + line if nested or n in definition_lines else line
+                for n, line, nested in prose(text)
+            }
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             section = re.search(r"^ {0,3}##[ \t]+Sources(?:[ \t]+#+)?[ \t]*$", body, re.M)
             heading = body.count("\n", 0, section.start()) + 1 if section else 0

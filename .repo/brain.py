@@ -66,7 +66,10 @@ CODE_SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 def protect_comment_examples(text):
     if "<!--" not in text:
         return text
-    parts = re.split(r"(^[ \t]*\n|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s|[-*+]\s).*$)", text, flags=re.M)
+    parts = re.split(
+        r"(^[ \t]*\n|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s).*$|^(?= {0,3}(?:[-*+]|[0-9]+[.)])\s))",
+        text, flags=re.M,
+    )
     return "".join(CODE_SPAN.sub(lambda m: m[0].replace("<!--", "&lt;!--"), part) for part in parts)
 
 
@@ -78,6 +81,8 @@ def prose(text):
     paragraph = False
     for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0] if not comment else ""
+        if fence and prefix.count(">") > quote_depth:
+            continue
         if not comment and quote_depth != prefix.count(">"):
             quote_depth = prefix.count(">")
             indents = [0]

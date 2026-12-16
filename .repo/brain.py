@@ -85,15 +85,17 @@ def protect_comment_examples(text):
     return "".join(result)
 
 
-def inline_comment_closes(lines, number, cursor, depth):
+def inline_comment_closes(lines, number, cursor, depth, indent):
     if "-->" in lines[number - 1][cursor:]:
         return True
     for index in range(number, len(lines)):
         line = lines[index]
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
         body = line[len(prefix):]
+        if indent and len(body) - len(body.lstrip()) < indent and re.match(r" *[0-9]{1,9}[.)](?:\s|$)", body):
+            break
         if prefix.count(">") != depth or not body.strip() or re.match(
-            r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|\d+[.)])\s)", body
+            r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|0{0,8}1[.)])\s+\S)", body
         ):
             break
         if "-->" in body:
@@ -185,7 +187,9 @@ def prose(text):
                 escaped = (len(segment) - len(segment.rstrip("\\"))) % 2
                 cursor = start + 4
                 block = content.lstrip().startswith("<!--") and line.find("<!--") == start
-                comment = not escaped and (block or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth))
+                comment = not escaped and (
+                    block or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth, indents[-1])
+                )
                 visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
@@ -224,10 +228,10 @@ def blocks(text):
 
 
 DEFINITION = re.compile(
-    r"""^ {0,3}\[([^\[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))"""
+    r"""^ {0,3}\[([^\[\]]+)\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))"""
     r"""(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$""", re.M,
 )
-REFERENCE = re.compile(r"(?<!\\)\[([^\[\]\n]+)\](?:\[([^\[\]\n]*)\]|(?![(\[]))")
+REFERENCE = re.compile(r"(?<!\\)\[([^\[\]]+)\](?:\[([^\[\]]*)\]|(?![(\[]))")
 
 
 def label(text):
@@ -329,8 +333,8 @@ def validate(files, mapping):
             graph[path].add(target)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             visible = {
-                n: "    " + line if nested or n in definition_lines else line
-                for n, line, nested in prose(text)
+                n: "    " + line if nested else line
+                for n, line, nested in prose(text) if n not in definition_lines
             }
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             section = re.search(r"^ {0,3}##[ \t]+Sources(?:[ \t]+#+)?[ \t]*$", body, re.M)
@@ -341,9 +345,10 @@ def validate(files, mapping):
                 r"(?!>|(?:[-+*]|[0-9]+[.)]|#{3,6})(?:[ \t]|$))\S.*\n {0,3}(?:=+|-+)[ \t]*$)",
                 sources, re.M,
             )
-            if not sources.strip() or next_heading:
+            planned = "(Planned)" in text.partition("\n")[0]
+            if not section or next_heading or (planned and not sources.strip()):
                 errors.append(f"{path} must end with Sources")
-            elif "(Planned)" not in text.splitlines()[0] and not any(
+            elif not planned and not any(
                 number > heading and target in files and not target.startswith("brain/")
                 for number, target in targets
             ):

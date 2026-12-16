@@ -12,7 +12,7 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True, errors="surrogateescape").strip()
 
 
-def step_key(lines, index, indent):
+def step_key(lines, index, indent, omit_id):
     fields = [lines[index].lstrip()[2:].lstrip()]
     for n in range(index + 1, len(lines)):
         field = lines[n]
@@ -21,10 +21,12 @@ def step_key(lines, index, indent):
         if len(field) - len(field.lstrip()) <= indent:
             break
         fields.append(field[indent + 2:])
+    if omit_id:
+        return tuple(field for field in fields if not field.startswith(b"id:"))
     return next((field for field in fields if field.startswith(b"id:")), tuple(fields))
 
 
-def workflow_lines(path):
+def workflow_lines(path, omit_id=False):
     lines = path.read_bytes().splitlines()
     parents = []
     for index, line in enumerate(lines):
@@ -34,7 +36,7 @@ def workflow_lines(path):
             while parents and parents[-1][0] >= indent:
                 parents.pop()
             if content.startswith(b"- "):
-                content = step_key(lines, index, indent)
+                content = step_key(lines, index, indent, omit_id)
             parents.append((indent, content))
         yield tuple(parents), line
 
@@ -78,6 +80,21 @@ def rename_candidates(lines, other, matched):
     return candidates
 
 
+def id_candidates(path):
+    candidates = collections.defaultdict(list)
+    for i, (parents, line) in enumerate(workflow_lines(path, omit_id=True), 1):
+        if line.lstrip().startswith(b"- "):
+            indent = parents[-1][0] + 2
+            line = b" " * indent + line[indent:]
+            parents += ((indent, line.lstrip()),)
+        candidates[parents, line].append(i)
+    return candidates
+
+
+def has_step_id(parents):
+    return any(isinstance(field, bytes) and field.startswith(b"id:") for _, field in parents)
+
+
 def matching_lines(before, after):
     if not after.is_file():
         return {}
@@ -92,6 +109,14 @@ def matching_lines(before, after):
     for key in removed.keys() & added.keys():
         if len(removed[key]) == len(added[key]) == 1:
             matches[removed[key][0]] = added[key][0]
+    if len(matches) < min(len(previous), len(current)):
+        left, right = id_candidates(before), id_candidates(after)
+        used = set(matches.values())
+        for key in left.keys() & right.keys():
+            if len(left[key]) == len(right[key]) == 1:
+                i, j = left[key][0], right[key][0]
+                if i not in matches and j not in used and has_step_id(previous[i-1][0]) != has_step_id(current[j-1][0]):
+                    matches[i] = j
     return matches
 
 
@@ -218,9 +243,15 @@ def introduced_by_merge(item):
     parents = git("rev-list", "--parents", "-n1", commit).split()[1:]
     start = item["StartLine"]
     end = item.get("EndLine", start)
+    path = item["File"]
     for parent in parents[1:]:
+        renames = git("diff", "--find-renames", "--name-status", "--diff-filter=R", "-z", parent, commit).split("\0")
+        original = dict(zip(renames[2::3], renames[1::3])).get(path)
+        revisions = (f"{parent}:{original}", f"{commit}:{path}") if original else (
+            parent, commit, "--", ":(literal)" + path
+        )
         patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0",
-                    "--inter-hunk-context=0", parent, commit, "--", ":(literal)" + item["File"])
+                    "--inter-hunk-context=0", *revisions)
         if not patch or re.search(r"^old mode [0-7]+\nnew mode [0-7]+\Z", patch, re.M):
             return False
         spans = re.findall(r"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)

@@ -70,7 +70,19 @@ def protect_comment_examples(text):
         r"(^[ \t]*\n|^ {0,3}(?:`{3,}|~{3,}|#{1,6}\s).*$|^(?= {0,3}(?:[-*+]|[0-9]+[.)])\s))",
         text, flags=re.M,
     )
-    return "".join(CODE_SPAN.sub(lambda m: m[0].replace("<!--", "&lt;!--"), part) for part in parts)
+    result = []
+    for part in parts:
+        part = CODE_SPAN.sub(lambda m: m[0].replace("<!--", "&lt;!--"), part)
+        if "<!--" in part:
+            spans = [(start, end) for start, end, _ in destinations(part)]
+            spans.extend(match.span() for match in DEFINITION.finditer(part))
+            protected = list(part)
+            for start, end in spans:
+                for opener in re.finditer(r"(?<!\\)(?:\\\\)*<!--", part[start:end]):
+                    protected[start + opener.end() - 4] = "\\<"
+            part = "".join(protected)
+        result.append(part)
+    return "".join(result)
 
 
 def prose(text):
@@ -80,7 +92,11 @@ def prose(text):
     quote_depth = 0
     paragraph = False
     for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
-        prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0] if not comment else ""
+        prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
+        if comment and prefix.count(">") < quote_depth:
+            comment = False
+        if comment:
+            prefix = ""
         if fence and prefix.count(">") > quote_depth:
             padding = prefix.split(">")[quote_depth]
             if quote_depth:

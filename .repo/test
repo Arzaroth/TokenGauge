@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 .repo/coverage
+if [[ $(uname -s) != Linux ]]; then
+    echo "Linux CI runs the desktop build and frontend harnesses."
+    exit 0
+fi
 scripts/build.sh
 python3 tests/qml/lint.py
 tests/gnome/run.sh

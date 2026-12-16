@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-floor=()
-if [[ $(uname -s) == Linux ]]; then floor=(--fail-under-lines 88); fi
-cargo llvm-cov --locked --workspace --all-features --summary-only "${floor[@]}"
+args=(--locked --workspace --all-features --summary-only)
+if [[ $(uname -s) == Linux ]]; then args+=(--fail-under-lines 88); fi
+cargo llvm-cov "${args[@]}"

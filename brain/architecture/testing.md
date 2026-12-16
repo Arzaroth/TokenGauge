@@ -4,6 +4,8 @@ Rust unit and integration tests, three harnesses that drive the frontends agains
 one recording of `--json`, and the source-grepping guards that hold the frontends
 to the panel spec. The gate itself is in [../operations.md](../operations.md).
 
+The [TUI tests](../../crates/tokengauge-tui/src/ui.rs) render synthetic provider rows and errors in memory. They check that the overview requires multiple providers and that raw errors stay out of the panel.
+
 ## Frontend harnesses
 
 `qmllint` and `tsc` only read the frontends; these run them, each against the
@@ -64,7 +66,7 @@ file drifting down the list is the signal.
 
 Run `mise run check` during development. Run `mise run gate` on committed
 changes after fetching the target branch. Set `BASE_REF` for a non-default
-target. Run `pnpm install --frozen-lockfile` first. The gate builds and drives the GNOME and QML frontends. Windows and macOS tray checks stay in CI. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
+target. Run `pnpm install --frozen-lockfile` first. On Linux the gate builds and drives the GNOME and QML frontends. Windows and macOS tray checks stay in CI. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
 
 PRs check mapped contracts and compare security findings with the merge base.
 `mise run audit` checks the full history for secrets and the current tree for

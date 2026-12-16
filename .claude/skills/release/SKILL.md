@@ -77,10 +77,9 @@ body and falls back to auto-generated notes (with only a warning) if it misses.
 
 ## 4. Gate (all green before the commit)
 
-CI runs only on `pull_request`, so nothing checks the release commit after it
-is pushed straight to master: this gate is the only one it gets. It is the set
-CI's `build` and `frontends` jobs run (`build-windows` and `build-macos` cover
-what Linux cannot compile):
+Run the build and frontend checks on Linux before committing. The next step
+checks the committed changes before tagging. Windows and macOS have separate
+build jobs.
 
 ```bash
 cargo build --workspace
@@ -109,6 +108,7 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 
 ```bash
 git commit -am "[master] chore(release): x.y.z" -m "<body>"
+BASE_REF=origin/master mise run gate || exit 1
 git tag -a vx.y.z -m vx.y.z
 git push origin master --follow-tags
 ```

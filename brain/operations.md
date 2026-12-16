@@ -1,15 +1,20 @@
 # Operations
 
-How TokenGauge is built, tested, installed, released and run. There is no task
-runner: cargo, pnpm and the scripts in `scripts/` are the interface.
+How TokenGauge is built, tested, installed, released and run.
 
 ## The gate
+
+Install the frontend dependencies with `pnpm install --frozen-lockfile`.
+Use `mise run check` while editing. Run `BASE_REF=origin/master mise run gate`
+on committed work with full Git history. It runs the checks, Rust tests with
+coverage, documentation checks and security scans against the merge base.
+Linux also runs the desktop build and frontend harnesses and enforces the
+coverage floor. Run `mise run audit` for the full security and documentation audit.
 
 The workspace pins Inferfolio and Selvedge by Git release tag. Keep the
 resolved commits in `Cargo.lock` when updating either library.
 
-What CI's `build` and `frontends` jobs run (and the `release` skill runs locally,
-since nothing checks a release commit on master):
+The Linux build and frontend jobs include these commands.
 
 ```bash
 cargo build --workspace

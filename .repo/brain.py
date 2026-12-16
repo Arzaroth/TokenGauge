@@ -76,17 +76,21 @@ def prose(text):
     list_indent = 0
     paragraph = False
     for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
-        if fence:
-            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
+        indent = len(line[:len(line) - len(line.lstrip())].expandtabs(4))
+        if fence and (not line.strip() or indent >= list_indent):
+            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line.expandtabs(4)[list_indent:]):
                 fence = None
             continue
-        indent = len(line[:len(line) - len(line.lstrip())].expandtabs(4))
+        fence = None
         if not comment and line.strip() and indent < list_indent:
             list_indent = 0
         if not comment and not paragraph and line.strip() and indent >= list_indent + 4:
             continue
-        if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", line)):
-            if match[1][0] != "`" or "`" not in line[match.end():]:
+        if not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])[ \t]+", line)):
+            list_indent = len(item[0].expandtabs(4))
+        content = line.expandtabs(4)[list_indent:]
+        if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", content)):
+            if match[1][0] != "`" or "`" not in content[match.end():]:
                 fence = match[1]
                 paragraph = False
                 continue
@@ -104,12 +108,12 @@ def prose(text):
                 if start < 0:
                     visible.append(line[cursor:])
                     break
-                visible.append(line[cursor:start] + " ")
-                comment = True
+                prefix = line[cursor:start]
+                escaped = (len(prefix) - len(prefix.rstrip("\\"))) % 2
+                visible.append(prefix + ("<!--" if escaped else " "))
+                comment = not escaped
                 cursor = start + 4
         line = "".join(visible)
-        if item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])\s+", line):
-            list_indent = len(item[0].expandtabs(4))
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
         yield number, line
 
@@ -293,7 +297,7 @@ def main():
     args = parser.parse_args()
     if (args.audit or args.base) and git("rev-parse", "--is-shallow-repository").strip() == "true":
         raise SystemExit("Documentation history checks require a full checkout. Run git fetch --unshallow")
-    if args.base and git("status", "--porcelain"):
+    if args.base and git("status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Commit changes before checking branch contracts. Use mise run check while editing.")
     files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
              if f and Path(f).is_file()}

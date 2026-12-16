@@ -232,7 +232,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
     args = parser.parse_args()
-    if git("status", "--porcelain"):
+    if git("status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Commit changes before scanning the branch. Use mise run check while editing.")
     if git("rev-parse", "--is-shallow-repository") == "true":
         raise SystemExit("Fetch full history before scanning: git fetch --unshallow")

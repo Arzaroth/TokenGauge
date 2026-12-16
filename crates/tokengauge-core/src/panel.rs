@@ -307,7 +307,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             if let Some(note) = row.cost.as_ref().and_then(|cost| cost.sync_note.as_ref()) {
                 status.push(sync_row(note));
             } else if status.is_empty() && row.cost.is_none() {
-                status.push(PanelRow::new(tr("No local usage yet"), ""));
+                status.push(PanelRow::new(tr("No self-hosted tokens recorded"), ""));
             }
         }
         if !status.is_empty() {
@@ -778,15 +778,21 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
                     .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
             );
         } else if lines.is_empty() {
-            lines.push(OverviewLine::message(
-                if row.provider.eq_ignore_ascii_case("local") {
-                    tr("Self-hosted")
-                } else {
-                    tr("No limits reported")
-                },
-                "",
-                Tone::Dim,
-            ));
+            let line = if row.provider.eq_ignore_ascii_case("local") {
+                match &row.cost {
+                    Some(cost) => OverviewLine::message(
+                        tr("Self-hosted tokens this month"),
+                        &format_tokens(cost.monthly_tokens),
+                        Tone::Normal,
+                    ),
+                    None => {
+                        OverviewLine::message(tr("No self-hosted tokens recorded"), "", Tone::Dim)
+                    }
+                }
+            } else {
+                OverviewLine::message(tr("No limits reported"), "", Tone::Dim)
+            };
+            lines.push(line);
         }
     }
     lines

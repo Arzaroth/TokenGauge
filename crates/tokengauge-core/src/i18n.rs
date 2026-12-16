@@ -532,10 +532,13 @@ const FRENCH: &[(&str, &str)] = &[
         "L’historique local affiche les jetons",
     ),
     (
-        "No local usage yet",
-        "Aucune utilisation locale pour le moment",
+        "No self-hosted tokens recorded",
+        "Aucun jeton de modèle auto-hébergé enregistré",
     ),
-    ("Self-hosted", "Auto-hébergé"),
+    (
+        "Self-hosted tokens this month",
+        "Jetons des modèles auto-hébergés ce mois-ci",
+    ),
     ("Details", "Détails"),
     ("Overview", "Vue d’ensemble"),
     (

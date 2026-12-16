@@ -979,7 +979,10 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
     let snapshot: Value = serde_json::from_str(&run(&["--json"])).unwrap();
     assert_eq!(providers_in(&snapshot), ["local"]);
     let local = row(&snapshot, "local");
-    assert_eq!(local["overview"][0]["label"], "Self-hosted");
+    assert_eq!(
+        local["overview"][0]["label"],
+        "Self-hosted tokens this month"
+    );
     let tabs = local["token_tabs"].as_array().unwrap();
     assert_eq!(tabs.len(), 2);
     assert_eq!(tabs[0]["value"], "tokens_by_day");
@@ -1038,5 +1041,9 @@ fn a_broken_local_database_is_not_an_empty_history() {
             .unwrap()
             .contains("local transcripts")
     );
-    assert!(!status.to_string().contains("No local usage yet"));
+    assert!(
+        !status
+            .to_string()
+            .contains("No self-hosted tokens recorded")
+    );
 }

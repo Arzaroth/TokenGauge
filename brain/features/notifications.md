@@ -21,6 +21,6 @@ notification.
 
 ## Sources
 
-- `crates/tokengauge-waybar/src/snapshot.rs` (`check_and_notify`, `notifies`, `notify_key`, `fire_notification`)
-- `crates/tokengauge-waybar/src/daemon.rs` (`notify_update_available`)
-- `crates/tokengauge-core/src/launch.rs` (`notify`), `crates/tokengauge-core/src/statefiles.rs` (`notify_state_path`)
+- [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs) (`check_and_notify`, `notifies`, `notify_key`, `fire_notification`)
+- [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs) (`notify_update_available`)
+- [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs) (`notify`), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`notify_state_path`)

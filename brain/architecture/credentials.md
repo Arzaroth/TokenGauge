@@ -200,8 +200,8 @@ test config turns the store off (`CredentialsConfig::off()`, or
 
 ## Sources
 
-- `crates/tokengauge-core/src/credentials.rs` (`StoreReader`, `key_login`, store walk, permission checks)
-- `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META[].store`, `provider_auth_status`)
+- [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, store walk, permission checks)
+- [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META[].store`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)
-- `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/src/rows.rs`, `crates/tokengauge-core/src/payload.rs`
-- `crates/tokengauge-core/src/snapshot.rs` (`CacheMeta.credentials`), `crates/tokengauge-core/src/doctor.rs`
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs), [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs)
+- [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`CacheMeta.credentials`), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs)

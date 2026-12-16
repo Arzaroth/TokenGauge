@@ -902,8 +902,7 @@ is the procedure.
   the GNOME popup's layout also gets `tests/gnome/shell/run.sh --live`, at
   `--gnome 45` and 51, which nothing enforces.
 - `scripts/coverage.sh` runs `cargo llvm-cov` over the workspace and then ranks
-  the files by uncovered lines; `--html` opens the browsable report. It is a
-  local tool, not a CI gate - nothing fails on a number. The gaps it keeps
+  the files by uncovered lines; `--html` opens the browsable report. The Linux CI job measures Rust lines across the workspace. The gaps it keeps
   pointing at are the process surfaces (event loops, `main`, the daemon accept
   loop) and they stay uncovered on purpose; what is worth reading is a *logic*
   file drifting down the list.

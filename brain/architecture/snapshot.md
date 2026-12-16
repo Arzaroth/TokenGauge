@@ -110,9 +110,9 @@ update check, and reloads config on SIGHUP (`signal_daemon_reload` matches
 
 ## Sources
 
-- `crates/tokengauge-core/src/snapshot.rs` (`cache_is_stale`, `write_cache_full`, `retain_enabled`, `CacheMeta`, `CACHE_SCHEMA_VERSION`)
-- `crates/tokengauge-core/src/statefiles.rs`, `crates/tokengauge-core/src/config.rs`
-- `crates/tokengauge-core/src/fetch.rs` (`fetch_all_providers`, `apply_stale_fallback`)
-- `crates/tokengauge-core/src/rows.rs` (`expire_elapsed`)
-- `crates/tokengauge-waybar/src/daemon.rs`, `crates/tokengauge-waybar/src/snapshot.rs`, `crates/tokengauge-waybar/src/main.rs`
-- `crates/tokengauge-core/tests/state_files.rs`
+- [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`cache_is_stale`, `write_cache_full`, `retain_enabled`, `CacheMeta`, `CACHE_SCHEMA_VERSION`)
+- [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs)
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`fetch_all_providers`, `apply_stale_fallback`)
+- [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs) (`expire_elapsed`)
+- [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs), [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs), [`crates/tokengauge-waybar/src/main.rs`](../../crates/tokengauge-waybar/src/main.rs)
+- [`crates/tokengauge-core/tests/state_files.rs`](../../crates/tokengauge-core/tests/state_files.rs)

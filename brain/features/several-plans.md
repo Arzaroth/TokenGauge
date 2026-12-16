@@ -104,7 +104,7 @@ change). `--doctor` checks every stored credential offline.
 
 ## Sources
 
-- `crates/tokengauge-core/src/credentials.rs`, `crates/tokengauge-core/src/rows.rs`
-- `crates/tokengauge-core/src/panel.rs` (the `plans` section, `Section.group`, `segments`, `tests::the_combined_header_weighs_each_plan_by_its_multiplier`)
+- [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs), [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (the `plans` section, `Section.group`, `segments`, `tests::the_combined_header_weighs_each_plan_by_its_multiplier`)
 - `crates/tokengauge-core/src/{claude,codex,glm,cursor,kimi,grok,antigravity}.rs` (`plan_weight` / plan tables)
-- `crates/tokengauge-core/src/config.rs` (`PanelConfig`, `CredentialsConfig`)
+- [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`PanelConfig`, `CredentialsConfig`)

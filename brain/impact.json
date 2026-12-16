@@ -1,0 +1,20 @@
+{
+  "brain/architecture/panel-spec.md": [
+    "crates/tokengauge-core/src/panel.rs"
+  ],
+  "brain/architecture/snapshot.md": [
+    "crates/tokengauge-core/src/snapshot.rs"
+  ],
+  "brain/architecture/credentials.md": [
+    "crates/tokengauge-core/src/credentials.rs"
+  ],
+  "brain/architecture/cost.md": [
+    "crates/tokengauge-core/src/cost/*.rs"
+  ],
+  "brain/architecture/sync.md": [
+    "crates/tokengauge-core/src/sync/*.rs"
+  ],
+  "brain/architecture/distribution.md": [
+    "crates/tokengauge-core/src/project.rs"
+  ]
+}

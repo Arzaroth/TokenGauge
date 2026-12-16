@@ -144,7 +144,7 @@ annotating the past, budgets and forecasts, exports beyond the raw rows.
 
 ## Sources
 
-- `crates/tokengauge-core/src/history.rs` (`history_panel`, `covers`)
-- `crates/tokengauge-core/src/sync/fleet.rs` (retention constants, rollup, `upsert_local`), `crates/tokengauge-core/src/sync/hour.rs`, `crates/tokengauge-core/src/sync/run.rs` (`backfill`)
-- `crates/tokengauge-core/src/cost/mod.rs` (`read_history`, `TranscriptRead`), `crates/tokengauge-core/src/cost/pricing.rs`, `crates/tokengauge-core/src/cost/price-archive.json`, `scripts/make-prices.py`
-- `crates/tokengauge-tui/src/history_view.rs`, `crates/tokengauge-tray/src/main.rs` (`draw_history_chart`), `crates/tokengauge-waybar/src/export.rs`
+- [`crates/tokengauge-core/src/history.rs`](../../crates/tokengauge-core/src/history.rs) (`history_panel`, `covers`)
+- [`crates/tokengauge-core/src/sync/fleet.rs`](../../crates/tokengauge-core/src/sync/fleet.rs) (retention constants, rollup, `upsert_local`), [`crates/tokengauge-core/src/sync/hour.rs`](../../crates/tokengauge-core/src/sync/hour.rs), [`crates/tokengauge-core/src/sync/run.rs`](../../crates/tokengauge-core/src/sync/run.rs) (`backfill`)
+- [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`read_history`, `TranscriptRead`), [`crates/tokengauge-core/src/cost/pricing.rs`](../../crates/tokengauge-core/src/cost/pricing.rs), [`crates/tokengauge-core/src/cost/price-archive.json`](../../crates/tokengauge-core/src/cost/price-archive.json), [`scripts/make-prices.py`](../../scripts/make-prices.py)
+- [`crates/tokengauge-tui/src/history_view.rs`](../../crates/tokengauge-tui/src/history_view.rs), [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs) (`draw_history_chart`), [`crates/tokengauge-waybar/src/export.rs`](../../crates/tokengauge-waybar/src/export.rs)

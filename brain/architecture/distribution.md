@@ -143,10 +143,10 @@ signs the `.rpm`s (`rpmsign`), each Arch package (`.sig`) and `SHA256SUMS`
 
 ## Sources
 
-- `crates/tokengauge-waybar/Cargo.toml`, `crates/tokengauge-core/src/project.rs`, `Cargo.toml` (shared libraries)
-- `crates/tokengauge-core/src/statefiles.rs` (`update_status_path`), `crates/tokengauge-waybar/src/daemon.rs` (`LAUNCHD_LABEL`)
-- `crates/tokengauge-core/src/config.rs` (`signal_daemon_reload`), `crates/tokengauge-core/src/launch.rs`
-- `scripts/{install.sh,install.ps1,update.sh,package-macos.sh,tokengauge-daemon.service}`, `packaging/windows/tokengauge.wxs`
-- `scripts/{package.sh,arch.sh,check-package.sh}`, `packaging/nfpm.yaml`, `packaging/arch/*/PKGBUILD`
-- `crates/tokengauge-waybar/src/snapshot.rs` (`upgraded_by`), `crates/tokengauge-waybar/tests/install.rs`
-- `.github/workflows/release.yml`, `.github/workflows/ci.yml`
+- [`crates/tokengauge-waybar/Cargo.toml`](../../crates/tokengauge-waybar/Cargo.toml), [`crates/tokengauge-core/src/project.rs`](../../crates/tokengauge-core/src/project.rs), `Cargo.toml` (shared libraries)
+- [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`update_status_path`), [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs) (`LAUNCHD_LABEL`)
+- [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`signal_daemon_reload`), [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs)
+- `scripts/{install.sh,install.ps1,update.sh,package-macos.sh,tokengauge-daemon.service}`, [`packaging/windows/tokengauge.wxs`](../../packaging/windows/tokengauge.wxs)
+- `scripts/{package.sh,arch.sh,check-package.sh}`, [`packaging/nfpm.yaml`](../../packaging/nfpm.yaml), `packaging/arch/*/PKGBUILD`
+- [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs) (`upgraded_by`), [`crates/tokengauge-waybar/tests/install.rs`](../../crates/tokengauge-waybar/tests/install.rs)
+- [`.github/workflows/release.yml`](../../.github/workflows/release.yml), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)

@@ -68,8 +68,8 @@ TokenGauge only shows them; spending one is claude.ai's, or remuda's page's.
 
 ## Sources
 
-- `crates/tokengauge-core/src/claude.rs` (`USAGE_URL`, `USER_AGENT`, `CedarEmber`, `Grant::kind`, `banked_resets`)
-- `crates/tokengauge-core/src/payload.rs` (`BankedResets`, `BankedKind`, `ResetKind`)
-- `crates/tokengauge-core/src/rows.rs` (`ProviderRow.banked_resets`)
-- `crates/tokengauge-core/src/panel.rs` (`banked_marker`)
-- `crates/tokengauge-core/src/snapshot.rs` (`rolled_over`)
+- [`crates/tokengauge-core/src/claude.rs`](../../crates/tokengauge-core/src/claude.rs) (`USAGE_URL`, `USER_AGENT`, `CedarEmber`, `Grant::kind`, `banked_resets`)
+- [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`BankedResets`, `BankedKind`, `ResetKind`)
+- [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs) (`ProviderRow.banked_resets`)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`banked_marker`)
+- [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`rolled_over`)

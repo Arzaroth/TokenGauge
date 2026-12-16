@@ -1,1 +1,1 @@
-@GUIDE.md
+@AGENTS.md

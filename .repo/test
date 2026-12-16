@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+.repo/coverage
+scripts/build.sh
+python3 tests/qml/lint.py
+tests/gnome/run.sh
+tests/qml/run.sh

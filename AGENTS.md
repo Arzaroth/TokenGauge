@@ -1,0 +1,31 @@
+# TokenGauge
+
+Start at [brain/BRAIN.md](brain/BRAIN.md) and follow the relevant topic.
+Consult the relevant section of [GUIDE.md](GUIDE.md) for detailed constraints.
+
+## Contracts
+
+One Rust core drives Waybar, Plasma, GNOME, Quickshell, tray and TUI.
+User-visible behaviour reaches all six. Keep panel layout in the core and
+translate user-facing text. Regenerate panel fixtures when the wire shape changes.
+Never refresh or mutate provider credentials. Keep login matching compatible
+with Remuda and Inferfolio. Preserve unknown prices and per-device freshness.
+Use a scratch cache and config for daemon tests. Run tray checks on Windows and
+macOS and the GNOME shell suite for popup layout changes.
+
+## Completion
+
+- Preserve layered commits with bracketed branch subjects and at most 149 files per branch.
+- Correct affected brain pages in the same branch. Cite implementation and tests.
+  Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
+  explain why in a commit body with `Brain-unchanged: path.md | reason`.
+- Update [Unreleased](CHANGELOG.md) for user-visible changes.
+- Run `mise run check` while editing and `mise run gate` on committed work.
+  The Linux Rust coverage floor is 88% on the way to 98%.
+  Use `mise run audit` for full history, dependency and documentation checks.
+- Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) for OCR
+  before automatic PR review. Coordinate the shared slot and batch fixes.
+  Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
+
+Target Arzaroth/TokenGauge explicitly, never the upstream fork. Preserve the
+project's squash policy and check the mirror before publishing.

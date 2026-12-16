@@ -56,14 +56,14 @@ compiler can; the list is in [panel-spec.md](panel-spec.md#the-source-grepping-g
 ## Coverage
 
 `scripts/coverage.sh` runs `cargo llvm-cov` and ranks files by uncovered lines
-(`--html` for the browsable report). Local only, no CI floor. Process surfaces
+(`--html` for the browsable report). The Linux CI floor is 88% of Rust lines. Process surfaces
 (event loops, `main`, the daemon accept loop) stay uncovered on purpose; a logic
 file drifting down the list is the signal.
 
 ## Sources
 
-- `crates/tokengauge-waybar/tests/e2e.rs`, `crates/tokengauge-waybar/tests/fixtures/snapshot.json`
-- `tests/qml/{run.sh,plasma.qml,omarchy.qml,plasma-contract.qml,Check.qml}`, `tests/qml/fixtures/panel.json`
-- `tests/gnome/{run.sh,extension.test.mjs,widgets.test.mjs}`, `tests/gnome/shell/run.sh`
+- [`crates/tokengauge-waybar/tests/e2e.rs`](../../crates/tokengauge-waybar/tests/e2e.rs), [`crates/tokengauge-waybar/tests/fixtures/snapshot.json`](../../crates/tokengauge-waybar/tests/fixtures/snapshot.json)
+- `tests/qml/{run.sh,plasma.qml,omarchy.qml,plasma-contract.qml,Check.qml}`, [`tests/qml/fixtures/panel.json`](../../tests/qml/fixtures/panel.json)
+- `tests/gnome/{run.sh,extension.test.mjs,widgets.test.mjs}`, [`tests/gnome/shell/run.sh`](../../tests/gnome/shell/run.sh)
 - `crates/tokengauge-core/tests/{cost_fixture,fleet_sync,state_files}.rs`
-- `crates/tokengauge-core/src/panel.rs` (`tests`), `scripts/make-panel-fixture.sh`, `scripts/coverage.sh`
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`tests`), [`scripts/make-panel-fixture.sh`](../../scripts/make-panel-fixture.sh), [`scripts/coverage.sh`](../../scripts/coverage.sh)

@@ -195,8 +195,8 @@ record, the decoder window, billed events and fleet data still take space.
 ## Sources
 
 - `crates/tokengauge-core/src/cost/{mod,jsonl,pricing,claude_code,codex_cli,kimi_cli,grok_cli,remuda}.rs` (`TranscriptRead`, `UsageEvent.one_request`, `UsageEvent.service_tier`, `ModelPrice::cost_of_request`, `ModelPrice::at_tier`, `PriceTable::or_vendored`, `mark_starts`)
-- `crates/tokengauge-core/src/cost/prices.json`, `crates/tokengauge-core/src/cost/price-archive.json`
-- `crates/tokengauge-core/src/ccusage.rs`, `crates/tokengauge-core/src/providers.rs` (`natively_read`)
-- `crates/tokengauge-core/tests/cost_fixture.rs`, `crates/tokengauge-core/tests/fixtures/`
-- `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/tests/transcript_memory.rs`, `scripts/bench-daemon-memory.py`
-- `scripts/make-prices.py`, `scripts/make-cost-fixture.py`
+- [`crates/tokengauge-core/src/cost/prices.json`](../../crates/tokengauge-core/src/cost/prices.json), [`crates/tokengauge-core/src/cost/price-archive.json`](../../crates/tokengauge-core/src/cost/price-archive.json)
+- [`crates/tokengauge-core/src/ccusage.rs`](../../crates/tokengauge-core/src/ccusage.rs), [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`natively_read`)
+- [`crates/tokengauge-core/tests/cost_fixture.rs`](../../crates/tokengauge-core/tests/cost_fixture.rs), `crates/tokengauge-core/tests/fixtures/`
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/tests/transcript_memory.rs`](../../crates/tokengauge-core/tests/transcript_memory.rs), [`scripts/bench-daemon-memory.py`](../../scripts/bench-daemon-memory.py)
+- [`scripts/make-prices.py`](../../scripts/make-prices.py), [`scripts/make-cost-fixture.py`](../../scripts/make-cost-fixture.py)

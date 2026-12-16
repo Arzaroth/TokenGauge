@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base=${BASE_REF:-$(git symbolic-ref --short refs/remotes/origin/HEAD)}
+mise run check
+.repo/test
+python3 .repo/brain.py --base "$base"
+.repo/scan --base "$base"

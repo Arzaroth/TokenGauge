@@ -44,6 +44,6 @@ timeout).
 
 ## Sources
 
-- `crates/tokengauge-core/src/cost/mod.rs` (`build_report`, `anchor_burn_rates`), `crates/tokengauge-core/src/cost/pricing.rs`
-- `crates/tokengauge-core/src/panel.rs` (`cost`, `tokens_by_*` sections)
-- `crates/tokengauge-core/src/openrouter.rs` (`ReportedCost`), `crates/tokengauge-core/src/ccusage.rs`
+- [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`build_report`, `anchor_burn_rates`), [`crates/tokengauge-core/src/cost/pricing.rs`](../../crates/tokengauge-core/src/cost/pricing.rs)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`cost`, `tokens_by_*` sections)
+- [`crates/tokengauge-core/src/openrouter.rs`](../../crates/tokengauge-core/src/openrouter.rs) (`ReportedCost`), [`crates/tokengauge-core/src/ccusage.rs`](../../crates/tokengauge-core/src/ccusage.rs)

@@ -60,7 +60,7 @@ def destinations(line):
                 break
 
 
-CODE_SPAN = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+CODE_SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 
 
 def protect_comment_examples(text):

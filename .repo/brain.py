@@ -41,13 +41,25 @@ def image_label(text, start):
     return (len(before) - len(before.rstrip("\\"))) % 2 == 0
 
 
+INLINE_LITERAL = re.compile(
+    r"<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\x00-\x20]*>|"
+    r"</[A-Za-z][A-Za-z0-9-]*[ \t\n]*>|"
+    r"<[A-Za-z][A-Za-z0-9-]*(?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*"
+    r"""(?:[ \t\n]*=[ \t\n]*(?:'[^']*'|"[^"]*"|[^ \t\n"'=<>`]+))?)*[ \t\n]*/?>"""
+)
+
+
 def destinations(line, descriptions=None, definitions=None):
     cursor = 0
     labels = []
 
     last_link = -1
-    for match in re.finditer(r"\\.|\[|\](?:\(\s*)?", line):
+    for match in re.finditer(r"\\.|<|\[|\](?:\(\s*)?", line):
         if match.start() < cursor:
+            continue
+        if match[0] == "<":
+            if literal := INLINE_LITERAL.match(line, match.start()):
+                cursor = literal.end()
             continue
         if match[0] == "[":
             labels.append((match.start(), last_link))
@@ -176,7 +188,7 @@ HTML_CONTAINER = re.compile(
     r" {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|"
     r"dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|"
     r"iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|"
-    r"table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=\s|/?>|$)", re.I,
+    r"table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t]|/?>|$)", re.I,
 )
 
 
@@ -362,7 +374,7 @@ def label(text):
 
 def mask_code(body):
     def mask(match):
-        return "\0" + match[0].encode().hex() + "\n" * match[0].count("\n")
+        return "\0" + label(match[0]).encode().hex() + "\n" * match[0].count("\n")
 
     if "`" not in body:
         return body
@@ -441,12 +453,14 @@ def unchecked_alias(target, checkout, linked_aliases=None):
     return None
 
 
-def links(path, text, definition_lines=None, images=None, checkout=None, linked_aliases=None):
+def links(path, text, definition_lines=None, images=None, checkout=None, linked_aliases=None, errors=None):
+    if errors is None:
+        errors = []
     for number, target, image in link_targets(text, definition_lines):
         try:
             url = urlsplit(target)
         except ValueError:
-            yield number, f"invalid URL {target}"
+            errors.append(f"{path}:{number} invalid URL {target}")
             continue
         if not url.scheme and not url.netloc and url.path:
             raw = unquote(url.path)
@@ -462,13 +476,13 @@ def links(path, text, definition_lines=None, images=None, checkout=None, linked_
                 target = resolved.relative_to(Path.cwd()).as_posix()
                 if checkout is not None and target in checkout:
                     if alias := unchecked_alias(original, checkout, None if image else linked_aliases):
-                        yield number, f"invalid local alias {alias}"
+                        errors.append(f"{path}:{number} invalid local alias {alias}")
                         continue
             except (ValueError, OSError, RuntimeError):
-                yield number, f"invalid local target {original}"
+                errors.append(f"{path}:{number} invalid local target {original}")
                 continue
             if raw.endswith("/") and not Path(target).is_dir():
-                yield number, f"not a directory {target}"
+                errors.append(f"{path}:{number} not a directory {target}")
                 continue
             if image and images is not None:
                 images.append((number, target))
@@ -497,8 +511,8 @@ def read_document(path):
         if not resolved.is_file():
             raise SystemExit(f"{path}: expected a regular file")
         return resolved.read_text()
-    except (OSError, RuntimeError, UnicodeError):
-        raise SystemExit(f"{path}: cannot read document") from None
+    except (OSError, RuntimeError, UnicodeError) as error:
+        raise SystemExit(f"{path}: cannot read document: {error}") from None
 
 
 def validate(files, mapping, aliases=()):
@@ -506,7 +520,7 @@ def validate(files, mapping, aliases=()):
     if not isinstance(mapping, dict) or not mapping:
         return ["brain/impact.json needs a contract map"]
     docs = {p for p in files if p.startswith("brain/") and p.endswith(".md")}
-    dirs = {str(d) for f in files for d in Path(f).parents}
+    dirs = {d.as_posix() for f in files for d in Path(f).parents}
     checkout = files | dirs | set(aliases)
     graph = {}
     specs = {p for p in files if p.startswith("openspec/specs/") and p.endswith("/spec.md")}
@@ -518,7 +532,7 @@ def validate(files, mapping, aliases=()):
         graph[path] = set()
         definition_lines = set()
         images = []
-        targets = list(links(path, text, definition_lines, images, checkout, graph[path]))
+        targets = list(links(path, text, definition_lines, images, checkout, graph[path], errors))
         for number, target in targets + images:
             if target not in files and target not in dirs:
                 errors.append(f"{path}:{number} missing {target}")

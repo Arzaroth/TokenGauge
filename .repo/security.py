@@ -33,7 +33,7 @@ def workflow_lines(path, omit_id=False):
         content = line.lstrip()
         if content and not content.startswith(b"#"):
             indent = len(line) - len(content)
-            if re.fullmatch(rb"steps:(?:[ \t]+(?:#.*)?)?", content):
+            if re.fullmatch(rb"""(?:steps|"steps"|'steps'):(?:[ \t]+(?:#.*)?)?""", content):
                 content = b"steps:"
             sequence = content.startswith(b"- ")
             while parents and parents[-1][0] >= indent:
@@ -46,12 +46,12 @@ def workflow_lines(path, omit_id=False):
         yield tuple(parents), line
 
 
-def step_names(lines):
+def step_fields(lines, prefix):
     counts = collections.Counter()
     for parents, line in lines:
         if parents and line.lstrip().startswith(b"- ") and isinstance(parents[-1][1], tuple):
             for field in parents[-1][1]:
-                if field.startswith(b"name:"):
+                if field.startswith(prefix):
                     counts[parents[:-1], field] += 1
     return counts
 
@@ -67,8 +67,10 @@ def unordered_fields(fields):
 
 
 def rename_candidates(lines, other, matched, omit_timeout):
-    names_here = step_names(lines)
-    names_there = step_names(other)
+    names_here = step_fields(lines, b"name:")
+    names_there = step_fields(other, b"name:")
+    actions_here = step_fields(lines, b"uses:")
+    actions_there = step_fields(other, b"uses:")
     candidates = collections.defaultdict(list)
     for i, (parents, line) in enumerate(lines, 1):
         if i in matched:
@@ -88,6 +90,11 @@ def rename_candidates(lines, other, matched, omit_timeout):
                 fields = tuple(field for field in step if field not in names)
                 if omit_timeout:
                     fields = tuple(field for field in fields if not field.startswith(b"timeout-minutes:"))
+                actions = [field for field in fields if field.startswith(b"uses:")]
+                if omit_timeout and not names and len(actions) == 1 and index and parents[index - 1][1] == b"steps:":
+                    key = (parents[:index], actions[0])
+                    if actions_here[key] == actions_there[key] == 1:
+                        fields = tuple(actions)
                 fields = unordered_fields(fields)
             nested = parents[index + 1:]
             if not nested and line[indent:].startswith(b"- "):
@@ -152,11 +159,6 @@ def git_renames(base, head, *paths):
     ]).split(b"\0")
     for old, new in zip(changes[1::3], changes[2::3]):
         yield os.fsdecode(old), os.fsdecode(new)
-
-
-def workflow_renames(base):
-    return {old: new for old, new in git_renames(base, "HEAD", ".github/workflows")
-            if Path(new).parent == Path(".github/workflows") and Path(new).suffix in {".yml", ".yaml"}}
 
 
 def lint_findings(root, diagnostics, current=None, renames=None):
@@ -239,7 +241,8 @@ def findings(root, current=None, renames=None):
     ], cwd=root)
     for result in json.loads(output).get("Results", []):
         for vuln in result.get("Vulnerabilities", []):
-            yield (result["Target"], vuln["VulnerabilityID"], f"{vuln['PkgName']}@{vuln['InstalledVersion']}")
+            target = (renames or {}).get(result["Target"], result["Target"])
+            yield (target, vuln["VulnerabilityID"], f"{vuln['PkgName']}@{vuln['InstalledVersion']}")
 
 
 def snapshot(ref, root):
@@ -285,7 +288,7 @@ def compare(base):
             snapshot(base, root)
         snapshot("HEAD", current)
         if base:
-            renames = workflow_renames(base) if (root / ".github/workflows").is_dir() else {}
+            renames = dict(git_renames(base, "HEAD"))
             before.update(findings(root, current, renames))
         after = collections.Counter(findings(current))
     return after - before, sum((after & before).values())

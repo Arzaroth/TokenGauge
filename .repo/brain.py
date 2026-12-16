@@ -2,6 +2,7 @@ import argparse
 import fnmatch
 import html
 import json
+import os
 import posixpath
 import re
 import string
@@ -11,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True, errors="surrogateescape")
+    return os.fsdecode(subprocess.check_output(["git", *args]))
 
 
 LINK_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))"""
@@ -41,12 +42,14 @@ def image_label(text, start):
     return (len(before) - len(before.rstrip("\\"))) % 2 == 0
 
 
-INLINE_LITERAL = re.compile(
-    r"<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\x00-\x20]*>|"
+HTML_TAG = re.compile(
     r"</[A-Za-z][A-Za-z0-9-]*[ \t\n]*>|"
     r"<[A-Za-z][A-Za-z0-9-]*(?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*"
     r"""(?:[ \t\n]*=[ \t\n]*(?:'[^']*'|"[^"]*"|[^ \t\n"'=<>`]+))?)*[ \t\n]*/?>"""
 )
+
+
+INLINE_LITERAL = re.compile(r"<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\x00-\x20]*>|" + HTML_TAG.pattern)
 
 
 def destinations(line, descriptions=None, definitions=None):
@@ -283,7 +286,8 @@ def prose(text, setext=None):
                 paragraph = False
                 continue
         raw = RAW_START.match(content)
-        if not comment and (raw or HTML_CONTAINER.match(content)):
+        standalone = not in_paragraph and HTML_TAG.fullmatch(content.strip(" \t"))
+        if not comment and (raw or HTML_CONTAINER.match(content) or standalone):
             if not raw or not RAW_END.search(content):
                 outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"
                 nested = r"(?: {0,3}> ?){" + str(quote[0].count(">")) + "}" if quote else r"| *$"
@@ -435,6 +439,8 @@ def unchecked_alias(target, checkout, linked_aliases=None):
     followed = 0
     while remaining:
         part = remaining.pop()
+        if part == ".." and current.relative_to(root).as_posix() not in checkout:
+            return current.relative_to(root).as_posix()
         current = current.parent if part == ".." else current / part
         if not current.is_relative_to(root):
             return target
@@ -500,19 +506,28 @@ def planned_title(title):
     for start, end, _, _ in spans:
         visible[start + 1:end] = ["\x01"] * (end - start - 1)
     text = REFERENCE.sub(lambda m: "" if image_label(m.string, m.start()) else m[1], "".join(visible))
-    return any(token.strip("*_") == "(Planned)" for token in text.replace("\x01", "").split())
+    text = HTML_TAG.sub("", text.replace("\x01", ""))
+    return any(token.strip("*_") == "(Planned)" for token in text.split())
 
 
-def read_document(path):
+def read_document(path, checkout=None):
     try:
         resolved = Path(path).resolve(strict=True)
         if not resolved.is_relative_to(Path.cwd()):
             raise SystemExit(f"{path}: outside the checkout")
         if not resolved.is_file():
             raise SystemExit(f"{path}: expected a regular file")
+        if checkout is not None:
+            target = resolved.relative_to(Path.cwd()).as_posix()
+            if path not in checkout or target not in checkout or unchecked_alias(path, checkout):
+                raise SystemExit(f"{path}: unavailable in a clean checkout")
         return resolved.read_text()
     except (OSError, RuntimeError, UnicodeError) as error:
         raise SystemExit(f"{path}: cannot read document: {error}") from None
+
+
+def parent_dirs(files):
+    return {d.as_posix() for f in files for d in Path(f).parents}
 
 
 def validate(files, mapping, aliases=()):
@@ -520,7 +535,7 @@ def validate(files, mapping, aliases=()):
     if not isinstance(mapping, dict) or not mapping:
         return ["brain/impact.json needs a contract map"]
     docs = {p for p in files if p.startswith("brain/") and p.endswith(".md")}
-    dirs = {d.as_posix() for f in files for d in Path(f).parents}
+    dirs = parent_dirs(files | set(aliases))
     checkout = files | dirs | set(aliases)
     graph = {}
     specs = {p for p in files if p.startswith("openspec/specs/") and p.endswith("/spec.md")}
@@ -528,7 +543,7 @@ def validate(files, mapping, aliases=()):
         if path not in files:
             errors.append(f"Missing {path}")
             continue
-        text = read_document(path)
+        text = read_document(path, checkout)
         graph[path] = set()
         definition_lines = set()
         images = []
@@ -636,7 +651,7 @@ def main():
     files = {f for f in entries if Path(f).is_file()}
     aliases = {f for f in entries - files if Path(f).is_symlink() and Path(f).is_dir()}
     try:
-        mapping = json.loads(read_document("brain/impact.json"))
+        mapping = json.loads(read_document("brain/impact.json", files | aliases | parent_dirs(files | aliases)))
     except (OSError, ValueError) as error:
         raise SystemExit(f"brain/impact.json: {error}") from None
     errors = validate(files, mapping, aliases)

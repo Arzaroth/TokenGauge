@@ -52,9 +52,6 @@ function open(indicator) {
     return content(indicator);
 }
 
-/// The tab buttons carrying their own label. The provider strip draws its
-/// tabs as an icon beside a label in a child box rather than as a label, so
-/// this is what tells the two strips sharing a style class apart.
 function labelledTabs(box) {
     return Harness.byStyle(box, 'tokengauge-tab').filter(b => b.label !== '');
 }
@@ -365,7 +362,7 @@ test('the second screen is the history the core resolved', () => {
     );
 });
 
-test('scrolling the bar moves to the next provider and stays on it', () => {
+test('scroll and provider arrows navigate without moving the bar', () => {
     const {indicator} = enabled();
     answer();
     assert.equal(indicator._panelPercent.text, '68%', 'the pin leads');
@@ -373,13 +370,19 @@ test('scrolling the bar moves to the next provider and stays on it', () => {
     indicator._onScroll(new Clutter.Event({scroll: Clutter.ScrollDirection.DOWN}));
 
     assert.equal(indicator._selectedProviderId, panel.rows[1].provider);
-    assert.equal(indicator._panelPercent.text, `${panel.rows[1].bar.percent}%`);
-
-    // The selection follows the provider, not the slot: a row dropping out
-    // would otherwise slide a different provider's numbers under the user.
+    assert.equal(indicator._panelPercent.text, '68%');
+    const menu = open(indicator);
+    const arrow = name => Harness.byStyle(menu, 'tokengauge-icon-button').find(b => b.accessible_name === name);
+    arrow('Next provider').click();
+    assert.equal(indicator._row.provider, panel.rows[0].provider);
+    arrow('Previous provider').click();
+    assert.equal(indicator._row.provider, panel.rows[1].provider);
+    assert.equal(indicator._panelPercent.text, '68%');
     const fewer = JSON.parse(panelJson);
     fewer.rows = [panel.rows[1]];
+    fewer.enabled = ['codex'];
     answer(JSON.stringify(fewer));
+    assert.equal(arrow('Next provider'), undefined);
     assert.equal(indicator._panelPercent.text, `${panel.rows[1].bar.percent}%`);
 });
 

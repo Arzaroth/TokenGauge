@@ -171,10 +171,18 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             delta = 1;
         else
             return Clutter.EVENT_PROPAGATE;
-        const next = (this._selectedIndex + delta + rows.length) % rows.length;
-        this._selectedProviderId = String(rows[next].provider);
-        this._render();
+        this._stepProvider(delta);
         return Clutter.EVENT_STOP;
+    }
+
+    _stepProvider(delta: number): void {
+        const rows = this._rows;
+        if (rows.length < 2)
+            return;
+        const next = (this._selectedIndex + delta + rows.length) % rows.length;
+        this._selectedProviderId = rows[next].provider;
+        verticalAdjustment(this._scroll).value = 0;
+        this._render();
     }
 
     // ---- data ---------------------------------------------------------------
@@ -354,16 +362,20 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         const chosen = rows.findIndex(row => String(row.provider) === this._selectedProviderId);
         if (chosen >= 0)
             return chosen;
-        // Nothing chosen, or the chosen provider has gone: follow the pin. The
-        // panel reports its percentage, and opening the menu on a different
-        // provider reads as a bug.
-        const pinned = String(this._snapshot.primary || '').toLowerCase();
-        if (pinned !== '') {
-            const pin = rows.findIndex(row => String(row.provider).toLowerCase() === pinned);
-            if (pin >= 0)
-                return pin;
-        }
-        return 0;
+        return Math.max(0, this._barIndex);
+    }
+
+    get _barIndex(): number {
+        const pin = this._snapshot.primary?.toLowerCase();
+        const index = this._rows.findIndex(row => row.provider.toLowerCase() === pin);
+        if (index >= 0 || (pin && this._snapshot.enabled?.includes(pin)))
+            return index;
+        const highest = this._snapshot.highest_provider?.toLowerCase();
+        return Math.max(0, this._rows.findIndex(row => row.provider.toLowerCase() === highest));
+    }
+
+    get _barProvider(): Panel.Row | null {
+        return this._rows[this._barIndex] ?? null;
     }
 
     _restartTimer(): void {
@@ -443,7 +455,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         // button, so a tooltip over it would be the same figures twice.
         if (popupOf(this).isOpen)
             return '';
-        const tip = this._row?.bar_tooltip;
+        const tip = this._barProvider?.bar_tooltip;
         if (!tip)
             return '';
         const escape = (value: string) => String(value ?? '')
@@ -499,7 +511,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
     }
 
     _renderPanel(): void {
-        const row = this._row;
+        const row = this._barProvider;
         const bar = this._bar(row);
         const gicon = this._providerGicon(row);
 
@@ -535,10 +547,10 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         this._content.destroy_all_children();
         this._content.add_child(this._header());
 
-        const errors = this._snapshot.errors || [];
+        const errors = this._historyOpen ? [] : this._snapshot.errors || [];
         if (this._lastError || errors.length > 0) {
             const text = this._lastError ||
-                errors.map(e => `${e.provider || '?'}: ${e.message || e.raw || 'error'}`).join('\n');
+                errors.map(e => e.display || `${e.provider || '?'}: ${e.message || e.raw || 'error'}`).join('\n');
             this._content.add_child(label(text, 'tokengauge-error', `color: ${this._theme().red};`));
         }
 
@@ -550,8 +562,6 @@ class TokenGaugeIndicator extends PanelMenu.Button {
                 this._content.add_child(this._summary(row));
             return;
         }
-        if (this._rows.length > 0)
-            this._content.add_child(this._tabStrip());
 
         const row = this._row;
         if (!row) {
@@ -831,37 +841,15 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         return banner;
     }
 
-    _tabStrip(): St.BoxLayout {
-        const strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
-        this._rows.forEach((row, index) => {
-            const content = box(false, {style_class: 'tokengauge-tab-content'});
-            const icon = this._providerIcon(row, 14);
-            if (icon)
-                content.add_child(icon);
-            content.add_child(new St.Label({
-                text: row.label || row.provider,
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-            const selected = index === this._selectedIndex;
-            const button = new St.Button({
-                style_class: selected ? 'tokengauge-tab tokengauge-tab-active' : 'tokengauge-tab',
-                child: content,
-                can_focus: true,
-            });
-            button.connect('clicked', () => {
-                this._selectedProviderId = String(row.provider);
-                this._render();
-            });
-            strip.add_child(button);
-        });
-        return strip;
-    }
-
     _providerCard(row: Panel.Row): St.BoxLayout {
         const card = box(false, {style_class: 'tokengauge-card', x_expand: true});
-        const icon = this._providerIcon(row, 22);
-        if (icon)
-            card.add_child(icon);
+        const navigate = this._rows.length > 1;
+        if (navigate)
+            card.add_child(this._iconButton('go-previous-symbolic', _('Previous provider'), () => this._stepProvider(-1)));
+        card.add_child(this._providerIcon(row, 22) ??
+            new St.Icon({icon_name: 'utilities-system-monitor-symbolic', icon_size: 22}));
+        if (navigate)
+            card.add_child(this._iconButton('go-next-symbolic', _('Next provider'), () => this._stepProvider(1)));
         const text = box(true, {x_expand: true});
         text.add_child(label(row.label || row.provider, 'tokengauge-card-title'));
         const subtitle = [row.plan_label, row.source].filter(Boolean).join(' · ');
@@ -1015,16 +1003,20 @@ class TokenGaugeIndicator extends PanelMenu.Button {
         const section = box(true, {style_class: 'tokengauge-section', x_expand: true});
         section.add_child(label(_('Pin to bar'), 'tokengauge-section-title'));
 
-        const strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
-        // `--set-primary highest` clears the pin; the bar then shows the first
-        // enabled provider, not the busiest one.
-        const choices = [{name: 'highest', text: _('Highest usage')}].concat(
-            this._rows.map(row => ({
-                name: (row.provider || '').toLowerCase(),
-                text: row.label || row.provider,
-            })));
-        const current = this._snapshot.primary || 'highest';
-        for (const choice of choices) {
+        const catalog = this._snapshot.provider_catalog || [];
+        const choices = [{name: 'highest', text: _('Highest usage')}];
+        for (const id of this._snapshot.enabled || []) {
+            const row = this._rows.find(r => r.provider.toLowerCase() === id);
+            choices.push({name: id, text: row?.label || catalog.find(entry => entry.id === id)?.label || id});
+        }
+        const current = this._snapshot.primary?.toLowerCase() || 'highest';
+        let strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
+        section.add_child(strip);
+        for (const [index, choice] of choices.entries()) {
+            if (index % 2 === 1) {
+                strip = box(false, {style_class: 'tokengauge-tabs', x_expand: true});
+                section.add_child(strip);
+            }
             const active = choice.name === current;
             const button = new St.Button({
                 style_class: active ? 'tokengauge-tab tokengauge-tab-active' : 'tokengauge-tab',
@@ -1034,7 +1026,6 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             button.connect('clicked', () => this._action('--set-primary', choice.name));
             strip.add_child(button);
         }
-        section.add_child(strip);
         return section;
     }
 

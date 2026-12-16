@@ -113,6 +113,7 @@ export interface Theme {
 }
 
 export interface FetchError {
+    display?: string;
     provider: string;
     message: string;
     raw: string;
@@ -207,7 +208,8 @@ export interface Snapshot {
     providers: string[];
     /// Absent from a binary older than the provider catalog.
     provider_catalog?: CatalogEntry[];
-    primary: string;
+    primary: string | null;
+    highest_provider?: string | null;
     window: string;
     theme: Partial<Theme>;
     update: UpdateStatus | null;

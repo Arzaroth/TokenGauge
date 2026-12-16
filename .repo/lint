@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+args=(--locked --workspace --all-targets --all-features)
+case $(uname -s) in
+    MINGW*|MSYS*|CYGWIN*|Windows*) args+=(--exclude tokengauge-waybar) ;;
+esac
+cargo clippy "${args[@]}" -- -D warnings
 pnpm typecheck

@@ -58,6 +58,8 @@ def blocks(text):
     block = []
     start = 0
     for number, line in prose(text):
+        if re.fullmatch(r" {0,3}(?:=+|-+|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*", line):
+            continue
         if not line.strip() or number != start + len(block) or re.match(
             r"^ {0,3}(?:[-+*]|[0-9]+[.)]|#{1,6})(?:\s|$)", line
         ):
@@ -121,7 +123,8 @@ def validate(files, mapping):
                 errors.append(f"{path}:{number} missing {target}")
             graph[path].add(target)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
-            body = "\n".join(line for _, line in prose(text))
+            visible = dict(prose(text))
+            body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             sources = body.partition("\n## Sources\n")[2]
             if not sources.strip() or re.search(r"^ {0,3}#{1,2}(?:[ \t]|$)", sources, re.M):
                 errors.append(f"{path} must end with Sources")

@@ -12,22 +12,20 @@ def git(*args):
 
 
 def step_key(lines, index, indent):
-    key = lines[index].lstrip()[2:].lstrip()
+    fields = [lines[index].lstrip()[2:].lstrip()]
     for n in range(index + 1, len(lines)):
         field = lines[n]
-        if field.lstrip().startswith(b"#"):
+        if not field.strip() or field.lstrip().startswith(b"#"):
             continue
-        if key.startswith(b"id:") or (field.strip() and len(field) - len(field.lstrip()) <= indent):
+        if len(field) - len(field.lstrip()) <= indent:
             break
-        if field.startswith((b" " * (indent + 2) + b"id:", b" " * (indent + 2) + b"name:")):
-            key = field.strip()
-    return key
+        fields.append(field[indent + 2:])
+    return next((field for field in fields if field.startswith(b"id:")), tuple(fields))
 
 
 def workflow_lines(path):
     lines = path.read_bytes().splitlines()
     parents = []
-    occurrences = collections.Counter()
     for index, line in enumerate(lines):
         content = line.lstrip()
         if content and not content.startswith(b"#"):
@@ -35,10 +33,7 @@ def workflow_lines(path):
             while parents and parents[-1][0] >= indent:
                 parents.pop()
             if content.startswith(b"- "):
-                key = step_key(lines, index, indent)
-                scope = tuple(parents), key
-                occurrences[scope] += 1
-                content = key, occurrences[scope]
+                content = step_key(lines, index, indent)
             parents.append((indent, content))
         yield tuple(parents), line
 
@@ -171,6 +166,15 @@ def leak_report(report):
     return bool(items)
 
 
+def leak_history(base):
+    if not base:
+        return "--diff-merges=first-parent --all"
+    revisions = f"{base}..HEAD"
+    octopus = git("rev-list", "--min-parents=3", "--max-count=1", revisions)
+    mode = "first-parent" if octopus else "remerge"
+    return f"--diff-merges={mode} {revisions}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
@@ -184,8 +188,7 @@ def main():
              "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
                "--disable-version-check", "--error", "--strict"]
-    revisions = f"--diff-merges=remerge {base}..HEAD" if base else "--diff-merges=first-parent --all"
-    leaks.append(f"--log-opts={revisions}")
+    leaks.append(f"--log-opts={leak_history(base)}")
     if base:
         semgrep.extend(["--baseline-commit", base])
     report = subprocess.run(leaks, capture_output=True)

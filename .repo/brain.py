@@ -212,8 +212,9 @@ def validate(files, mapping):
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             visible = dict(prose(text))
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
-            prefix, _, sources = body.partition("\n## Sources\n")
-            heading = prefix.count("\n") + 2
+            section = re.search(r"^ {0,3}##[ \t]+Sources(?:[ \t]+#+)?[ \t]*$", body, re.M)
+            heading = body.count("\n", 0, section.start()) + 1 if section else 0
+            sources = body[section.end() + 1:] if section else ""
             next_heading = re.search(
                 r"^ {0,3}(?:#{1,2}(?:[ \t]|$)|"
                 r"(?!>|(?:[-+*]|[0-9]+[.)]|#{3,6})(?:[ \t]|$))\S.*\n {0,3}(?:=+|-+)[ \t]*$)",

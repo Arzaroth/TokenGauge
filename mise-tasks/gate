@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shallow=$(git rev-parse --is-shallow-repository)
+if [[ $shallow == true ]]; then
+    echo "Fetch full history before running the gate with git fetch --unshallow." >&2
+    exit 1
+fi
+changes=$(git status --porcelain)
+if [[ -n $changes ]]; then
+    echo "Commit changes before running the gate. Use mise run check while editing." >&2
+    exit 1
+fi
 base=${BASE_REF:-$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || true)}
 if [[ -z "$base" ]] || ! git merge-base "$base" HEAD >/dev/null 2>&1; then
     echo "Set BASE_REF to a fetched base with shared history, for example origin/master." >&2

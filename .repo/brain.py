@@ -12,12 +12,15 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True, errors="surrogateescape")
 
 
+LINK_END = re.compile(r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)""")
+
+
 def destinations(line):
-    for match in re.finditer(r"\]\(", line):
+    for match in re.finditer(r"\]\(\s*", line):
         start = match.end()
         if line[start:start + 1] == "<":
             end = line.find(">", start)
-            if end != -1:
+            if end != -1 and LINK_END.match(line, end + 1):
                 yield line[start+1:end]
             continue
         depth = 0
@@ -33,7 +36,8 @@ def destinations(line):
             elif ch == ")" and depth:
                 depth -= 1
             elif ch == ")" or ch.isspace():
-                yield re.sub(r"\\([() ])", r"\1", line[start:index])
+                if not depth and LINK_END.match(line, index):
+                    yield re.sub(r"\\([() ])", r"\1", line[start:index])
                 break
 
 
@@ -51,7 +55,11 @@ def prose(text):
 
 
 def links(path, text):
-    for number, line in prose(text):
+    lines = dict(prose(text))
+    for number, line in lines.items():
+        following = lines.get(number + 1, "").lstrip()
+        if following.startswith((")", '"', "'", "(")):
+            line += " " + following
         line = re.sub(r"`+[^`]*`+", "", line)
         for target in destinations(line):
             try:
@@ -124,9 +132,9 @@ def audit(mapping):
         if not commit:
             continue
         changes = []
-        log = git("log", "--format=%x00%h", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
-        for entry in log.split("\0\0"):
-            sha, _, paths = entry.lstrip("\0").partition("\0")
+        log = git("log", "--format=%x00/commit/%h", "--diff-merges=combined", "--no-renames", "--name-only", "-z", f"{commit}..HEAD")
+        for entry in log.split("\0/commit/")[1:]:
+            sha, _, paths = entry.partition("\0")
             if any(fnmatch.fnmatchcase(p, pat) for p in paths.lstrip("\n").split("\0") for pat in patterns):
                 changes.append(sha)
                 if len(changes) == 5:

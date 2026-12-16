@@ -1,8 +1,7 @@
 import argparse
 import collections
 import json
-import shutil
-import tarfile
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -24,7 +23,8 @@ def findings(root):
         if lint.returncode and not diagnostics:
             raise SystemExit("actionlint failed without diagnostics")
         for item in diagnostics:
-            yield (item["filepath"], "actionlint/" + item["kind"], item["message"])
+            location = f"{item['filepath']}:{item['line']}:{item['column']}"
+            yield (location, "actionlint/" + item["kind"], item["message"])
 
         output = subprocess.check_output([
             "zizmor", "--offline", "--min-severity", "high", "--format", "json",
@@ -46,19 +46,35 @@ def findings(root):
 
 
 def snapshot(ref, root):
-    with tempfile.TemporaryFile() as archive:
-        subprocess.run(["git", "archive", "--format=tar", ref], stdout=archive, check=True)
-        archive.seek(0)
-        with tarfile.open(fileobj=archive, mode="r:") as tree:
-            for member in tree:
-                if not member.isfile():
-                    continue
-                dest = root / member.name
-                if not dest.resolve().is_relative_to(root.resolve()):
-                    raise SystemExit("Unexpected archive path")
+    entries = subprocess.check_output(["git", "ls-tree", "-rz", ref])
+    blobs = []
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, _, oid = metadata.split()
+        if mode not in (b"100644", b"100755"):
+            continue
+        dest = root / os.fsdecode(name)
+        if not dest.resolve().is_relative_to(root.resolve()):
+            raise SystemExit("Unexpected Git tree path")
+        blobs.append((oid, dest))
+    with tempfile.TemporaryFile() as batch:
+        batch.writelines(oid + b"\n" for oid, _ in blobs)
+        batch.seek(0)
+        with subprocess.Popen(["git", "cat-file", "--batch"], stdin=batch, stdout=subprocess.PIPE) as git_blobs:
+            for oid, dest in blobs:
+                header = git_blobs.stdout.readline().split()
+                if len(header) != 3 or header[:2] != [oid, b"blob"]:
+                    raise SystemExit("Missing Git blob")
+                size = int(header[2])
+                data = git_blobs.stdout.read(size)
+                if len(data) != size or git_blobs.stdout.read(1) != b"\n":
+                    raise SystemExit("Incomplete Git blob")
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with tree.extractfile(member) as source, dest.open("wb") as target:
-                    shutil.copyfileobj(source, target)
+                dest.write_bytes(data)
+        if git_blobs.returncode:
+            raise SystemExit("Git blob extraction failed")
 
 
 def compare(base):

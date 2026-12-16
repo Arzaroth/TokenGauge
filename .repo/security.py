@@ -134,7 +134,8 @@ def findings(root, current=None):
                         raise SystemExit("Unexpected zizmor workflow path")
                     yield (path, finding["ident"], zizmor_key(root, path, loc, current))
     output = subprocess.check_output([
-        "trivy", "fs", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
+        "trivy", "fs", "--config", "", "--ignorefile", "",
+        "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
         "--ignore-unfixed", "--include-dev-deps", "--format", "json", "--no-progress", ".",
     ], cwd=root)
     for result in json.loads(output).get("Results", []):

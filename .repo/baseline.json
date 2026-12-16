@@ -6,11 +6,11 @@
     ".github/workflows/baseline.yml": "7e4a3c260e87a5d1a97b45b6f2d1c149a61b21bf3547482766975510708ac3d3",
     ".repo/brain.py": "5a87d67b17bc66c2dc3510b248b289b1a2cf0322110789a7a1faa4e691b9cc7f",
     ".repo/scan": "36f2ba68e94e1506e0c0e10ae32975f6f758ef41ffd4577de396de406c8845cf",
-    ".repo/security.py": "cff332cb7e8beceee7ce2c16dd228947f59367f57623c2d544fab6322842d5f7",
+    ".repo/security.py": "85271c61b63c161b2b4dd5bf8549d58bc346856dd5cde0a1751de33862b9a238",
     ".repo/semgrep.yml": "cc90f85e75f395904eb8234d398ac0d1d18bd859dc6102c8ecef625c205bcf15",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
     "mise-tasks/audit": "bff060329b727c16ad7072ed5068294fe1fd1e7b6ffdd5a2408cee1010b51f31",
     "mise-tasks/check": "36425b52aeaff54cbdbf1262e9f7142aa8d9deb1144387fbadab41e355324c6a",
-    "mise-tasks/gate": "5e0fdf7e52d849a7cd8bdca3ed58149c04765fc9ca4e44c07f3582de62d1c258"
+    "mise-tasks/gate": "f26ec4a46a9c4d5faa4bf062dfbb5e77281450e1195290559fc2fcc70dc9b40e"
   }
 }

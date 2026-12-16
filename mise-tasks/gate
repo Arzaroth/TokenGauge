@@ -11,7 +11,7 @@ if [[ -n $changes ]]; then
     exit 1
 fi
 base=${BASE_REF:-$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || true)}
-if [[ -z "$base" ]] || ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+if [[ -z "$base" ]] || ! base=$(git merge-base "$base" HEAD 2>/dev/null); then
     echo "Set BASE_REF to a fetched base with shared history, for example origin/master." >&2
     exit 1
 fi

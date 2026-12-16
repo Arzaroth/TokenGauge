@@ -168,7 +168,15 @@ THEMATIC = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,
 RAW_END = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
 
 
-def prose(text):
+HTML_CONTAINER = re.compile(
+    r" {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|"
+    r"dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|"
+    r"iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|"
+    r"table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=\s|/?>|$)", re.I,
+)
+
+
+def prose(text, setext=None):
     fence = None
     fence_container = None
     comment = False
@@ -177,6 +185,7 @@ def prose(text):
     quote_depth = 0
     paragraph = False
     raw_block = None
+    list_paragraph = False
     lines = protect_comment_examples(text).splitlines()
     for number, line in enumerate(lines, 1):
         if fence and fence_container:
@@ -186,8 +195,10 @@ def prose(text):
                 fence = None
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
         if raw_block:
-            if raw_block.match(line.expandtabs(4)):
-                if RAW_END.search(line):
+            container, end = raw_block
+            match = container.match(line.expandtabs(4))
+            if match and (end or line.expandtabs(4)[match.end():].strip()):
+                if end and end.search(line):
                     raw_block = None
                 continue
             raw_block = None
@@ -255,11 +266,12 @@ def prose(text):
                 fence = match[1]
                 paragraph = False
                 continue
-        if not comment and re.match(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", content, re.I):
-            if not RAW_END.search(content):
+        raw = re.match(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", content, re.I)
+        if not comment and (raw or HTML_CONTAINER.match(content)):
+            if not raw or not RAW_END.search(content):
                 outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"
                 nested = r"(?: {0,3}> ?){" + str(quote[0].count(">")) + "}" if quote else r"| *$"
-                raw_block = re.compile(outer + "(?:" + " " * indents[-1] + nested + ")")
+                raw_block = (re.compile(outer + "(?:" + " " * indents[-1] + nested + ")"), RAW_END if raw else None)
             paragraph = False
             continue
         nested_quotes = quote[0].count(">") if quote else 0
@@ -290,6 +302,9 @@ def prose(text):
                 )
                 visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)
+        if setext is not None and underline and not (list_paragraph or quote_depth or indents[-1]):
+            setext.add(number)
+        list_paragraph = bool(indents[-1]) or (paragraph and list_paragraph)
         paragraph = bool(line.strip()) and not (
             re.match(r" {0,3}#{1,6}(?:\s|$)", content) or underline or THEMATIC.fullmatch(content)
         )
@@ -397,7 +412,7 @@ def link_targets(text, definition_lines=None):
             yield number + body.count("\n", 0, start), target, hidden
 
 
-def unchecked_alias(target, checkout):
+def unchecked_alias(target, checkout, linked_aliases=None):
     root = Path.cwd()
     current = root
     remaining = list(reversed(Path(target).parts))
@@ -415,12 +430,14 @@ def unchecked_alias(target, checkout):
             link = current.readlink()
             if link.is_absolute():
                 return alias
+            if not remaining and linked_aliases is not None:
+                linked_aliases.add(alias)
             remaining.extend(reversed(link.parts))
             current = current.parent
     return None
 
 
-def links(path, text, definition_lines=None, images=None, checkout=None):
+def links(path, text, definition_lines=None, images=None, checkout=None, linked_aliases=None):
     for number, target, image in link_targets(text, definition_lines):
         try:
             url = urlsplit(target)
@@ -432,9 +449,15 @@ def links(path, text, definition_lines=None, images=None, checkout=None):
             target = raw.lstrip("/") if raw.startswith("/") else posixpath.join(posixpath.dirname(path), raw)
             original = target
             try:
-                target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
+                try:
+                    resolved = Path(original).resolve(strict=checkout is not None)
+                except FileNotFoundError:
+                    resolved = Path(original).resolve()
+                    if resolved.relative_to(Path.cwd()).as_posix() in checkout:
+                        raise
+                target = resolved.relative_to(Path.cwd()).as_posix()
                 if checkout is not None and target in checkout:
-                    if alias := unchecked_alias(original, checkout):
+                    if alias := unchecked_alias(original, checkout, None if image else linked_aliases):
                         yield number, f"invalid local alias {alias}"
                         continue
             except (ValueError, OSError, RuntimeError):
@@ -491,24 +514,23 @@ def validate(files, mapping, aliases=()):
         graph[path] = set()
         definition_lines = set()
         images = []
-        targets = list(links(path, text, definition_lines, images, checkout))
+        targets = list(links(path, text, definition_lines, images, checkout, graph[path]))
         for number, target in targets + images:
             if target not in files and target not in dirs:
                 errors.append(f"{path}:{number} missing {target}")
         graph[path].update(target for _, target in targets)
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
+            setext = set()
             visible = {
                 n: "    " + line if nested else line
-                for n, line, nested, _ in prose(text) if n not in definition_lines
+                for n, line, nested, _ in prose(text, setext) if n not in definition_lines
             }
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             section = re.search(r"^ {0,3}##[ \t]+Sources(?:[ \t]+#+)?[ \t]*$", body, re.M)
             heading = body.count("\n", 0, section.start()) + 1 if section else 0
             sources = body[section.end() + 1:] if section else ""
-            next_heading = re.search(
-                r"^ {0,3}(?:#{1,2}(?:[ \t]|$)|"
-                r"(?!>|(?:[-+*]|[0-9]+[.)]|#{3,6})(?:[ \t]|$))\S.*\n {0,3}(?:=+|-+)[ \t]*$)",
-                sources, re.M,
+            next_heading = re.search(r"^ {0,3}#{1,2}(?:[ \t]|$)", sources, re.M) or any(
+                n > heading and n - 1 in visible and n in visible for n in setext
             )
             title = re.search(r"^ {0,3}#[ \t]+(.+)$", body[:section.start()] if section else body, re.M)
             planned = title and planned_title(title[1])

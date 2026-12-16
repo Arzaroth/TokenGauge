@@ -43,11 +43,18 @@ pub enum AgentCommand {
 impl LaunchConfig {
     pub fn command(&self, provider: &str) -> Option<Command> {
         let id = crate::provider_meta(provider)?.id;
+        #[cfg(target_os = "linux")]
+        let local_args;
         let (program, args): (&str, &[String]) = match self.commands.get(id) {
             Some(AgentCommand::Program(s)) => (s, &[]),
             Some(AgentCommand::Args(words)) => {
                 let (program, args) = words.split_first()?;
                 (program, args)
+            }
+            #[cfg(target_os = "linux")]
+            None if id == "local" => {
+                local_args = ["--inline".into(), "--agent".into(), "local".into()];
+                ("omarchy-agent", &local_args)
             }
             None => (
                 match id {

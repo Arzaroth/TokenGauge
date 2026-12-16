@@ -16,7 +16,8 @@ specification, link it instead of copying its requirements.
 Map sensitive contracts to their paths in brain/impact.json. Run
 `python3 .repo/brain.py --base <base>`. If mapped code changes without affecting
 a page, record `Brain-unchanged: brain/path.md | specific reason` in the commit
-body. Verify each affected page independently.
+body. Renew the explanation or update the page if mapped files differ at the final revision.
+Verify each affected page independently.
 
 For a drift audit, run `python3 .repo/brain.py --audit`. Compare each candidate
 with the listed commits, current implementation and tests. Also check for new

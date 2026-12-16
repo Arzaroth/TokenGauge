@@ -51,9 +51,13 @@ def rename_candidates(lines, other, matched):
             if not isinstance(step, tuple):
                 continue
             names = [field for field in step if field.startswith(b"name:")]
-            if len(names) == 1 and (parents[:index], names[0]) not in retained:
-                fields = tuple(field for field in step if field != names[0])
-                candidates[parents[:index], indent, fields, parents[index + 1:], line].append(i)
+            if not names or (len(names) == 1 and (parents[:index], names[0]) not in retained):
+                fields = tuple(field for field in step if field not in names)
+                nested = parents[index + 1:]
+                if not nested and line[indent:].startswith(b"- "):
+                    line = b" " * (indent + 2) + line[indent + 2:]
+                    nested = ((indent + 2, line.lstrip()),)
+                candidates[parents[:index], indent, fields, nested, line].append(i)
             break
     return candidates
 

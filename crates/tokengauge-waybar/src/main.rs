@@ -38,7 +38,7 @@ use tokengauge_core::{
 pub struct Args {
     #[arg(long, env = "TOKENGAUGE_CONFIG")]
     config: Option<PathBuf>,
-    /// Rotate the provider shown in the waybar text and exit (no JSON output).
+    /// Browse the next or previous provider in Details without changing the bar.
     #[arg(long, value_enum)]
     rotate: Option<RotateDir>,
     /// Wipe the cache file and exit. Next render will re-fetch usage and
@@ -53,7 +53,7 @@ pub struct Args {
     /// Not for direct use.
     #[arg(long, hide = true)]
     internal_refresh_worker: bool,
-    /// Open the selected provider's dashboard or status page in the browser,
+    /// Open the bar provider's dashboard or status page in the browser,
     /// or the page `remuda serve` is serving, optionally on its add-account
     /// sheet.
     #[arg(long, value_enum)]
@@ -432,16 +432,8 @@ fn main() -> Result<()> {
         Action::Launch(mut provider) => {
             if provider.is_empty() {
                 let (rows, errors) = rows_from_cache(&config);
-                let key = resolved_selection_key(&config, &rows, &errors).unwrap_or_default();
-                let mut names = rows
-                    .iter()
-                    .map(|r| &r.provider)
-                    .chain(errors.iter().map(|e| &e.provider));
-                provider = names
-                    .clone()
-                    .find(|name| name.eq_ignore_ascii_case(&key))
-                    .or_else(|| names.next())
-                    .cloned()
+                provider = resolved_selection_key(&config, &rows, &errors)
+                    .map(str::to_owned)
                     .ok_or_else(|| anyhow::anyhow!("no selected provider"))?;
             }
             config.launch.start(&provider)
@@ -771,18 +763,10 @@ fn handle_install_frontend(spec: &str) -> Result<()> {
 // ============================================================================
 
 fn handle_open(config: &TokenGaugeConfig, target: OpenTarget) {
-    // Scoped to the enabled set like every other consumer of the snapshot: the
-    // selection resolves by index, so an unfiltered read opens the dashboard of
-    // whatever provider the user just switched off.
-    let (rows, _) = rows_from_cache(config);
-    let Some(idx) = selected_provider_for_tooltip(config, &rows) else {
-        // No selection: use first row if any.
-        if rows.is_empty() {
-            return;
-        }
-        return open_url_for_provider(&rows[0].provider, target);
-    };
-    open_url_for_provider(&rows[idx].provider, target);
+    let (rows, errors) = rows_from_cache(config);
+    if let Some(provider) = resolved_selection_key(config, &rows, &errors) {
+        open_url_for_provider(provider, target);
+    }
 }
 
 fn open_url_for_provider(provider: &str, target: OpenTarget) {
@@ -869,17 +853,8 @@ fn handle_rotate(config: &TokenGaugeConfig, dir: RotateDir) -> Result<()> {
         return Ok(());
     }
 
-    let current_key = state
-        .selected
-        .clone()
-        .or_else(|| config.waybar.primary.clone());
-    let current_idx = current_key
-        .as_deref()
-        .and_then(|key| {
-            let lower = key.to_lowercase();
-            rows.iter().position(|r| r.provider.to_lowercase() == lower)
-        })
-        .unwrap_or(0);
+    let current_idx =
+        selected_provider_for_tooltip(config, &rows, state.selected.as_deref()).unwrap_or(0);
 
     let len = rows.len();
     let next_idx = match dir {

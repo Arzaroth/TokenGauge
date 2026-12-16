@@ -25,6 +25,20 @@ use crate::{
     PlansTotal, ProviderRow, format_tokens,
 };
 
+pub fn bar_percent(row: &ProviderRow, window: &crate::WaybarWindow) -> Option<u8> {
+    match window {
+        crate::WaybarWindow::Daily => row.session_used.or(row.weekly_used),
+        crate::WaybarWindow::Weekly => row.weekly_used.or(row.session_used),
+    }
+}
+
+pub fn highest_usage<'a>(rows: &'a [ProviderRow], window: &crate::WaybarWindow) -> Option<&'a str> {
+    rows.iter()
+        .rev()
+        .max_by_key(|row| bar_percent(row, window))
+        .map(|row| row.provider.as_str())
+}
+
 /// Colour tier for a row, resolved from the value rather than from a palette -
 /// each frontend maps these onto its own theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -531,6 +545,17 @@ pub fn bar_tooltip(row: &ProviderRow, options: &PanelConfig) -> BarTooltip {
         .and_then(|s| s.rows.first())
     {
         lines.push(line(money, Tone::Normal));
+    }
+
+    if row.provider.eq_ignore_ascii_case("local")
+        && !row.stale
+        && let Some(cost) = &row.cost
+    {
+        lines.push(BarTooltipLine {
+            label: tr("Self-hosted tokens this month").into(),
+            value: format_tokens(cost.monthly_tokens),
+            tone: Tone::Normal,
+        });
     }
 
     let provider = crate::provider_label(&row.provider);

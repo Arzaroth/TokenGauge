@@ -208,7 +208,7 @@ pub(crate) fn json_snapshot(
                 // The headline number and its tier, resolved here. Three
                 // frontends each picked the window themselves and each carried
                 // their own copy of the 50/80 boundaries to tint it with.
-                let percent = window_percent(r, &config.waybar.window);
+                let percent = tokengauge_core::panel::bar_percent(r, &config.waybar.window);
                 map.insert(
                     "bar".into(),
                     serde_json::json!({
@@ -247,7 +247,12 @@ pub(crate) fn json_snapshot(
         // version once a release check has run, and is null until then.
         "version": env!("CARGO_PKG_VERSION"),
         "rows": row_values,
-        "errors": errors,
+        "errors": errors.iter().map(|error| {
+            let mut value = serde_json::json!(error);
+            value["display"] = error.to_string().into();
+            value
+        }).collect::<Vec<_>>(),
+        "highest_provider": tokengauge_core::panel::highest_usage(rows, &config.waybar.window),
         "enabled": enabled,
         "providers": tokengauge_core::PROVIDERS,
         "provider_catalog": provider_catalog(),

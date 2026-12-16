@@ -309,7 +309,11 @@ def main():
         changed.discard("")
         previous = {}
         if git("ls-tree", "--name-only", base, "--", "brain/impact.json"):
-            previous = json.loads(git("show", f"{base}:brain/impact.json"))
+            source = f"{base}:brain/impact.json"
+            try:
+                previous = json.loads(git("show", source))
+            except ValueError as error:
+                raise SystemExit(f"{source}: {error}") from None
         combined = dict(mapping)
         if not isinstance(previous, dict):
             raise SystemExit("Invalid base contract map")

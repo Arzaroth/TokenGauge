@@ -40,7 +40,8 @@ def workflow_lines(path):
 
 
 def rename_candidates(lines, other, matched):
-    retained = {field for parents, _ in other for _, step in parents if isinstance(step, tuple)
+    retained = {(parents[:index], field) for parents, _ in other
+                for index, (_, step) in enumerate(parents) if isinstance(step, tuple)
                 for field in step if field.startswith(b"name:")}
     candidates = collections.defaultdict(list)
     for i, (parents, line) in enumerate(lines, 1):
@@ -50,7 +51,7 @@ def rename_candidates(lines, other, matched):
             if not isinstance(step, tuple):
                 continue
             names = [field for field in step if field.startswith(b"name:")]
-            if len(names) == 1 and names[0] not in retained:
+            if len(names) == 1 and (parents[:index], names[0]) not in retained:
                 fields = tuple(field for field in step if field != names[0])
                 candidates[parents[:index], indent, fields, parents[index + 1:], line].append(i)
             break
@@ -249,8 +250,8 @@ def main():
     failed |= subprocess.run(semgrep).returncode != 0
     added, existing = compare(base)
     for path, issue, detail in added.elements():
-        package = f" ({detail})" if issue.startswith(("CVE-", "GHSA-", "actionlint/")) else ""
-        print(f"{path}: {issue}{package}")
+        suffix = f" ({detail})" if isinstance(detail, str) else ""
+        print(f"{path}: {issue}{suffix}")
         failed = True
     print(f"{existing} existing workflow or dependency findings")
     raise SystemExit(int(failed))

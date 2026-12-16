@@ -136,36 +136,47 @@ def matching_lines(before, after):
     return matches
 
 
-def lint_findings(root, diagnostics, current=None):
+def workflow_renames(base):
+    changes = subprocess.check_output([
+        "git", "diff", "--find-renames", "--diff-filter=R", "--name-status", "-z",
+        base, "HEAD", "--", ".github/workflows",
+    ]).split(b"\0")
+    return {os.fsdecode(old): os.fsdecode(new) for old, new in zip(changes[1::3], changes[2::3])
+            if Path(os.fsdecode(new)).parent == Path(".github/workflows")
+            and Path(os.fsdecode(new)).suffix in {".yml", ".yaml"}}
+
+
+def lint_findings(root, diagnostics, current=None, renames=None):
     locations = {}
     for item in diagnostics:
         path, line = item["filepath"], item["line"]
+        destination = (renames or {}).get(path, path)
         if current is not None:
             if path not in locations:
-                locations[path] = matching_lines(root / path, current / path)
+                locations[path] = matching_lines(root / path, current / destination)
             line = locations[path].get(line)
             if line is None:
                 continue
-        location = f"{path}:{line}:{item['column']}"
+        location = f"{destination}:{line}:{item['column']}"
         yield (location, "actionlint/" + item["kind"], item["message"])
 
 
-def zizmor_key(root, path, loc, current=None):
+def zizmor_key(root, path, loc, current=None, destination=None):
     route = loc["symbolic"]["route"]["route"]
     concrete = loc["concrete"]
     for index, field in enumerate(route[:-1]):
         if field == {"Key": "steps"} and "Index" in route[index + 1]:
             row = concrete["location"]["start_point"]["row"]
             if current is not None:
-                mapped = matching_lines(root / path, current / path).get(row + 1)
+                mapped = matching_lines(root / path, current / (destination or path)).get(row + 1)
                 if mapped is not None:
-                    root, row = current, mapped - 1
+                    root, path, row = current, destination or path, mapped - 1
             context, _ = list(workflow_lines(root / path))[row]
             return context, concrete["feature"]
     return json.dumps(route, sort_keys=True), concrete["feature"]
 
 
-def findings(root, current=None):
+def findings(root, current=None, renames=None):
     workflows = root / ".github/workflows"
     files = sorted(
         str(f.relative_to(root)) for f in workflows.glob("*.y*ml")
@@ -191,7 +202,7 @@ def findings(root, current=None):
         diagnostics = json.loads(lint.stdout)
         if lint.returncode and not diagnostics:
             raise SystemExit("actionlint failed without diagnostics")
-        yield from lint_findings(root, diagnostics, current)
+        yield from lint_findings(root, diagnostics, current, renames)
 
         output = subprocess.check_output([
             "zizmor", "--no-config", "--offline", "--min-severity", "high", "--format", "json",
@@ -204,7 +215,8 @@ def findings(root, current=None):
                     path = sym["key"]["Local"]["verbatim_path"]
                     if path not in files:
                         raise SystemExit("Unexpected zizmor workflow path")
-                    yield (path, finding["ident"], zizmor_key(root, path, loc, current))
+                    destination = (renames or {}).get(path, path)
+                    yield (destination, finding["ident"], zizmor_key(root, path, loc, current, destination))
     output = subprocess.check_output([
         "trivy", "fs", "--config", "", "--ignorefile", "",
         "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
@@ -258,7 +270,8 @@ def compare(base):
             snapshot(base, root)
         snapshot("HEAD", current)
         if base:
-            before.update(findings(root, current))
+            renames = workflow_renames(base) if (root / ".github/workflows").is_dir() else {}
+            before.update(findings(root, current, renames))
         after = collections.Counter(findings(current))
     return after - before, sum((after & before).values())
 

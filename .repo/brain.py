@@ -70,7 +70,7 @@ def destinations(line, descriptions=None, definitions=None):
                 continue
             key = suffix[1] if suffix and suffix[1] else line[opening + 1:match.start()]
             target = definitions.get(label(key))
-            if not target:
+            if target is None:
                 continue
             cursor = suffix.end() if suffix else match.start() + 1
             position = opening
@@ -80,11 +80,15 @@ def destinations(line, descriptions=None, definitions=None):
         yield position, cursor, target, image
 
 
+ANGLE = r"<((?:\\[^\n]|[^<>\\\n])*)>"
+ANGLE_DESTINATION = re.compile(ANGLE)
+
+
 def inline_destination(line, start):
     if line[start:start + 1] == "<":
-        end = line.find(">", start)
-        if end != -1 and "\n" not in line[start:end] and (tail := LINK_END.match(line, end + 1)):
-            return tail.end(), unescape(line[start+1:end])
+        angle = ANGLE_DESTINATION.match(line, start)
+        if angle and (tail := LINK_END.match(line, angle.end())):
+            return tail.end(), unescape(angle[1])
         return None
     depth = 0
     escaped = False
@@ -155,6 +159,9 @@ SETEXT = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
 THEMATIC = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*")
 
 
+RAW_END = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
+
+
 def prose(text):
     fence = None
     fence_container = None
@@ -163,6 +170,7 @@ def prose(text):
     indents = [0]
     quote_depth = 0
     paragraph = False
+    raw_block = None
     lines = protect_comment_examples(text).splitlines()
     for number, line in enumerate(lines, 1):
         if fence and fence_container:
@@ -171,6 +179,12 @@ def prose(text):
             else:
                 fence = None
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
+        if raw_block:
+            if raw_block.match(line.expandtabs(4)):
+                if RAW_END.search(line):
+                    raw_block = None
+                continue
+            raw_block = None
         if comment and block_comment and indents[-1] and line.strip():
             part = line[len(prefix):] if quote_depth else line
             if part.strip() and len(part.expandtabs(4)) - len(part.expandtabs(4).lstrip()) < indents[-1]:
@@ -234,6 +248,13 @@ def prose(text):
                 fence = match[1]
                 paragraph = False
                 continue
+        if not comment and re.match(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", content, re.I):
+            if not RAW_END.search(content):
+                outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"
+                nested = r"(?: {0,3}> ?){" + str(quote[0].count(">")) + "}" if quote else r"| *$"
+                raw_block = re.compile(outer + "(?:" + " " * indents[-1] + nested + ")")
+            paragraph = False
+            continue
         visible = []
         cursor = 0
         while cursor < len(line):
@@ -299,7 +320,7 @@ def blocks(text):
 
 LABEL_CHAR = r"(?:\\[^\n]|[^\\\[\]])"
 DEFINITION = re.compile(
-    r"^ {0,3}\[(" + LABEL_CHAR + r"""+)\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))"""
+    r"^ {0,3}\[(" + LABEL_CHAR + r"""+)\]:[ \t]*(?:\n[ \t]*)?(?:""" + ANGLE + r"|([^\s<>]+))"
     r"(?:(?:[ \t]+|[ \t]*\n[ \t]*)" + LINK_TITLE + r")?[ \t]*$", re.M,
 )
 REFERENCE_SUFFIX = re.compile(r"\[(" + LABEL_CHAR + r"*)\]")
@@ -332,13 +353,27 @@ def mask_code(body):
     return "".join(parts) + body[copied:]
 
 
+def balanced_destination(target):
+    depth = 0
+    for token in re.finditer(r"\\.|[()]", target):
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
 def link_targets(text, definition_lines=None):
     definitions = {}
     sections = []
     for number, body in blocks(text):
         offset = 0
         while match := DEFINITION.match(body, offset):
-            definitions.setdefault(label(mask_code(match[1])), unescape(match[2] or match[3]))
+            if match[3] and not balanced_destination(match[3]):
+                break
+            definitions.setdefault(label(mask_code(match[1])), unescape(match[3] or match[2]))
             offset = match.end() + 1
         first = number + body.count("\n", 0, offset)
         if definition_lines is not None and offset:
@@ -352,7 +387,30 @@ def link_targets(text, definition_lines=None):
             yield number + body.count("\n", 0, start), target, hidden
 
 
-def links(path, text, definition_lines=None, images=None):
+def unchecked_alias(target, checkout):
+    root = Path.cwd()
+    current = root
+    remaining = list(reversed(Path(target).parts))
+    followed = 0
+    while remaining:
+        part = remaining.pop()
+        current = current.parent if part == ".." else current / part
+        if not current.is_relative_to(root):
+            return target
+        if current.is_symlink():
+            alias = current.relative_to(root).as_posix()
+            followed += 1
+            if alias not in checkout or followed > 40:
+                return alias
+            link = current.readlink()
+            if link.is_absolute():
+                return alias
+            remaining.extend(reversed(link.parts))
+            current = current.parent
+    return None
+
+
+def links(path, text, definition_lines=None, images=None, checkout=None):
     for number, target, image in link_targets(text, definition_lines):
         try:
             url = urlsplit(target)
@@ -362,10 +420,15 @@ def links(path, text, definition_lines=None, images=None):
         if not url.scheme and not url.netloc and url.path:
             raw = unquote(url.path)
             target = raw.lstrip("/") if raw.startswith("/") else posixpath.join(posixpath.dirname(path), raw)
+            original = target
             try:
                 target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
+                if checkout is not None and target in checkout:
+                    if alias := unchecked_alias(original, checkout):
+                        yield number, f"invalid local alias {alias}"
+                        continue
             except (ValueError, OSError, RuntimeError):
-                yield number, f"invalid local target {target}"
+                yield number, f"invalid local target {original}"
                 continue
             if raw.endswith("/") and not Path(target).is_dir():
                 yield number, f"not a directory {target}"
@@ -401,12 +464,13 @@ def read_document(path):
         raise SystemExit(f"{path}: cannot read document") from None
 
 
-def validate(files, mapping):
+def validate(files, mapping, aliases=()):
     errors = []
     if not isinstance(mapping, dict) or not mapping:
         return ["brain/impact.json needs a contract map"]
     docs = {p for p in files if p.startswith("brain/") and p.endswith(".md")}
     dirs = {str(d) for f in files for d in Path(f).parents}
+    checkout = files | dirs | set(aliases)
     graph = {}
     specs = {p for p in files if p.startswith("openspec/specs/") and p.endswith("/spec.md")}
     for path in sorted(docs | specs | {"AGENTS.md", "brain/BRAIN.md"}):
@@ -417,7 +481,7 @@ def validate(files, mapping):
         graph[path] = set()
         definition_lines = set()
         images = []
-        targets = list(links(path, text, definition_lines, images))
+        targets = list(links(path, text, definition_lines, images, checkout))
         for number, target in targets + images:
             if target not in files and target not in dirs:
                 errors.append(f"{path}:{number} missing {target}")
@@ -517,13 +581,15 @@ def main():
         raise SystemExit("Documentation history checks require a full checkout. Run git fetch --unshallow")
     if args.base and git("status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Commit changes before checking branch contracts. Use mise run check while editing.")
-    files = {f for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-             if f and Path(f).is_file()}
+    entries = set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))
+    entries.discard("")
+    files = {f for f in entries if Path(f).is_file()}
+    aliases = {f for f in entries - files if Path(f).is_symlink() and Path(f).is_dir()}
     try:
         mapping = json.loads(read_document("brain/impact.json"))
     except (OSError, ValueError) as error:
         raise SystemExit(f"brain/impact.json: {error}") from None
-    errors = validate(files, mapping)
+    errors = validate(files, mapping, aliases)
     if not errors and args.base:
         base = git("merge-base", args.base, "HEAD").strip()
         changed = set(git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0"))

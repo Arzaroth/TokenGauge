@@ -29,16 +29,12 @@ Ui.Panel {
   // The selection follows the provider id, not the slot it sits in, so a row
   // that appears or drops out on a refresh cannot swap what you were reading.
   property string selectedProviderId: ""
+  property string hoveredProviderId: ""
   readonly property int providerIndex: {
+    var target = overview && !keyboardSelection && hoveredProviderId ? hoveredProviderId : selectedProviderId
     for (var i = 0; i < providers.length; i++)
-      if (String(providers[i].provider) === selectedProviderId) return i
-    // Nothing chosen yet, so follow the pinned provider - the bar reports its
-    // percentage, and opening the panel on a different one reads as a bug.
-    var pinned = present(usage.primary).toLowerCase()
-    if (pinned !== "")
-      for (var j = 0; j < providers.length; j++)
-        if (String(providers[j].provider).toLowerCase() === pinned) return j
-    return 0
+      if (String(providers[i].provider) === target) return i
+    return Math.max(0, providers.indexOf(usage.barProvider))
   }
   readonly property var provider: providers.length > 0 ? providers[providerIndex] : null
 
@@ -49,22 +45,17 @@ Ui.Panel {
   readonly property var tokenTabs: provider && Array.isArray(provider.token_tabs) ? provider.token_tabs : []
   readonly property int tokenIndex: Math.max(0, tokenTabs.findIndex(tab => tab.value === preferredTokenTab))
   readonly property var tokenTab: tokenTabs[tokenIndex] || null
-  readonly property var headline: {
-    // Several credentials and none of them active: the core leaves the row's
-    // own figures empty, and the headline must not borrow another plan's.
-    var grouped = false
-    for (var g = 0; g < sections.length; g++)
-      if (sections[g].group) grouped = true
-    if (grouped && provider && provider.session_used == null && provider.weekly_used == null) return null
-    for (var i = 0; i < sections.length; i++)
-      if (sections[i].id === "limits" && sections[i].kind === "meters" && sections[i].rows.length > 0) return sections[i].rows[0]
-    return null
-  }
-  readonly property bool alarming: !!headline && (Number(headline.fraction) || 0) >= 0.9
+  readonly property var barProvider: usage.barProvider
+  readonly property var barPercent: barProvider?.bar?.percent ?? null
+  readonly property bool alarming: barPercent != null && barPercent >= 90
 
   readonly property bool overview: showPanel && providers.length > 1 && usage.panelOptions.overview
   property bool keyboardSelection: false
-  onOverviewChanged: panelFlick.contentY = 0
+  onOverviewChanged: {
+    hoveredProviderId = ""
+    keyboardSelection = false
+    panelFlick.contentY = 0
+  }
 
   function viewDetails(index) {
     selectProvider(index)
@@ -83,6 +74,7 @@ Ui.Panel {
   readonly property bool showPanel: !root.settingsOpen && !root.historyOpen
 
   function openScreen(which) {
+    panelFlick.contentY = 0
     root.settingsOpen = which === "settings"
     root.historyOpen = which === "history"
   }
@@ -116,10 +108,6 @@ Ui.Panel {
     return text === "" || text === "-" || text === "—" ? "" : text
   }
 
-  // The settings pane has no focus chain of its own: KeyboardPanel hands
-  // focus to the key catcher, whose movement keys are already spoken for by
-  // the provider tabs and the scroll. Letters toggle the panel options and `p`
-  // walks the pin; the provider chips are clicked.
   function togglePanelOption(key) {
     var options = usage.panelOptions
     if (key === "plans_total")
@@ -138,9 +126,9 @@ Ui.Panel {
   // `tokengauge-waybar --open` resolves the provider from the config, not from
   // the caller, so it would open the pinned provider rather than the tab you
   // are looking at. The row carries its own URLs instead.
-  function openProviderUrl(key) {
-    if (!provider) return
-    var url = present(provider[key])
+  function openProviderUrl(key, row = provider) {
+    if (!row) return
+    var url = present(row[key])
     if (url === "") return
     if (bar) bar.run("xdg-open " + JSON.stringify(url))
     else Quickshell.execDetached(["xdg-open", url])
@@ -529,15 +517,15 @@ Ui.Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property string barGlyph: provider ? String(provider.glyph || "󰊚") : "󰊚"
+  readonly property string barGlyph: barProvider ? String(barProvider.glyph || "󰊚") : "󰊚"
 
   // What the bar icon says on hover, resolved by the core so every frontend's
   // icon says the same thing. The tooltip is a plain-text bubble: the tier on
   // each line is dropped rather than mapped, the way the omarchy theme has the
   // meters collapse `good` and `warn` onto one foreground.
   readonly property string barTooltip: {
-    var tip = root.provider ? root.provider.bar_tooltip : null
-    if (!tip) return ""
+    var tip = barProvider ? barProvider.bar_tooltip : null
+    if (!tip) return barProvider ? String(barProvider.label || barProvider.provider) : ""
     var lines = Array.isArray(tip.lines) ? tip.lines : []
     if (lines.length === 0) return String(tip.title || "")
     var out = []
@@ -546,7 +534,7 @@ Ui.Panel {
     return String(tip.title || "") + "\n" + out.join("\n")
   }
 
-  readonly property string barText: headline ? barGlyph + " " + headline.value : barGlyph
+  readonly property string barText: barPercent != null ? barGlyph + " " + barPercent + "%" : barGlyph
 
   // WidgetButton rather than BarIconButton: the latter pins itself to a
   // one-glyph icon slot, which clips the percentage off.
@@ -568,8 +556,8 @@ Ui.Panel {
 
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) usage.refreshNow()
-      else if (buttonCode === Qt.MiddleButton) root.openProviderUrl("dashboard_url")
-      else if (buttonCode === Qt.BackButton) root.openProviderUrl("status_url")
+      else if (buttonCode === Qt.MiddleButton) root.openProviderUrl("dashboard_url", root.barProvider)
+      else if (buttonCode === Qt.BackButton) root.openProviderUrl("status_url", root.barProvider)
       else root.toggle()
     }
 
@@ -599,13 +587,13 @@ Ui.Panel {
 
       onMoveRequested: function(dx, dy) {
         if (root.overview) {
-          root.keyboardSelection = true
           root.selectProvider(root.providerIndex + (dy || dx))
+          root.keyboardSelection = true
           var item = overviewRows.itemAt(root.providerIndex)
           if (item) panelFlick.contentY = root.clamp(item.y - Style.space(50), 0, Math.max(0, panelFlick.contentHeight - panelFlick.height))
           return
         }
-        if (dx !== 0) root.selectProvider(root.providerIndex + dx)
+        if (!root.settingsOpen && dx !== 0) root.selectProvider(root.providerIndex + dx)
         if (dy !== 0)
           panelFlick.contentY = root.clamp(panelFlick.contentY + dy * Style.space(56), 0,
                                            Math.max(0, panelFlick.contentHeight - panelFlick.height))
@@ -704,22 +692,40 @@ Ui.Panel {
 
           // ---------- Hero: brand mark · provider · plan ----------
           PanelHero {
-            visible: !!root.provider
             width: parent.width
             HoverHandler { id: headerHover }
-            title: root.overview ? usage.t("Overview") : root.provider ? String(root.provider.label || root.provider.provider) : ""
-            meta: !root.overview && root.provider ? String(root.provider.plan_label || "") : ""
+            title: root.settingsOpen ? usage.t("Settings") : root.overview ? usage.t("Overview")
+              : root.provider ? String(root.provider.label || root.provider.provider) : "TokenGauge"
+            meta: !root.settingsOpen && !root.overview && root.provider ? String(root.provider.plan_label || "") : ""
             foreground: root.foreground
             fontFamily: root.fontFamily
 
-            iconComponent: brandIcon
-            Component {
-              id: brandIcon
-              BrandMark {
-                entry: root.overview ? ({glyph: "󰓅"}) : root.provider
-                ink: root.markColor
-                glyphColor: root.overview ? Commons.Color.accent : root.accentColor
-                size: Style.font.display
+            iconComponent: Component {
+              Row {
+                readonly property bool arrows: !root.settingsOpen && !root.overview && root.providers.length > 1
+                PanelActionButton {
+                  visible: parent.arrows
+                  anchors.verticalCenter: parent.verticalCenter
+                  iconText: ""
+                  tooltipText: usage.t("Previous provider")
+                  foreground: root.foreground
+                  onClicked: root.selectProvider(root.providerIndex - 1)
+                }
+                BrandMark {
+                  anchors.verticalCenter: parent.verticalCenter
+                  entry: root.settingsOpen ? ({glyph: "󰒓"}) : root.overview || !root.provider ? ({glyph: "󰓅"}) : root.provider
+                  ink: root.markColor
+                  glyphColor: root.settingsOpen || root.overview ? Commons.Color.accent : root.accentColor
+                  size: Style.font.display
+                }
+                PanelActionButton {
+                  visible: parent.arrows
+                  anchors.verticalCenter: parent.verticalCenter
+                  iconText: ""
+                  tooltipText: usage.t("Next provider")
+                  foreground: root.foreground
+                  onClicked: root.selectProvider(root.providerIndex + 1)
+                }
               }
             }
 
@@ -740,6 +746,7 @@ Ui.Panel {
                 }
                 PanelActionButton {
                   opacity: headerHover.hovered || activeFocus || root.historyOpen ? 1 : 0
+                  visible: !root.settingsOpen && !!root.provider
                   iconText: "󰄨"
                   tooltipText: usage.t("History") + "  ."
                   foreground: root.historyOpen ? Commons.Color.accent : root.dim
@@ -784,8 +791,8 @@ Ui.Panel {
                   onClicked: root.togglePanelOption("overview")
                 }
                 PanelActionButton {
-                  iconText: "󰒓"
-                  tooltipText: usage.t("Settings") + "  ,"
+                  iconText: root.settingsOpen ? "" : "󰒓"
+                  tooltipText: (root.settingsOpen ? usage.t("Back to the panel") : usage.t("Settings")) + "  ,"
                   foreground: root.settingsOpen ? Commons.Color.accent : root.dim
                   hoverColor: root.foreground
                   fontFamily: root.fontFamily
@@ -812,7 +819,7 @@ Ui.Panel {
           // current.
           Text {
             textFormat: Text.PlainText
-            visible: !root.overview && !!root.provider && root.provider.stale === true
+            visible: root.showPanel && !root.overview && !!root.provider && root.provider.stale === true
             width: parent.width
             text: usage.t("Showing last known values")
             color: root.urgent
@@ -822,7 +829,7 @@ Ui.Panel {
 
           Text {
             textFormat: Text.PlainText
-            visible: !root.provider && root.errorText === ""
+            visible: root.showPanel && !root.provider && root.errorText === ""
             width: parent.width
             topPadding: Style.space(24)
             text: usage.loading ? usage.t("Refreshing…") : usage.t("No provider usage yet.\nEnable one in the settings below.")
@@ -833,25 +840,6 @@ Ui.Panel {
             wrapMode: Text.WordWrap
           }
 
-          // ---------- Provider switch ----------
-          ButtonGroup {
-            visible: !root.overview && root.providers.length > 1
-            width: parent.width
-            foreground: root.foreground
-            accent: Commons.Color.accent
-            fontFamily: root.fontFamily
-            options: {
-              var out = []
-              for (var i = 0; i < root.providers.length; i++) {
-                var row = root.providers[i]
-                out.push({ value: String(row.provider), label: String(row.label || row.provider) })
-              }
-              return out
-            }
-            value: root.provider ? String(root.provider.provider) : ""
-            onChanged: function(value) { root.selectedProviderId = value }
-          }
-
           Repeater {
             id: overviewRows
             model: root.providers
@@ -860,16 +848,19 @@ Ui.Panel {
               visible: root.overview
               required property int index
               required property var modelData
-              readonly property bool selected: root.keyboardSelection && index === root.providerIndex
-              readonly property bool reveal: rowHover.hovered || selected
+              readonly property bool reveal: root.keyboardSelection ? index === root.providerIndex : rowHover.hovered
               readonly property bool pinned: usage.primary.toLowerCase() === String(modelData.provider).toLowerCase()
               width: column.width
               spacing: Style.space(6)
               HoverHandler {
                 id: rowHover
-                onHoveredChanged: if (hovered && root.overview) {
-                  root.selectProvider(summary.index)
-                  root.keyboardSelection = true
+                enabled: root.overview
+                onHoveredChanged: {
+                  var id = String(summary.modelData.provider)
+                  if (hovered) {
+                    root.keyboardSelection = false
+                    root.hoveredProviderId = id
+                  } else if (root.hoveredProviderId === id) root.hoveredProviderId = ""
                 }
               }
               Rectangle { width: parent.width; height: 1; color: root.track }
@@ -941,6 +932,7 @@ Ui.Panel {
                     textFormat: Text.PlainText
                     text: line.modelData.label
                     color: line.metered ? root.dim : root.toneColor(line.modelData.tone)
+                    wrapMode: line.metered ? Text.NoWrap : Text.WordWrap
                     elide: Text.ElideRight
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
@@ -1430,6 +1422,17 @@ Ui.Panel {
             }
           }
 
+          Text {
+            visible: root.settingsOpen && usage.allProviders.indexOf("local") >= 0
+            width: parent.width
+            textFormat: Text.PlainText
+            text: usage.t("Local counts tokens from self-hosted models in Pi, Codex and OpenCode.")
+            wrapMode: Text.WordWrap
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            color: root.foreground
+          }
+
           PanelSectionHeader {
             visible: root.settingsOpen
             width: parent.width
@@ -1438,24 +1441,23 @@ Ui.Panel {
             fontFamily: root.fontFamily
           }
 
-          ButtonGroup {
+          Flow {
             visible: root.settingsOpen
             width: parent.width
-            foreground: root.foreground
-            accent: Commons.Color.accent
-            fontFamily: root.fontFamily
-            options: {
-              var out = [{ value: "highest", label: usage.t("Highest usage") }]
-              for (var i = 0; i < usage.enabledProviders.length; i++) {
-                var id = String(usage.enabledProviders[i])
-                out.push({ value: id, label: root.providerLabel(id) })
+            spacing: Style.spacing.md
+            Repeater {
+              model: ["highest"].concat(usage.enabledProviders)
+              Ui.Button {
+                required property string modelData
+                text: modelData === "highest" ? usage.t("Highest usage") : root.providerLabel(modelData)
+                selected: modelData === (usage.primary.toLowerCase() || "highest")
+                bordered: true
+                foreground: root.foreground
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                onClicked: usage.setPrimary(modelData)
               }
-              return out
             }
-            // The config spells "no pin" as an empty primary; the chip row
-            // needs a value to select, so it shows as "Highest usage".
-            value: root.present(usage.primary) === "" ? "highest" : String(usage.primary).toLowerCase()
-            onChanged: function(value) { usage.setPrimary(value) }
           }
 
           PanelSectionHeader {
@@ -1578,13 +1580,13 @@ Ui.Panel {
 
           // ---------- Errors ----------
           Repeater {
-            model: usage.errors
+            model: root.showPanel ? usage.errors : []
 
             Text {
               textFormat: Text.PlainText
               required property var modelData
               width: parent.width
-              text: String(modelData.provider || "") + ": " + String(modelData.message || "")
+              text: modelData.display || (root.providerLabel(modelData.provider) + ": " + modelData.message)
               color: root.urgent
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption

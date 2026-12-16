@@ -39,6 +39,17 @@ Item {
     var name = pendingPrimary || savingPrimary || savedPrimary || (snapshot && snapshot.primary) || ""
     return name === "highest" ? "" : name
   }
+
+  readonly property var barProvider: {
+    var pin = primary.toLowerCase()
+    var match = rows.find(row => String(row.provider).toLowerCase() === pin)
+    if (match) return match
+    if (pin && enabledProviders.indexOf(pin) >= 0)
+      return providerCatalog.find(entry => entry.id === pin) || null
+    var highest = String(snapshot?.highest_provider || "").toLowerCase()
+    return rows.find(row => String(row.provider).toLowerCase() === highest) || rows[0] || null
+  }
+
   // An older binary carries no `panel_options`; its panel is drawn with the
   // defaults, so that is what the switches show.
   property var pendingOverview: null

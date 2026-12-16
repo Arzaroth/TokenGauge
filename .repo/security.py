@@ -199,7 +199,7 @@ def introduced_by_merge(item):
     for parent in parents[1:]:
         patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0",
                     parent, commit, "--", ":(literal)" + item["File"])
-        if not patch:
+        if not patch or re.search(r"^old mode [0-7]+\nnew mode [0-7]+\Z", patch, re.M):
             return False
         spans = re.findall(r"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
         if spans and not any(int(n) <= end and int(n) + int(count or 1) > start and count != "0"

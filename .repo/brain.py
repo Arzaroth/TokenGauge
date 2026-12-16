@@ -82,7 +82,11 @@ def prose(text):
     for number, line in enumerate(protect_comment_examples(text).splitlines(), 1):
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0] if not comment else ""
         if fence and prefix.count(">") > quote_depth:
-            continue
+            padding = prefix.split(">")[quote_depth]
+            if quote_depth:
+                padding = padding[1:]
+            if len(padding) >= indents[-1]:
+                continue
         if not comment and quote_depth != prefix.count(">"):
             quote_depth = prefix.count(">")
             indents = [0]
@@ -100,7 +104,11 @@ def prose(text):
         if not comment and not paragraph and line.strip() and indent >= indents[-1] + 4:
             continue
         content = line.expandtabs(4)[indents[-1]:]
-        if not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)]) +", content)):
+        if not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +)", content)):
+            if len(item[1]) > 4:
+                indents.append(indents[-1] + item.start(1) + 1)
+                paragraph = False
+                continue
             indents.append(indents[-1] + item.end())
             content = content[item.end():]
         if not comment and (match := re.match(r" {0,3}(`{3,}|~{3,})", content)):
@@ -108,7 +116,7 @@ def prose(text):
                 fence = match[1]
                 paragraph = False
                 continue
-        visible = [prefix]
+        visible = []
         cursor = 0
         while cursor < len(line):
             if comment:
@@ -122,14 +130,14 @@ def prose(text):
                 if start < 0:
                     visible.append(line[cursor:])
                     break
-                prefix = line[cursor:start]
-                escaped = (len(prefix) - len(prefix.rstrip("\\"))) % 2
-                visible.append(prefix + ("<!--" if escaped else " "))
+                segment = line[cursor:start]
+                escaped = (len(segment) - len(segment.rstrip("\\"))) % 2
+                visible.append(segment + ("<!--" if escaped else " "))
                 comment = not escaped
                 cursor = start + 4
         line = "".join(visible)
         paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
-        yield number, line
+        yield number, prefix + line
 
 
 def blocks(text):

@@ -73,6 +73,10 @@ that targets `master` on `origin`, run
 CI and release builds use [the workspace toolchain](../../rust-toolchain.toml).
 Keep the local mise pin in sync with its channel. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
 
+The gate fails if the branch has no commits beyond the comparison base.
+On a fork, fetch the upstream target and set `BASE_REF` to that ref.
+For a full scan without a branch diff, use `mise run audit`.
+
 PRs check mapped contracts and compare security findings with the merge base.
 `mise run audit` checks the full history for secrets and the current tree for
 security issues. It also lists source changes since each mapped page was edited.

@@ -1286,6 +1286,11 @@ mod tests {
             let active = screen(|frame| render_detail(frame, frame.area(), &mut state));
             assert!(active.contains("74%"), "{active}");
             assert!(!active.contains("31%"));
+
+            state.active_tab = 0;
+            let first = screen(|frame| render_detail(frame, frame.area(), &mut state));
+            assert!(first.contains("31%"), "{first}");
+            assert!(!first.contains("74%"));
         });
     }
 

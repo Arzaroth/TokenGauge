@@ -81,7 +81,7 @@ DEFINITION = re.compile(
     r"""^ {0,3}\[([^\[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))"""
     r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$""", re.M,
 )
-REFERENCE = re.compile(r"(?<!\\)\[([^\[\]\n]+)\](?:\[([^\[\]\n]*)\]|(?![(:\[]))")
+REFERENCE = re.compile(r"(?<!\\)\[([^\[\]\n]+)\](?:\[([^\[\]\n]*)\]|(?![(\[]))")
 
 
 def label(text):
@@ -94,7 +94,7 @@ def link_targets(text):
     for number, body in blocks(text):
         body = re.sub(
             r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)",
-            lambda m: "\n" * m[0].count("\n"), body, flags=re.S,
+            lambda m: "\0" + m[0].encode().hex() + "\n" * m[0].count("\n"), body, flags=re.S,
         )
         for match in DEFINITION.finditer(body):
             definitions.setdefault(label(match[1]), match[2] or match[3])
@@ -151,7 +151,10 @@ def validate(files, mapping):
             body = "\n".join(visible.get(i, "") for i in range(1, len(text.splitlines()) + 1))
             prefix, _, sources = body.partition("\n## Sources\n")
             heading = prefix.count("\n") + 2
-            if not sources.strip() or re.search(r"^ {0,3}#{1,2}(?:[ \t]|$)", sources, re.M):
+            next_heading = re.search(
+                r"^ {0,3}(?:#{1,2}(?:[ \t]|$)|[^\s].*\n {0,3}(?:=+|-+)[ \t]*$)", sources, re.M,
+            )
+            if not sources.strip() or next_heading:
                 errors.append(f"{path} must end with Sources")
             elif "(Planned)" not in text.splitlines()[0] and not any(
                 number > heading and target in files and not target.startswith("brain/")

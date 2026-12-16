@@ -168,11 +168,13 @@ def leak_report(report):
 
 def leak_history(base):
     if not base:
-        return "--diff-merges=first-parent --all"
+        return ["--diff-merges=first-parent --all"]
     revisions = f"{base}..HEAD"
     octopus = git("rev-list", "--min-parents=3", "--max-count=1", revisions)
-    mode = "first-parent" if octopus else "remerge"
-    return f"--diff-merges={mode} {revisions}"
+    ranges = [f"--diff-merges=remerge {revisions}"]
+    if octopus:
+        ranges.append(f"--diff-merges=first-parent --min-parents=3 {revisions}")
+    return ranges
 
 
 def main():
@@ -188,11 +190,12 @@ def main():
              "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
                "--disable-version-check", "--error", "--strict"]
-    leaks.append(f"--log-opts={leak_history(base)}")
     if base:
         semgrep.extend(["--baseline-commit", base])
-    report = subprocess.run(leaks, capture_output=True)
-    failed = leak_report(report)
+    failed = False
+    for revisions in leak_history(base):
+        report = subprocess.run([*leaks, f"--log-opts={revisions}"], capture_output=True)
+        failed |= leak_report(report)
     failed |= subprocess.run(semgrep).returncode != 0
     added, existing = compare(base)
     for path, issue, detail in added.elements():

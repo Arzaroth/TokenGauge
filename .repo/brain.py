@@ -1,5 +1,6 @@
 import argparse
 import fnmatch
+import html
 import json
 import posixpath
 import re
@@ -16,8 +17,20 @@ def git(*args):
 LINK_END = re.compile(r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)""")
 
 
+DESTINATION_ESCAPE = re.compile(
+    r"\\([" + re.escape(string.punctuation) + r" ])|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]+);"
+)
+
+
 def unescape(text):
-    return re.sub(r"\\([" + re.escape(string.punctuation) + r" ])", r"\1", text)
+    def decode(match):
+        if match[1]:
+            return match[1]
+        if match[0].startswith("&#"):
+            return html.unescape(match[0])
+        return html.entities.html5.get(match[0][1:], match[0])
+
+    return DESTINATION_ESCAPE.sub(decode, text)
 
 
 def image_label(text, start):
@@ -348,6 +361,19 @@ def links(path, text, definition_lines=None, images=None):
                 yield number, target
 
 
+def planned_title(title):
+    body = mask_code(title)
+    descriptions = []
+    spans = list(destinations(body, descriptions))
+    visible = list(body)
+    for start, end in descriptions:
+        visible[start:end] = " " * (end - start)
+    for start, end, _, _ in spans:
+        visible[start + 1:end] = " " * (end - start - 1)
+    text = REFERENCE.sub(lambda m: "" if image_label(body, m.start()) else m[1], "".join(visible))
+    return any(token.strip("*_") == "(Planned)" for token in text.split())
+
+
 def validate(files, mapping):
     errors = []
     if not isinstance(mapping, dict) or not mapping:
@@ -383,7 +409,8 @@ def validate(files, mapping):
                 r"(?!>|(?:[-+*]|[0-9]+[.)]|#{3,6})(?:[ \t]|$))\S.*\n {0,3}(?:=+|-+)[ \t]*$)",
                 sources, re.M,
             )
-            planned = "(Planned)" in text.partition("\n")[0]
+            title = re.search(r"^ {0,3}#[ \t]+(.+)$", body[:section.start()] if section else body, re.M)
+            planned = title and planned_title(title[1])
             if not section or next_heading or (planned and not sources.strip()):
                 errors.append(f"{path} must end with Sources")
             elif not planned and not any(

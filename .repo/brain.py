@@ -44,7 +44,7 @@ def destinations(line, descriptions=None, definitions=None):
             if image and descriptions is not None and definitions:
                 ref = REFERENCE.match(line, match.end())
                 if ref and label(ref[1]) in definitions:
-                    descriptions.append((opening, ref.end()))
+                    descriptions.append((opening, ref.end(1) + 1))
             continue
         start = match.end()
         if line[start:start + 1] == "<":
@@ -107,8 +107,11 @@ def inline_comment_closes(lines, number, cursor, depth, indent):
     for index in range(number, len(lines)):
         line = lines[index]
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
-        body = line[len(prefix):]
-        if indent and len(body) - len(body.lstrip()) < indent and re.match(r" *[0-9]{1,9}[.)](?:\s|$)", body):
+        body = line[len(prefix):].expandtabs(4)
+        if indent and not body.startswith(" " * indent) and re.match(r" *[0-9]{1,9}[.)](?:\s|$)", body):
+            break
+        body = body.removeprefix(" " * indent)
+        if re.fullmatch(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+|-+)[ \t]*", body):
             break
         if prefix.count(">") != depth or not body.strip() or re.match(
             r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|0{0,8}1[.)])\s+\S)", body
@@ -123,6 +126,7 @@ def prose(text):
     fence = None
     fence_container = None
     comment = False
+    block_comment = False
     indents = [0]
     quote_depth = 0
     paragraph = False
@@ -134,7 +138,7 @@ def prose(text):
             else:
                 fence = None
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
-        if comment and indents[-1] and line.strip():
+        if comment and block_comment and indents[-1] and line.strip():
             part = line[len(prefix):] if quote_depth else line
             if part.strip() and len(part.expandtabs(4)) - len(part.expandtabs(4).lstrip()) < indents[-1]:
                 comment = False
@@ -206,9 +210,9 @@ def prose(text):
                 segment = line[cursor:start]
                 escaped = (len(segment) - len(segment.rstrip("\\"))) % 2
                 cursor = start + 4
-                block = content.lstrip().startswith("<!--") and line.find("<!--") == start
+                block_comment = content.lstrip().startswith("<!--") and line.find("<!--") == start
                 comment = not escaped and (
-                    block or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth, indents[-1])
+                    block_comment or inline_comment_closes(lines, number, cursor + len(prefix), quote_depth, indents[-1])
                 )
                 visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)

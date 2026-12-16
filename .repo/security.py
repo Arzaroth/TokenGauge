@@ -140,6 +140,41 @@ def reindented_steps(lines):
     return candidates
 
 
+def anonymous_scripts(lines):
+    scripts = collections.defaultdict(list)
+    for i, (parents, line) in enumerate(lines):
+        if len(parents) < 2 or parents[-2][1] != b"steps:" or not line.lstrip().startswith(b"- "):
+            continue
+        indent, step = parents[-1]
+        if not isinstance(step, tuple) or any(field.startswith(b"name:") for field in step):
+            continue
+        groups = unordered_fields(step)
+        runs = [group for group in groups if re.fullmatch(rb"run:\s*[|>][+-]?\s*", group[0])]
+        if len(runs) != 1:
+            continue
+        fields = tuple(group[:1] if group == runs[0] else group for group in groups)
+        body = collections.defaultdict(list)
+        scripts[parents[:-1], indent, fields].append(body)
+        in_run = step[0] == runs[0][0]
+        for j in range(i + 1, len(lines)):
+            text = lines[j][1]
+            if not text.strip() or text.lstrip().startswith(b"#"):
+                continue
+            depth = len(text) - len(text.lstrip())
+            if depth <= indent:
+                break
+            if depth == indent + 2:
+                in_run = text.lstrip() == runs[0][0]
+            elif in_run:
+                body[text].append(j + 1)
+    return {key: items[0] for key, items in scripts.items() if len(items) == 1}
+
+
+def shared_commands(script, other):
+    positions = [(i, line) for line, indexes in script.items() if line in other for i in indexes]
+    return [line for _, line in sorted(positions)]
+
+
 def matching_lines(before, after):
     if not after.is_file():
         return {}
@@ -174,6 +209,18 @@ def matching_lines(before, after):
                 i, j = left[key][0], right[key][0]
                 if i not in matches and j not in used:
                     matches[i] = j
+    if len(matches) < min(len(previous), len(current)):
+        left, right = anonymous_scripts(previous), anonymous_scripts(current)
+        used = set(matches.values())
+        for key in left.keys() & right.keys():
+            old, new = left[key], right[key]
+            if shared_commands(old, new) != shared_commands(new, old):
+                continue
+            for line in old.keys() & new.keys():
+                if len(old[line]) == len(new[line]) == 1:
+                    i, j = old[line][0], new[line][0]
+                    if i not in matches and j not in used:
+                        matches[i] = j
     return matches
 
 

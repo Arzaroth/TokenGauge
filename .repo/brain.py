@@ -173,7 +173,7 @@ def inline_comment_closes(lines, number, cursor, depth, indent, nested, heading)
             r" {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--|(?:[-*+]|0{0,8}1[.)])\s+\S)", body
         ):
             break
-        if HTML_CONTAINER.match(body) or RAW_START.match(body):
+        if HTML_CONTAINER.match(body) or raw_terminator(body):
             break
         if "-->" in body:
             return True
@@ -184,8 +184,17 @@ SETEXT = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
 THEMATIC = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*")
 
 
-RAW_START = re.compile(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.I)
-RAW_END = re.compile(r"</(?:pre|script|style|textarea)>", re.I)
+RAW_BLOCKS = (
+    (re.compile(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.I),
+     re.compile(r"</(?:pre|script|style|textarea)>", re.I)),
+    (re.compile(r" {0,3}<\?"), re.compile(r"\?>")),
+    (re.compile(r" {0,3}<![A-Z]"), re.compile(r">")),
+    (re.compile(r" {0,3}<!\[CDATA\["), re.compile(r"\]\]>")),
+)
+
+
+def raw_terminator(line):
+    return next((end for start, end in RAW_BLOCKS if start.match(line)), None)
 
 
 HTML_CONTAINER = re.compile(
@@ -218,7 +227,7 @@ def prose(text, setext=None):
             container, end = raw_block
             match = container.match(line.expandtabs(4))
             if match and (end or line.expandtabs(4)[match.end():].strip()):
-                if end and end.search(line):
+                if end and end.search(line.expandtabs(4)[match.end():]):
                     raw_block = None
                 continue
             raw_block = None
@@ -286,13 +295,13 @@ def prose(text, setext=None):
                 fence = match[1]
                 paragraph = False
                 continue
-        raw = RAW_START.match(content)
+        end = raw_terminator(content)
         standalone = not in_paragraph and HTML_TAG.fullmatch(content.strip(" \t"))
-        if not comment and (raw or HTML_CONTAINER.match(content) or standalone):
-            if not raw or not RAW_END.search(content):
+        if not comment and (end or HTML_CONTAINER.match(content) or standalone):
+            if not end or not end.search(content):
                 outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"
                 nested = r"(?: {0,3}> ?){" + str(quote[0].count(">")) + "}" if quote else r"| *$"
-                raw_block = (re.compile(outer + "(?:" + " " * indents[-1] + nested + ")"), RAW_END if raw else None)
+                raw_block = (re.compile(outer + "(?:" + " " * indents[-1] + nested + ")"), end)
             paragraph = False
             continue
         heading = re.match(r" {0,3}#{1,6}(?:\s|$)", content)

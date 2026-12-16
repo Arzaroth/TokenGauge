@@ -167,7 +167,10 @@ def zizmor_key(root, path, loc, current=None):
 
 def findings(root, current=None):
     workflows = root / ".github/workflows"
-    files = sorted(str(f.relative_to(root)) for f in workflows.glob("*.y*ml") if f.suffix in {".yml", ".yaml"})
+    files = sorted(
+        str(f.relative_to(root)) for f in workflows.glob("*.y*ml")
+        if f.suffix in {".yml", ".yaml"} and f.is_file() and not f.is_symlink()
+    )
     if files:
         with tempfile.TemporaryDirectory() as tmp:
             inputs = Path(tmp)

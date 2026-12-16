@@ -135,6 +135,10 @@ def inline_comment_closes(lines, number, cursor, depth, indent):
     return False
 
 
+SETEXT = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+THEMATIC = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*")
+
+
 def prose(text):
     fence = None
     fence_container = None
@@ -177,14 +181,21 @@ def prose(text):
                 fence = None
             continue
         fence = None
+        outdent = indent < indents[-1]
         while not comment and line.strip() and indent < indents[-1]:
             indents.pop()
         if not comment and not paragraph and line.strip() and indent >= indents[-1] + 4:
             continue
         prior_indent = indents[-1]
         content = line.expandtabs(4)[prior_indent:]
-        while not comment and (item := re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +)", content)):
-            if len(item[1]) > 4:
+        in_paragraph = paragraph and not outdent
+        underline = in_paragraph and SETEXT.fullmatch(content)
+        while not comment and not underline and not THEMATIC.fullmatch(content):
+            item = re.match(r" {0,3}(?:[-+*]|[0-9]+[.)])( +|$)", content)
+            if not item or (in_paragraph and not content[item.end():]):
+                break
+            in_paragraph = False
+            if not content[item.end():] or len(item[1]) > 4:
                 indents.append(indents[-1] + item.start(1) + 1)
                 paragraph = False
                 content = None
@@ -232,7 +243,9 @@ def prose(text):
                 )
                 visible.append(segment + (" " if comment else "<!--"))
         line = "".join(visible)
-        paragraph = bool(line.strip()) and not re.match(r" {0,3}#{1,6}(?:\s|$)", line)
+        paragraph = bool(line.strip()) and not (
+            re.match(r" {0,3}#{1,6}(?:\s|$)", content) or underline or THEMATIC.fullmatch(content)
+        )
         item = indents[-1] > prior_indent
         if indents[-1]:
             line = line.expandtabs(4)
@@ -251,7 +264,7 @@ def blocks(text):
             depth += 1
         new_quote = depth != quote_depth
         quote_depth = depth
-        if re.fullmatch(r" {0,3}(?:=+|-+|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\s*", line):
+        if SETEXT.fullmatch(line) or THEMATIC.fullmatch(line):
             continue
         heading = re.match(r"^ {0,3}#{1,6}(?:\s|$)", line)
         if not line.strip() or number != start + len(block) or new_quote or item or heading:

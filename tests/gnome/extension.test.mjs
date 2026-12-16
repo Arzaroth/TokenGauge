@@ -629,6 +629,33 @@ test('overview reveals quiet limits by zone and launches the chosen provider', (
     assert.equal(indicator._lastError, 'read-only');
 });
 
+test('Local has a launcher and token total, and overview hover never takes the bar', () => {
+    const {indicator} = enabled();
+    const snapshot = JSON.parse(panelJson);
+    snapshot.panel_options.overview = true;
+    snapshot.primary = 'grok';
+    snapshot.highest_provider = 'Codex';
+    snapshot.errors = [{provider: 'antigravity', display: 'Antigravity not signed in'}];
+    snapshot.rows[0].overview = [{label: 'Weekly', fraction: .95, tone: 'critical', value: '95%', reset: '1d'}];
+    snapshot.rows.push({...snapshot.rows[0], provider: 'Local', label: 'Local', can_launch: true,
+        bar: {percent: null, tone: 'dim'}, overview: [{fraction: null, tone: 'normal',
+            label: 'Self-hosted tokens this month', value: '1.2K'}]});
+    answer(JSON.stringify(snapshot));
+    const menu = open(indicator);
+    const summaries = Harness.byStyle(menu, 'tokengauge-summary');
+    const critical = Harness.byStyle(summaries[0], 'tokengauge-meter-value')[0];
+    assert.notEqual(critical.opacity, 0);
+    assert.ok(Harness.texts(menu).includes('Antigravity not signed in'));
+    assert.ok(Harness.texts(summaries[2]).includes('1.2K'));
+    summaries[2].setHover(true);
+    assert.equal(indicator._panelPercent.text, '44%');
+    Harness.byStyle(summaries[2], 'tokengauge-icon-button')
+        .find(b => b.child?.icon_name === 'utilities-terminal-symbolic').click();
+    assert.ok(Harness.find('--launch').argv[2].includes("--launch 'Local'"));
+    indicator._snapshot.enabled.push('grok');
+    assert.equal(indicator._barIndex, -1);
+});
+
 test('a saved view survives unreadable or stale snapshots and queued pins run in order', () => {
     const {indicator} = enabled();
     answer();

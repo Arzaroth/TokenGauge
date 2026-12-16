@@ -23,6 +23,7 @@ Item {
         // empty state rather than indexing into nothing.
         check.equal("no snapshot yet", usage.snapshot, null)
         check.equal("no rows yet", usage.rows.length, 0)
+        check.equal("no bar provider yet", usage.barProvider, null)
         check.equal("nothing has failed yet", usage.lastError, "")
 
         var asked = Registry.find("--json")
@@ -256,8 +257,10 @@ Item {
         Registry.clear()
         usage.setPrimary("codex")
         check.equal("pin selected immediately", usage.primary, "codex")
+        check.equal("the bar follows the pin", usage.barProvider.provider, "Codex")
         usage.setPrimary("highest")
         check.equal("a second click unpins immediately", usage.primary, "")
+        check.equal("unpinning restores highest usage", usage.barProvider.provider, "Claude")
         usage.setPanel("language", "en")
         usage.setPanel("language", "fr")
         Registry.find("--set-primary").answer(panelJson, "", 0)
@@ -274,5 +277,21 @@ Item {
         var last = Registry.find("language=fr")
         check.ok("last queued language ran", last !== null)
         if (last) last.answer(panelJson, "", 0)
+        var snapshot = JSON.parse(panelJson)
+        snapshot.primary = null
+        snapshot.highest_provider = "Claude"
+        snapshot.rows.reverse()
+        snapshot.rows.unshift({ provider: "Local", bar: { percent: null } })
+        usage.parse(JSON.stringify(snapshot))
+        check.equal("highest usage ignores row order and missing quotas", usage.barProvider.provider, "Claude")
+        snapshot.primary = "grok"
+        usage.parse(JSON.stringify(snapshot))
+        check.equal("a disabled favorite falls back to highest", usage.barProvider.provider, "Claude")
+        snapshot.enabled.push("grok")
+        usage.parse(JSON.stringify(snapshot))
+        check.ok("an unavailable favorite does not borrow a percentage", !usage.barProvider?.bar?.percent)
+        snapshot.primary = "local"
+        usage.parse(JSON.stringify(snapshot))
+        check.equal("a favorite without a quota still owns the bar", usage.barProvider.provider, "Local")
     }
 }

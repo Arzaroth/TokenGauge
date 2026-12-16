@@ -1,0 +1,56 @@
+import QtQuick
+import Harness
+import "Plasma"
+
+PanelCheck {
+    name: "Plasma panel"
+    Widget { id: panel; width: 440; height: 600 }
+
+    function button(name) { return items(panel).find(v => v.text === name && v.clicked) }
+
+    Component.onCompleted: run("panel.json", body => {
+        panel.service.snapshot = snapshot(body)
+        return overview
+    })
+
+    function overview() {
+        const all = items(panel)
+        ok("Overview title", all.some(v => v.text === "Overview"))
+        checkSummary(all)
+        const value = all.find(v => v.text === "38%")
+        moveTo(value)
+        equal("hover reveals usage", value.opacity, 1)
+        equal("hover keeps bar", panel.selRow.provider, "Claude")
+        moveTo(all.find(v => v.text === "Overview"))
+        equal("leaving hides usage", value.opacity, 0)
+        button("Start session · Local").clicked()
+        const launch = Registry.find("--launch")
+        ok("Local start command", launch?.commandLine.includes("Local"))
+        const star = all.filter(v => v.text === "Pin to bar" && v.clicked)[1]
+        star.clicked()
+        equal("star changes bar", panel.selRow.provider, "Codex")
+        star.clicked()
+        equal("unpin restores highest", panel.selRow.provider, "Claude")
+        button("Details").clicked()
+        return details
+    }
+
+    function details() {
+        button("Previous provider").clicked()
+        equal("previous wraps", panel.selectedProviderId, "Local")
+        equal("previous keeps bar", panel.selRow.provider, "Claude")
+        button("Next provider").clicked()
+        equal("next wraps", panel.selectedProviderId, "Claude")
+        button("History").clicked()
+        ok("History arrows", button("Next provider"))
+        button("Settings").clicked()
+        return settings
+    }
+
+    function settings() {
+        const all = items(panel)
+        ok("no Settings arrows", !button("Next provider"))
+        ok("Local hint", all.some(v => v.text?.startsWith("Local counts tokens")))
+        equal("Local enable and pin controls", all.filter(v => v.text === "Local" && v.clicked).length, 2)
+    }
+}

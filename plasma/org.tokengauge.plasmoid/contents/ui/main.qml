@@ -44,8 +44,9 @@ PlasmoidItem {
     readonly property alias updating: root.service.updating
 
     // Row shown in the panel / hovered.
-    readonly property var selRow: rows[service.pinnedIndex]
-        || (snapshot.provider_catalog || []).find(entry => entry.id === primary.toLowerCase()) || null
+    readonly property var selRow: service.pinnedIndex < 0
+        ? (snapshot.provider_catalog || []).find(entry => entry.id === primary.toLowerCase()) || null
+        : rows[service.pinnedIndex] || null
 
     Plasmoid.icon: "utilities-system-monitor"
     toolTipMainText: selRow ? ((selRow.bar_tooltip && selRow.bar_tooltip.title)

@@ -3,7 +3,7 @@
 While `remuda serve` runs, the panel offers a button that opens remuda's local
 page (switching, signing in, labelling credentials), because the panel is where a
 user notices a plan is near its limit. TokenGauge never sees the page's URL or
-token. Decision: [0004 in ../decisions.md](../decisions.md#0004-opening-remudas-page).
+token. Decision: [DEC-0004](../decisions/DEC-0004-opening-remudas-page.md).
 
 ## The contract with remuda
 

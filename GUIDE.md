@@ -289,7 +289,7 @@ test reads a real keychain.
 
 ## A provider holds several credentials, and TokenGauge only reads them
 
-Decision 0003 in `brain/decisions.md` is the design, and
+[DEC-0003](brain/decisions/DEC-0003-credentials-under-a-provider.md) is the design, and
 `brain/architecture/credentials.md` holds the store and snapshot contracts with
 [remuda](https://github.com/Arzaroth/remuda), which keeps every captured login
 under `[credentials] store` and reads TokenGauge's snapshot back.

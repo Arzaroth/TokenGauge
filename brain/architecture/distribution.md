@@ -73,7 +73,7 @@ from `scripts/install-{plasma,gnome,omarchy}.sh` or `--install-frontend`.
 
 ### Packages
 
-Decision 0005 in [../decisions.md](../decisions.md). `scripts/package.sh` turns a
+[The packaging decision](../decisions/DEC-20261218-888d4b-packages-from-the-release-archive.md). `scripts/package.sh` turns a
 `linux-<arch>` archive into a `.deb` and an `.rpm` through `packaging/nfpm.yaml`;
 `scripts/arch.sh` renders `packaging/arch/tokengauge-bin` (from the archives) and
 `packaging/arch/tokengauge` (from the source tarball) and runs `makepkg`.

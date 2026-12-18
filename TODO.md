@@ -225,8 +225,8 @@ treats as worse than visibly broken.
   only says to turn the provider off.
 - **No fleet key rotation.** Re-keying starts a new fleet rather than rotating
   one, and a lost machine can read the fleet until every other machine is
-  re-keyed. Inherent to the symmetric-key choice (decision 0002 in
-  `brain/decisions.md`), but the *recovery* story could be better than it is.
+  re-keyed. Inherent to the symmetric-key choice
+  ([DEC-0002](brain/decisions/DEC-0002-symmetric-fleet-key.md)), but the *recovery* story could be better than it is.
 - **A history month of zeros is ambiguous** - nothing spent, or no transcript
   survives to say otherwise, and the data cannot tell you which. See
   `brain/features/spend-history.md` (Hazards).

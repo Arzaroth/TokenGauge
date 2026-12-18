@@ -3,7 +3,7 @@
 How full each window has been since it opened, kept so a pace can follow how
 fast a window has been filling lately rather than assume it filled evenly
 ([pace.md](pace.md)). remuda reads it too, to draw a window's trail
-([decision 0007](../decisions.md#0007-window-history-is-kept-beside-the-snapshot)).
+([DEC-0007](../decisions/DEC-0007-window-history-is-kept-beside-the-snapshot.md)).
 
 ## The trail
 
@@ -64,7 +64,7 @@ account starts its own trail.
   cycle and removed when there is no fleet or the history cannot be read, so a machine that was off reads
   the samples the others took meanwhile. The burn and the opening are taken
   from the view ([../architecture/sync.md](../architecture/sync.md#window-trails),
-  [decision 0008](../decisions.md#0008-window-trails-ride-on-the-fleet-contribution)).
+  [DEC-0008](../decisions/DEC-0008-window-trails-ride-on-the-fleet-contribution.md)).
 
 ## The burn
 

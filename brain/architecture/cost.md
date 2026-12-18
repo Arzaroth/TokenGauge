@@ -42,7 +42,7 @@ Claude, Codex, Kimi and Grok share the line buffer in `cost/jsonl.rs`.
 Each reader reuses one string for its whole scan. A file contributes its
 events, dedup keys, earliest session times and any cumulative counters only
 after EOF. A malformed JSON record is still skipped individually. See
-[the streaming decision](../decisions.md#0010-stream-transcripts-on-the-refresh-thread)
+[the streaming decision](../decisions/DEC-0010-stream-transcripts-on-the-refresh-thread.md)
 and the read failure rule in `GUIDE.md`.
 
 Codex compresses a finished rollout to `.jsonl.zst` (decoded with `ruzstd`,
@@ -63,7 +63,7 @@ read, so a session begun before the window counts nowhere in it. With
 remuda's store (`Roots.remuda`, from `[credentials] store`), `cost::remuda`
 folds in its proxy log, deduped against Claude transcripts on the same key,
 and names each event's login from its ledger
-([../decisions.md](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)).
+([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
 `--doctor`'s drift check reads without it, since ccusage sees no proxy log.
 
 A read reports what it could not open (`TranscriptRead.gaps`, from

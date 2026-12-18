@@ -16,7 +16,7 @@ the answer. Every leaf doc cites the real source files if you need to go deeper.
 1. Know the topic? Jump straight to its file via the indexes below.
 2. Have a question, not a topic? Scan **Find by question** first.
 3. Need a term defined? See [glossary.md](glossary.md).
-4. Want the "why" behind a design? See [decisions.md](decisions.md).
+4. Want the "why" behind a design? See the [decision records](decisions/README.md).
 5. About to change something? The rules a change can break, each with the
    incident behind it, are in the repo's `GUIDE.md`.
 
@@ -32,7 +32,7 @@ use the indexes.
 | [stack.md](stack.md) | Rust edition and MSRV, crates and key dependencies, TypeScript/QML, pnpm. |
 | [operations.md](operations.md) | The gate, generators, install and daemon, releases, upstream watching. |
 | [glossary.md](glossary.md) | Domain and technical terms, with the synonyms to avoid. |
-| [decisions.md](decisions.md) | The non-obvious decisions and their rationale, incl. the ADRs 0001-0005. |
+| [decisions/README.md](decisions/README.md) | One record per decision and its rationale, incl. the former ADRs 0001-0004 under their numbers. |
 
 ## Architecture (the how) - [architecture/index.md](architecture/index.md)
 
@@ -87,7 +87,7 @@ use the indexes.
 | How do I add a provider? | [features/providers.md](features/providers.md), [architecture/cost.md](architecture/cost.md) |
 | Why is a model rated at $0? Why do token counts disagree with ccusage? | [architecture/cost.md](architecture/cost.md) |
 | How does fleet sync work, and what crosses the wire? | [architecture/sync.md](architecture/sync.md), [features/fleet-sync.md](features/fleet-sync.md) |
-| Why no key rotation or revocation? | [decisions.md](decisions.md#0002-symmetric-fleet-key) |
+| Why no key rotation or revocation? | [DEC-0002](decisions/DEC-0002-symmetric-fleet-key.md) |
 | Why is last March priced differently from today? | [features/spend-history.md](features/spend-history.md) |
 | Why has waybar no history screen? | [features/spend-history.md](features/spend-history.md) |
 | How is remuda's page opened without its token? | [features/remuda-page.md](features/remuda-page.md) |
@@ -105,6 +105,7 @@ note it. The enforceable version of this rule lives in the repo's `GUIDE.md`
 ("The brain (knowledge base)"). New feature -> new `features/<name>.md` + a row
 in [features/index.md](features/index.md) + a row here. New subsystem -> an
 `architecture/*.md` + rows in its index and here. New term ->
-[glossary.md](glossary.md); new decision -> [decisions.md](decisions.md).
+[glossary.md](glossary.md); new decision -> `mise run decision new <slug>`, which
+adds a record under [decisions/](decisions/README.md).
 
 See the [decision register](decisions/README.md) for rule ownership, rationale and evidence.

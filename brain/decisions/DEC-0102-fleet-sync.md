@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** Original decision maker unknown. Codex recorded the surviving evidence on 2026-12-18.
 
@@ -16,7 +16,7 @@
 
 **Tests** `crates/tokengauge-core/tests/fleet_sync.rs`
 
-**Evidence** [Original ADR 0001](../decisions.md#0001-fleet-sync-shape)
+**Evidence** Restated [ADR 0001](DEC-0001-fleet-sync-shape.md) of the retired register, which now holds the full record and supersedes this one.
 
 **Revisit** When devices can no longer share a directory or a bucket.
 

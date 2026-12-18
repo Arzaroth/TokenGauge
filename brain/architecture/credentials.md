@@ -4,7 +4,7 @@ Where a provider's token comes from, how a provider holds several credentials,
 and the two contracts with [remuda](https://github.com/Arzaroth/remuda): the
 **store contract** (what TokenGauge reads) and the **snapshot contract** (what
 remuda reads back). The decision and its rejected alternatives are
-[0003 in ../decisions.md](../decisions.md#0003-credentials-under-a-provider);
+[DEC-0003](../decisions/DEC-0003-credentials-under-a-provider.md);
 the user view is [../features/several-plans.md](../features/several-plans.md).
 Regression rules live in `GUIDE.md` ("A credential is where the tool put it"
 and "A provider holds several credentials").
@@ -79,7 +79,7 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   (the proxy's request log) say which login spent what. Their lines are
   `inferfolio::usage::{ledger, requests}`, declared once for remuda's writer and
   this reader; read by `cost::remuda`
-  ([../decisions.md](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)).
+  ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
   A file that cannot be read is a read gap, so the record is merged, not
   replaced.
 

@@ -8,13 +8,13 @@
 
 **When** 2026-12-16
 
-**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. An enabled favorite with an error or no quota never borrows another provider's percentage. Hover reveals a row's limits, and arrows wrap between providers in Details and History.
+**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. Match provider IDs case-insensitively. An enabled favorite with an error or no quota never borrows another provider's percentage. Tray Settings hides provider failures but shows configuration read and save errors. Hover reveals a row's limits, and arrows wrap between providers in Details and History.
 
-**Why** Pointing at another provider to check a limit changed the number being monitored. Overview already provides direct access to every row, and a row of tabs can overflow a narrow panel.
+**Why** Pointing at another provider to check a limit changed the number being monitored. Overview already provides direct access to every row, and a row of tabs can overflow a narrow panel. A settings toggle updates immediately, so hiding a failed save would make the change look permanent.
 
 **Where** `crates/tokengauge-core/src/config.rs` `crates/tokengauge-core/src/statefiles.rs` `crates/tokengauge-core/src/panel.rs` `crates/tokengauge-core/src/fetch.rs` `crates/tokengauge-core/src/i18n.rs` `crates/tokengauge-tray/src/main.rs` `crates/tokengauge-tui/src/ui.rs` `crates/tokengauge-waybar/src/main.rs` `crates/tokengauge-waybar/src/render.rs` `crates/tokengauge-waybar/src/snapshot.rs` `crates/tokengauge-waybar/src/table.rs` `gnome/tokengauge@arzaroth.github.io/extension.ts` `gnome/tokengauge@arzaroth.github.io/panel.ts` `gnome/tokengauge@arzaroth.github.io/prefs.ts` `gnome/tokengauge@arzaroth.github.io/stylesheet.css` `omarchy/arzaroth.tokengauge/Panel.qml` `omarchy/arzaroth.tokengauge/Usage.qml` `plasma/org.tokengauge.plasmoid/contents/ui/FullRep.qml` `plasma/org.tokengauge.plasmoid/contents/ui/Service.qml` `plasma/org.tokengauge.plasmoid/contents/ui/main.qml`
 
-**Tests** `crates/tokengauge-waybar/tests/e2e.rs` `tests/gnome/extension.test.mjs` `tests/qml/fixtures/panel.json` `tests/qml/omarchy.qml` `tests/qml/plasma.qml` `tests/qml/views/omarchy.qml` `tests/qml/views/plasma.qml`
+**Tests** `crates/tokengauge-tray/src/main.rs` `crates/tokengauge-waybar/tests/e2e.rs` `tests/gnome/extension.test.mjs` `tests/qml/fixtures/panel.json` `tests/qml/omarchy.qml` `tests/qml/plasma.qml` `tests/qml/views/omarchy.qml` `tests/qml/views/plasma.qml`
 
 **Evidence** The [Overview guide](../features/provider-overview.md) describes the interactions. The [panel contract](../architecture/panel-spec.md) defines the shared snapshot fields and the formatted error that names each provider once.
 

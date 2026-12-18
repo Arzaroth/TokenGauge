@@ -8,7 +8,7 @@
 
 **When** 2026-12-16
 
-**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. Match provider IDs case-insensitively. An enabled favorite with an error or no quota never borrows another provider's percentage. Tray Settings hides provider failures but shows configuration read and save errors. Hover reveals a row's limits, and arrows wrap between providers in Details and History.
+**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. Plasma clears its icon and title when no enabled rows remain. Waybar keeps an enabled favorite as the launch and dashboard target even before its first reading. Match provider IDs case-insensitively. An enabled favorite with an error or no quota never borrows another provider's percentage. Tray Settings hides provider failures but shows configuration read and save errors. Hover reveals a row's limits, and arrows wrap between providers in Details and History.
 
 **Why** Pointing at another provider to check a limit changed the number being monitored. Overview already provides direct access to every row, and a row of tabs can overflow a narrow panel. A settings toggle updates immediately, so hiding a failed save would make the change look permanent.
 

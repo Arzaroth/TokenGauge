@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Hovering a row or browsing providers leaves the bar on your favorite.
   With no favorite, the bar follows the highest usage for its window.
+- Waybar opens the favorite's session and dashboard even before its first
+  reading. Plasma clears a disabled favorite's icon when the panel is empty.
 - Pin choices wrap on narrow panels. Omarchy Settings has its own heading.
   Provider sign-in errors show the provider name once.
 

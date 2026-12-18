@@ -3,9 +3,13 @@
 With two or more providers, Overview shows each active login's limits, reset
 times and [pace](pace.md). A balance or status fills in for missing limits.
 Hover reveals exact percentages and the star. Critical usage stays visible.
-Only pinning changes the bar preference. With no pin, it follows the highest
-usage for the configured window. In desktop Details and History, previous
-and next arrows wrap between rows. A single row needs no arrows.
+Only pinning changes the bar preference. With no pin or a disabled favorite,
+the bar follows the highest usage for the configured window. If no rows
+remain, Plasma clears the disabled provider's icon and title. Waybar opens
+the enabled favorite's dashboard or session even before its first reading.
+
+In desktop Details and History, previous and next arrows wrap between
+rows. A single row needs no arrows.
 
 Open Details for [other accounts](several-plans.md),
 costs and tokens. A single provider always opens in Details.
@@ -26,3 +30,4 @@ and [session launch](session-launch.md).
 - [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs)
 - [`crates/tokengauge-waybar/src/render.rs`](../../crates/tokengauge-waybar/src/render.rs), [`crates/tokengauge-tui/src/app.rs`](../../crates/tokengauge-tui/src/app.rs)
 - [`tests/gnome/extension.test.mjs`](../../tests/gnome/extension.test.mjs), [`tests/qml/omarchy.qml`](../../tests/qml/omarchy.qml), [`tests/qml/plasma.qml`](../../tests/qml/plasma.qml)
+- [Waybar actions](../../crates/tokengauge-waybar/tests/e2e.rs), [Plasma panel](../../plasma/org.tokengauge.plasmoid/contents/ui/main.qml) and [panel tests](../../tests/qml/views/plasma.qml)

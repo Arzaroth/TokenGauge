@@ -642,6 +642,10 @@ fn repinning_moves_the_revision_file_without_asking_a_provider() {
         before,
         "a frontend watching the revision file would never have re-read"
     );
+
+    let (code, _, stderr) = machine.run(&["--set-primary", "opencode Go"]);
+    assert_eq!(code, 0, "--set-primary failed: {stderr}");
+    assert_eq!(machine.json()["primary"], "opencode");
 }
 
 /// A provider switched off disappears from a snapshot that still holds it.

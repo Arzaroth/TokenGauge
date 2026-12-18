@@ -357,8 +357,7 @@ def blocks(text):
         while quote := re.match(r" {0,3}>[ \t]?", line):
             line = line[quote.end():]
             depth += 1
-        new_quote = depth != quote_depth
-        quote_depth = depth
+        new_quote = depth > quote_depth
         if SETEXT.fullmatch(line) or THEMATIC.fullmatch(line):
             continue
         heading = re.match(r"^ {0,3}#{1,6}(?:\s|$)", line)
@@ -366,6 +365,7 @@ def blocks(text):
             if block:
                 yield start, "\n".join(block)
                 block = []
+        quote_depth = max(depth, quote_depth) if block else depth
         if heading:
             yield number, line
         elif line.strip():
@@ -621,10 +621,12 @@ def current_explanations(base, mapping):
                 yield line
 
 
-def impacted(mapping, changed, messages):
+def impacted(mapping, changed, messages, updated=None):
+    if updated is None:
+        updated = changed
     for doc, patterns in mapping.items():
         hits = sorted(p for p in changed if any(fnmatch.fnmatchcase(p, pat) for pat in patterns))
-        if not hits or doc in changed:
+        if not hits or doc in updated:
             continue
         if re.search(r"^Brain-unchanged: " + re.escape(doc) + r" \| [^\s].*$", messages, re.M):
             continue
@@ -664,6 +666,11 @@ def main():
     entries = set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))
     entries.discard("")
     files = {f for f in entries if Path(f).is_file()}
+    for path in sorted(entries - files):
+        if (path.startswith("brain/") and path.endswith(".md")) or (
+            path.startswith("openspec/specs/") and path.endswith("/spec.md")
+        ):
+            raise SystemExit(f"{path}: expected a regular checkout file")
     aliases = {f for f in entries - files if Path(f).is_symlink() and Path(f).is_dir()}
     try:
         mapping = json.loads(read_document("brain/impact.json", files | aliases | parent_dirs(files | aliases)))
@@ -672,8 +679,14 @@ def main():
     errors = validate(files, mapping, aliases)
     if not errors and args.base:
         base = git("merge-base", args.base, "HEAD").strip()
-        changed = set(git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0"))
-        changed.discard("")
+        records = iter(git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, "HEAD").split("\0"))
+        changed = set()
+        updated = set()
+        for header, path in zip(records, records):
+            _, _, old, new, _ = header.split()
+            changed.add(path)
+            if old != new:
+                updated.add(path)
         previous = {}
         if git("ls-tree", "--name-only", base, "--", "brain/impact.json"):
             source = f"{base}:brain/impact.json"
@@ -689,7 +702,7 @@ def main():
                 raise SystemExit(f"Invalid base contract: {doc}")
             combined[doc] = sorted(set(mapping.get(doc, [])) | set(paths))
         messages = "\n".join(current_explanations(base, combined))
-        errors.extend(impacted(combined, changed, messages))
+        errors.extend(impacted(combined, changed, messages, updated))
     if errors:
         raise SystemExit("\n".join(errors))
     if args.audit:

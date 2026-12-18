@@ -6,10 +6,13 @@ Hover reveals exact percentages and the star. Critical usage stays visible.
 Only pinning changes the bar preference. With no pin or a disabled favorite,
 the bar follows the highest usage for the configured window. If no rows
 remain, Plasma clears the disabled provider's icon and title. Waybar opens
-the enabled favorite's dashboard or session even before its first reading.
+the enabled favorite's dashboard or session even before its first reading,
+and Omarchy's bar shortcuts open its dashboard and status pages from the
+provider catalog. Disabling a provider in the tray drops its reading at once.
 
 In desktop Details and History, previous and next arrows wrap between
-rows. A single row needs no arrows.
+rows. A single row needs no arrows. The tray paints the new provider in the
+frame its arrow is clicked.
 
 Open Details for [other accounts](several-plans.md),
 costs and tokens. A single provider always opens in Details.

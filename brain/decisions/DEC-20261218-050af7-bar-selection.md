@@ -4,11 +4,11 @@
 
 **Status** active
 
-**Who** The maintainer requested a stable favorite, percentages on hover except at critical usage, previous and next arrows, and verification across all frontends. Codex chose the window fallback and tie break.
+**Who** The maintainer requested a stable favorite, percentages on hover except at critical usage, previous and next arrows, and verification across all frontends. Codex chose the window fallback and tie break. On 2026-12-18 the maintainer asked for the three review follow-ups to be fixed, and Claude chose the catalog URLs and the discarded tray pass.
 
 **When** 2026-12-16
 
-**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. Plasma clears its icon and title when no enabled rows remain. Waybar keeps an enabled favorite as the launch and dashboard target even before its first reading. Match provider IDs case-insensitively. An enabled favorite with an error or no quota never borrows another provider's percentage. Tray Settings hides provider failures but shows configuration read and save errors. Hover reveals a row's limits, and arrows wrap between providers in Details and History.
+**What** The bar follows the favorite, or the highest usage when unpinned. Compare the configured window and fall back only when that reading is missing. Keep the first row on ties. A disabled favorite falls back to highest usage. Plasma clears its icon and title when no enabled rows remain. Waybar keeps an enabled favorite as the launch and dashboard target even before its first reading, and Omarchy's bar shortcuts open that favorite's dashboard and status pages from its catalog entry. Disabling a provider in the tray drops its reading immediately. Match provider IDs case-insensitively. An enabled favorite with an error or no quota never borrows another provider's percentage. Tray Settings hides provider failures but shows configuration read and save errors. Hover reveals a row's limits, and arrows wrap between providers in Details and History. An arrow click never paints the previous provider's heading.
 
 **Why** Pointing at another provider to check a limit changed the number being monitored. Overview already provides direct access to every row, and a row of tabs can overflow a narrow panel. A settings toggle updates immediately, so hiding a failed save would make the change look permanent.
 
@@ -20,6 +20,6 @@
 
 **Alternatives** Persisting the last browsed provider would override the user's explicit favorite. Independently comparing limits in each frontend could give different results for missing windows.
 
-**Consequences** The snapshot adds `highest_provider` and `errors[].display`. Older snapshots still render. Waybar rotation changes the Details selection. Waybar and the TUI keep percentages visible in text.
+**Consequences** The snapshot adds `highest_provider`, `errors[].display`, and `dashboard_url` and `status_url` on each `provider_catalog` entry. Older snapshots still render. Waybar rotation changes the Details selection. Waybar and the TUI keep percentages visible in text.
 
 **Revisit** When providers gain new quota windows or the bar supports multiple simultaneous readings.

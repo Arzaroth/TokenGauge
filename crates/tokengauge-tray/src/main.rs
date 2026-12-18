@@ -1353,11 +1353,12 @@ mod gui {
     }
 
     fn star_choice(primary: &str, provider: &str) -> (bool, String) {
-        let pinned = primary.eq_ignore_ascii_case(provider);
+        let pinned = !primary.is_empty() && tokengauge_core::same_provider(provider, primary);
         let choice = if pinned {
             "highest".into()
         } else {
-            provider.to_lowercase()
+            tokengauge_core::provider_id(provider)
+                .map_or_else(|| provider.to_lowercase(), str::to_string)
         };
         (pinned, choice)
     }
@@ -1944,6 +1945,16 @@ mod gui {
             snap.set_provider_enabled("opencode", false);
             snap.set_provider_enabled("codex", false);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+        }
+
+        #[test]
+        fn the_overview_star_reads_and_pins_a_row_by_its_id() {
+            assert_eq!(
+                star_choice("opencode", "opencode Go"),
+                (true, "highest".into())
+            );
+            assert_eq!(star_choice("", "opencode Go"), (false, "opencode".into()));
+            assert_eq!(star_choice("claude", "Codex"), (false, "codex".into()));
         }
 
         #[test]

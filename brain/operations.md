@@ -87,8 +87,8 @@ release or the packaging rehearses all of it without publishing. `CHANGELOG.md`
 is the source of the release notes: the workflow extracts the `## [x.y.z]`
 section. Pre-1.0: minor for a user-facing change, patch for fixes.
 
-Feature branches follow `feature-treatment` for brain updates, the gate and
-local OCR before PR review. Use `babysit-pr` for checks and feedback.
+Prepare branches with `babysit-pr`. Update the brain, run the committed gate
+and follow hosted OCR on ready PRs. Verify the current head before merging.
 `gh` always needs `-R Arzaroth/TokenGauge` (an `upstream` fork remote exists).
 
 ## Upstream watching
@@ -100,4 +100,4 @@ The `upstream-check` skill reviews CodexBar, omarchy and ai-usagebar against
 
 - `.github/workflows/ci.yml`, `.github/workflows/release.yml`
 - `scripts/`, `packaging/windows/tokengauge.wxs`, `package.json`
-- `.claude/skills/{release,feature-treatment,upstream-check}/SKILL.md`
+- `.claude/skills/{release,upstream-check}/SKILL.md`

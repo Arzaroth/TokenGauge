@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   straight away instead of after the next refresh.
 - The tray's previous and next arrows no longer flash the old provider's
   name for a frame.
+- A pinned opencode Go shows its percentage on the tray icon, and switching
+  it off removes its reading.
 
 ## [0.67.0] - 2026-12-18
 

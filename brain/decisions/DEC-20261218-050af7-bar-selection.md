@@ -1,4 +1,4 @@
-# DEC-0105 Keep bar selection independent of browsing
+# DEC-20261218-050af7 Keep bar selection independent of browsing
 
 **Kind** ADR
 

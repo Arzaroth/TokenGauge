@@ -721,7 +721,7 @@ mod gui {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             focus |= self.start_button(ui, row);
-                            let pinned = snap.primary.eq_ignore_ascii_case(&row.provider);
+                            let (pinned, choice) = star_choice(&snap.primary, &row.provider);
                             let mut star = RichText::new(if pinned { "★" } else { "☆" });
                             if !hover && !focus && !pinned {
                                 star = star.weak();
@@ -729,11 +729,7 @@ mod gui {
                             let pin = ui.small_button(star).on_hover_text(tr("Pin to bar"));
                             focus |= pin.has_focus();
                             if pin.clicked() {
-                                let _ = self.action_tx.send(Action::SetPrimary(if pinned {
-                                    "highest".into()
-                                } else {
-                                    row.provider.to_lowercase()
-                                }));
+                                let _ = self.action_tx.send(Action::SetPrimary(choice));
                             }
                         });
                     });
@@ -1354,6 +1350,16 @@ mod gui {
             return tr("Highest usage").to_string();
         }
         tokengauge_core::provider_label(choice).to_string()
+    }
+
+    fn star_choice(primary: &str, provider: &str) -> (bool, String) {
+        let pinned = primary.eq_ignore_ascii_case(provider);
+        let choice = if pinned {
+            "highest".into()
+        } else {
+            provider.to_lowercase()
+        };
+        (pinned, choice)
     }
 
     fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {

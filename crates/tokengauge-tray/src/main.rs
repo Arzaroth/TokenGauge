@@ -1820,10 +1820,27 @@ mod gui {
             assert_eq!(tray_summary(&snap), ("Local".into(), None));
             snap.primary.clear();
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
-            snap.primary = "grok".into();
+            snap.primary = "Grok".into();
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
             snap.enabled.push("grok".into());
             assert_eq!(tray_summary(&snap), ("Grok".into(), None));
+        }
+
+        #[test]
+        fn settings_show_config_failures_without_provider_errors() {
+            let mut snap = Snapshot {
+                errors: vec!["Claude: unavailable".into()],
+                ..Default::default()
+            };
+            assert!(snap.visible_errors(true, false).next().is_none());
+            assert!(snap.visible_errors(false, true).next().is_none());
+            assert!(snap.visible_errors(false, false).eq(&snap.errors));
+            snap.save_error = Some("config: write failed".into());
+            assert!(snap.visible_errors(true, false).eq(&snap.save_error));
+            snap.config_error = Some("config: invalid TOML".into());
+            assert!(snap.visible_errors(true, false).eq(&snap.config_error));
+            snap.save_error = None;
+            assert!(snap.visible_errors(true, false).eq(&snap.config_error));
         }
 
         #[test]

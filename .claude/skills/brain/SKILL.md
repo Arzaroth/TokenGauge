@@ -39,16 +39,23 @@ The date is UTC creation time. The suffix is six random lowercase hex digits.
 Set When to the actual decision date, even for an older decision.
 Follow an existing record. Use one line per bold field. Include Kind, Status,
 Who, When (ISO date), What, Why, Where, Tests, Evidence and Revisit. Cite exact
-files in backticks under Where and Tests. Give an ADR Alternatives and
+files in backticks under Where and Tests. Write `path#symbol` for the code that
+carries the rule, so a rename fails the check. Use a pattern such as
+`tests/fixtures/**` only for files that share one rule. Give an ADR Alternatives and
 Consequences. Separate the requester from the person or agent choosing a
 default. Preserve the reason here. Record missing historical facts as unknown
 with evidence. Keep private details out. To replace a rule mark the old entry
 superseded and add Supersedes with its ID to the new record.
 
-List records with `mise run decision index`. Leave INDEX.md unchanged.
+List records with `mise run decision index`. Leave its README.md unchanged.
 On committed work run
 `python3 .repo/decisions.py check --base <target>`. For code implementing
 a recorded choice use a commit body line `Decision: DEC-20261218-a3f8c2` matching its
 files. For a non-policy edit use `Decision-unchanged: path | specific reason`
-per file. Renew after later edits. Run `python3 .repo/decisions.py audit` for
-unattributed choices and files that still lack evidence.
+per file. Renew after later edits. Every tracked file outside narrative Markdown
+must be cited by an active record. A new file needs a record that names it.
+Run `python3 .repo/decisions.py audit` for unattributed choices.
+
+Never send readers to `brain/decisions.md`. Move its numbered entries into
+records named `DEC-<number>-<slug>.md` and other entries into new records,
+update citations, then delete it.

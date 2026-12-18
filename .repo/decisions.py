@@ -4,13 +4,16 @@ import os
 import re
 import secrets
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path("brain/decisions")
-INDEX = ROOT / "INDEX.md"
+GUIDE = ROOT / "README.md"
+RETIRED_INDEX = ROOT / "INDEX.md"
 LEGACY = Path("brain/decisions.md")
 DATED_ID = r"DEC-[0-9]{8}-[0-9a-f]{6}"
 ID = rf"(?:{DATED_ID}|DEC-[0-9]{{4,}})"
+LEGACY_NUMBER = re.compile(r"^#{2,6}[ \t]+(?:ADR[ \t]+|DEC-)?([0-9]{4,})\b", re.MULTILINE)
+SYMBOL = re.compile(r"[A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*")
 FIELDS = ("Kind", "Status", "Who", "When", "What", "Why", "Where", "Tests", "Evidence", "Revisit")
 
 
@@ -27,8 +30,55 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def workspace():
+    listed = paths("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return {name for name in listed if os.path.lexists(name)}
+
+
 def references(value):
-    return set(re.findall(r"`([^`]+)`", value))
+    found = []
+    for item in re.findall(r"`([^`]+)`", value):
+        name, _, symbol = item.partition("#")
+        require(not symbol or SYMBOL.fullmatch(symbol), f"Invalid symbol in `{item}`")
+        found.append((name, symbol))
+    return found
+
+
+def wildcard(name):
+    return "*" in name or "?" in name
+
+
+def compile_pattern(name):
+    segments = name.split("/")
+    require(
+        "**" not in segments[0] and re.search(r"[\w-]", segments[0]),
+        f"Pattern `{name}` must start with a named file or directory",
+    )
+    out = ""
+    for number, segment in enumerate(segments):
+        last = number == len(segments) - 1
+        if segment == "**":
+            out += ".*" if last else "(?:[^/]+/)*"
+            continue
+        require("**" not in segment, f"Use ** as a whole path segment in `{name}`")
+        out += "".join("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c) for c in segment)
+        out += "" if last else "/"
+    return re.compile(out)
+
+
+def expand(name, files):
+    if not wildcard(name):
+        return {name}
+    rule = compile_pattern(name)
+    found = {path for path in files if rule.fullmatch(path)}
+    require(found, f"Pattern `{name}` matches no tracked file")
+    return found
+
+
+def mentions(text, symbol):
+    return all(
+        re.search(rf"(?<!\w){re.escape(part)}(?!\w)", text) for part in re.split(r"::|\.", symbol)
+    )
 
 
 def create(slug, adr=False):
@@ -83,18 +133,19 @@ def parse(path):
         datetime.date.fromisoformat(fields["When"])
     else:
         require(fields["Evidence"].lower() != "unknown", f"{path}: cite historical evidence")
-    return title[1], {"title": title[2], "path": path, "text": text, **fields}
+    return title[1], {"title": title[2], "path": path, "text": text, "covers": set(), **fields}
 
 
-def registry():
-    files = paths("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+def registry(files=None):
+    files = workspace() if files is None else files
     records = {}
     require(ROOT.resolve() == Path.cwd() / ROOT, f"Unsafe {ROOT}")
     for path in sorted(ROOT.rglob("*.md")):
         require(path.parent == ROOT, f"Keep decision files directly in {ROOT}")
         require(not path.is_symlink() and path.is_file(), f"Unsafe {path}")
-        if path == INDEX:
+        if path == GUIDE:
             continue
+        require(path != RETIRED_INDEX, f"Move the guide in {RETIRED_INDEX} to {GUIDE}")
         key, row = parse(path)
         require(key not in records, f"Duplicate decision {key}")
         records[key] = row
@@ -110,13 +161,22 @@ def registry():
         for field in ("Where", "Tests"):
             refs = references(row[field])
             require(refs, f"{key}: {field} needs a repository path in backticks")
-            if row["Status"] == "active":
-                for name in sorted(refs):
-                    p = Path(name)
-                    require(
-                        name in files and p.is_file() and p.resolve() == Path.cwd() / p,
-                        f"{key}: missing or unsafe {field} file {name}",
-                    )
+            if row["Status"] != "active":
+                continue
+            for name, symbol in refs:
+                if wildcard(name):
+                    require(not symbol, f"{key}: name a single file before #{symbol}")
+                    row["covers"] |= expand(name, files)
+                    continue
+                p = Path(name)
+                require(
+                    name in files and p.is_file() and p.resolve() == Path.cwd() / p,
+                    f"{key}: missing or unsafe {field} file {name}",
+                )
+                row["covers"].add(name)
+                if symbol:
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                    require(mentions(text, symbol), f"{key}: {name} no longer contains {symbol}")
     for key, row in records.items():
         require(
             (row["Status"] == "superseded") == (key in replaced),
@@ -151,9 +211,10 @@ def explain(records, query):
         print(records[query.upper()]["text"].strip())
         return
     needle = query.casefold()
+    path = query.strip().removeprefix("./")
     found = False
     for row in records.values():
-        if needle in row["text"].casefold() or needle in row["path"].stem.casefold():
+        if path in row["covers"] or needle in row["text"].casefold() or needle in row["path"].stem.casefold():
             print(row["text"].strip(), end="\n\n")
             found = True
     if LEGACY.is_file() and LEGACY.resolve() == Path.cwd() / LEGACY:
@@ -171,6 +232,41 @@ def needs_decision(path):
     )
 
 
+def uncovered(records, files):
+    covered = set().union(*(row["covers"] for row in records.values()))
+    return sorted(p for p in files - covered if needs_decision(p))
+
+
+def link_targets(name, line):
+    for target in re.findall(r"\]\(([^)\s#]+)", line):
+        yield os.path.normpath(PurePosixPath(name).parent / target).replace(os.sep, "/")
+
+
+def stale_guidance(files):
+    problems = []
+    for name in sorted(files):
+        p = Path(name)
+        if (
+            not name.endswith((".md", ".md.in"))
+            or name == str(LEGACY)
+            or name.startswith(f"{ROOT}/")
+            or p.name.upper().startswith("CHANGELOG")
+            or p.is_symlink()
+            or not p.is_file()
+        ):
+            continue
+        for number, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            targets = set(link_targets(name, line))
+            if "DEC-NNNN" in line:
+                problems.append(f"{name}:{number} uses a DEC-NNNN placeholder")
+            if str(RETIRED_INDEX) in line or str(RETIRED_INDEX) in targets:
+                problems.append(f"{name}:{number} cites the retired {RETIRED_INDEX}")
+            if str(LEGACY) in line or str(LEGACY) in targets:
+                if not (LEGACY.is_file() and re.search(r"(?<!\w)[0-9]{4}(?!\w)", line)):
+                    problems.append(f"{name}:{number} sends readers to {LEGACY}")
+    return problems
+
+
 def check_range(records, ref):
     require(
         not git("status", "--porcelain", "--untracked-files=normal"),
@@ -180,10 +276,15 @@ def check_range(records, ref):
     base = git("merge-base", "--", ref, "HEAD").strip()
     changed = paths("diff", "--name-only", "-z", "--no-renames", base, "HEAD")
     previous = paths("ls-tree", "-r", "--name-only", "-z", base, "--", str(ROOT))
-    lost = previous - {str(row["path"]) for row in records.values()} - {str(INDEX)}
+    lost = previous - {str(row["path"]) for row in records.values()} - {str(GUIDE), str(RETIRED_INDEX)}
     require(not lost, f"Keep historical decisions and supersede them: {sorted(lost)}")
+    legacy = ""
     if git("ls-tree", "--name-only", base, "--", str(LEGACY)).strip():
-        require(LEGACY.is_file(), f"Keep historical decisions in {LEGACY}")
+        legacy = git("show", f"{base}:{LEGACY}")
+    numbers = set(LEGACY_NUMBER.findall(legacy))
+    if legacy and not LEGACY.is_file():
+        missing = sorted(n for n in numbers if f"DEC-{n}" not in records)
+        require(not missing, f"Migrate {LEGACY} entries before removing it: {missing}")
     target = paths("ls-tree", "-r", "--name-only", "-z", ref, "--", str(ROOT))
     for key, row in records.items():
         name = str(row["path"])
@@ -192,7 +293,10 @@ def check_range(records, ref):
                 old_title = git("show", f"{base}:{name}").splitlines()[0]
                 require(old_title.startswith(f"# {key} "), f"Keep the original ID of {name}")
             continue
-        require(re.fullmatch(DATED_ID, key), f"{name}: use mise run decision new <slug>")
+        require(
+            re.fullmatch(DATED_ID, key) or key[4:] in numbers,
+            f"{name}: use mise run decision new <slug>",
+        )
         require(
             not any(p.startswith(f"{ROOT}/{key}-") and p != name for p in target),
             f"Duplicate decision {key} on target branch",
@@ -200,7 +304,7 @@ def check_range(records, ref):
     pending = {name for name in changed if needs_decision(name)}
     for row in records.values():
         if row["Status"] == "active" and str(row["path"]) in changed:
-            pending -= references(row["Where"]) | references(row["Tests"])
+            pending -= row["covers"]
     entries = iter(git("log", "-z", "--format=%H%x00%b", f"{base}..HEAD").split("\0"))
     for commit, body in zip(entries, entries):
         if not pending or "Decision" not in body:
@@ -211,8 +315,7 @@ def check_range(records, ref):
             if match:
                 row = records.get(match[1])
                 require(row, f"Unknown decision {match[1]}")
-                if row["Status"] == "active":
-                    covered |= references(row["Where"]) | references(row["Tests"])
+                covered |= row["covers"]
             reason = re.fullmatch(r"Decision-unchanged: (.+?) \| (\S.*)", line)
             if reason and reason[2].strip().lower() not in {"todo", "n/a", "unknown", "-"}:
                 covered.add(reason[1])
@@ -235,7 +338,8 @@ def main():
     if args.action == "new":
         print(create(args.query, args.adr))
         return
-    records = registry()
+    files = workspace()
+    records = registry(files)
     if args.action == "why":
         require(args.query and args.query.strip(), "Supply a path, symbol, ID or phrase")
         explain(records, args.query)
@@ -243,19 +347,28 @@ def main():
     if args.action == "index":
         print(render(records), end="")
         return
-    require(INDEX.is_file(), f"Missing {INDEX}")
+    require(GUIDE.is_file(), f"Missing {GUIDE}")
+    gaps = uncovered(records, files)
+    problems = stale_guidance(files)
+    if args.action == "audit":
+        for key, row in records.items():
+            if row["Status"] == "active" and any(
+                "unknown" in row[field].lower() for field in ("Who", "When", "Why")
+            ):
+                print(f"{key}: historical attribution or rationale incomplete")
+        if LEGACY.is_file():
+            print(f"{LEGACY}: migrate its entries into {ROOT}, keeping their numbers")
+        print("\n".join(problems + [f"{len(gaps)} tracked files without a decision", *gaps]))
+        require(not gaps and not problems, "Decision audit failed")
+        return
+    require(not problems, "Update guidance to cite decision records:\n" + "\n".join(problems))
+    require(
+        not gaps,
+        f"{len(gaps)} tracked files are not cited by an active decision. "
+        "Cite each in Where or Tests, or a pattern such as `tests/**`:\n" + "\n".join(gaps[:40]),
+    )
     if args.base:
         check_range(records, args.base)
-    if args.action == "audit":
-        covered = set()
-        for key, row in records.items():
-            if row["Status"] == "active":
-                covered |= references(row["Where"]) | references(row["Tests"])
-                if any("unknown" in row[field].lower() for field in ("Who", "When", "Why")):
-                    print(f"{key}: historical attribution or rationale incomplete")
-        gaps = sorted(p for p in paths("ls-files", "-z") - covered if needs_decision(p))
-        print(f"{len(gaps)} tracked files without a direct decision reference")
-        print("\n".join(gaps))
 
 
 if __name__ == "__main__":

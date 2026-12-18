@@ -567,7 +567,7 @@ def validate(files, mapping, aliases=()):
             if target not in files and target not in dirs:
                 errors.append(f"{path}:{number} missing {target}")
         graph[path].update(target for _, target in targets)
-        if path == "brain/decisions/INDEX.md" and "brain/decisions" in graph[path]:
+        if path == "brain/decisions/README.md" and "brain/decisions" in graph[path]:
             graph[path].update(doc for doc in docs if re.fullmatch(r"brain/decisions/DEC-[^/]+\.md", doc))
         if path.startswith(("brain/architecture/", "brain/features/")) and not path.endswith("/index.md"):
             setext = set()

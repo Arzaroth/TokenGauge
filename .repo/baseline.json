@@ -7,7 +7,7 @@
     ".repo/brain.py": "1ba97ca090c1ced2cabf1a72288159d7803f18e7fa2e1ae3446b41cf566f5c9d",
     ".repo/decisions.py": "53e1ce2149cb5ce82a5ee004d7d83ec99d90e48ff12ab0d67029299ee65f8347",
     ".repo/scan": "36f2ba68e94e1506e0c0e10ae32975f6f758ef41ffd4577de396de406c8845cf",
-    ".repo/security.py": "7676f292e8fd5478c3fe9b64f7ddae1758c2a014fa9f6303243d1e0cc02eef4c",
+    ".repo/security.py": "9c7122990b63bd981e39ae82ea6a22a2a8fc8b8547b71b7666c82bac079e84d9",
     ".repo/semgrep.yml": "cc90f85e75f395904eb8234d398ac0d1d18bd859dc6102c8ecef625c205bcf15",
     ".repo/stack.py": "53dade8550f9241098b3b8f4cb27735cec39f55d45352c48f8d588bdae440f8a",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",

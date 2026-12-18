@@ -13,14 +13,18 @@ def git(*args):
 
 
 def step_key(lines, index, indent, omit_id):
-    fields = [lines[index].lstrip()[2:].lstrip()]
+    first = lines[index].lstrip()[2:].lstrip()
+    fields = [first] if first and not first.startswith(b"#") else []
+    field_indent = indent + 2 if fields else None
     for n in range(index + 1, len(lines)):
         field = lines[n]
         if not field.strip() or field.lstrip().startswith(b"#"):
             continue
         if len(field) - len(field.lstrip()) <= indent:
             break
-        fields.append(field[indent + 2:])
+        if field_indent is None:
+            field_indent = len(field) - len(field.lstrip())
+        fields.append(field[field_indent:])
     fields = [re.sub(rb"""^(['"])(id|name|uses|timeout-minutes)\1[ \t]*:""", rb"\2:", field) for field in fields]
     if omit_id:
         return tuple(field for field in fields if not field.startswith(b"id:"))
@@ -36,6 +40,9 @@ def workflow_lines(path, omit_id=False):
             indent = len(line) - len(content)
             if re.fullmatch(rb"""(?:steps|"steps"|'steps'):(?:[ \t]+(?:#.*)?)?""", content):
                 content = b"steps:"
+            if re.fullmatch(rb"-(?:[ \t]+(?:#.*)?)?", content):
+                content = b"- "
+                line = line[:indent] + content
             sequence = content.startswith(b"- ")
             while parents and parents[-1][0] >= indent:
                 if sequence and parents[-1] == (indent, b"steps:"):

@@ -163,10 +163,14 @@ Item {
         return name === "highest" ? "" : name
     }
 
+    function rowId(row) {
+        return String(row.id || row.provider).toLowerCase()
+    }
     function providerIndex(chosen, fallback) {
         var rows = snapshot.rows || []
+        var key = chosen.toLowerCase()
         for (var i = 0; i < rows.length; i++)
-            if (String(rows[i].provider).toLowerCase() === chosen.toLowerCase()) return i
+            if (rowId(rows[i]) === key || String(rows[i].provider).toLowerCase() === key) return i
         return fallback
     }
     readonly property int pinnedIndex: providerIndex(primary,

@@ -140,6 +140,7 @@ export interface Row {
     }>;
     can_launch?: boolean;
     provider: string;
+    id?: string;
     label: string;
     glyph: string;
     color: string;
@@ -235,6 +236,10 @@ export const FALLBACK_THEME: Theme = {
 };
 
 /// An empty snapshot, for the moment before the first answer arrives.
+export function rowId(row: Row): string {
+    return (row.id || row.provider).toLowerCase();
+}
+
 export function emptySnapshot(): Snapshot {
     return {
         version: '',

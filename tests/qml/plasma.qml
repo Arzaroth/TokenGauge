@@ -265,5 +265,10 @@ Item {
         snapshot.primary = "codex"
         service.snapshot = JSON.parse(JSON.stringify(snapshot))
         check.equal("a favorite takes priority over highest usage", service.pinnedIndex, 0)
+        snapshot.enabled.push("opencode")
+        snapshot.rows.push({provider: "opencode Go", id: "opencode", label: "opencode Go", bar: {percent: 42}})
+        snapshot.primary = "opencode"
+        service.snapshot = JSON.parse(JSON.stringify(snapshot))
+        check.equal("a favorite matches its row by id, not label", service.pinnedIndex, 2)
     }
 }

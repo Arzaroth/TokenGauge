@@ -414,11 +414,17 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
     },
 ];
 
-/// The row for a provider, or `None` for a name from a config or a snapshot
-/// that this build does not know.
-pub fn provider_meta(id: &str) -> Option<&'static ProviderMeta> {
-    let id = id.to_lowercase();
-    PROVIDER_META.iter().find(|meta| meta.id == id)
+/// The row for a provider named by its id or its display label, or `None` for
+/// a name from a config or a snapshot that this build does not know.
+pub fn provider_meta(name: &str) -> Option<&'static ProviderMeta> {
+    let name = name.to_lowercase();
+    PROVIDER_META
+        .iter()
+        .find(|meta| meta.id == name || meta.label.to_lowercase() == name)
+}
+
+pub fn provider_id(name: &str) -> Option<&'static str> {
+    provider_meta(name).map(|meta| meta.id)
 }
 
 /// Every provider id, in the order the table lists them - which is the order
@@ -465,7 +471,10 @@ pub fn provider_label(name: &str) -> &str {
 /// Whether a row's provider name, which is the display label, names the
 /// provider with this config id.
 pub fn same_provider(name: &str, id: &str) -> bool {
-    name.eq_ignore_ascii_case(id) || provider_label(id).eq_ignore_ascii_case(name)
+    match (provider_id(name), provider_id(id)) {
+        (Some(a), Some(b)) => a == b,
+        _ => name.eq_ignore_ascii_case(id),
+    }
 }
 
 /// The CLI a provider's credentials come from, if any. `None` means the
@@ -979,6 +988,21 @@ mod tests {
     fn provider_label_known_providers() {
         assert_eq!(provider_label("claude"), "Claude");
         assert_eq!(provider_label("codex"), "Codex");
+    }
+
+    #[test]
+    fn a_label_resolves_to_its_provider() {
+        assert_eq!(provider_id("opencode Go"), Some("opencode"));
+        assert_eq!(provider_id("OPENCODE"), Some("opencode"));
+        assert_eq!(provider_id("Claude"), Some("claude"));
+        assert_eq!(provider_id("newcomer"), None);
+        assert!(provider_urls("opencode Go").dashboard.is_some());
+        assert_eq!(
+            provider_icon("opencode Go").glyph,
+            provider_icon("opencode").glyph
+        );
+        assert!(same_provider("opencode Go", "opencode Go"));
+        assert!(same_provider("opencode", "opencode Go"));
     }
 
     #[test]

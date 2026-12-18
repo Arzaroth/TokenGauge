@@ -40,9 +40,13 @@ Item {
     return name === "highest" ? "" : name
   }
 
+  function rowId(row) {
+    return String(row.id || row.provider).toLowerCase()
+  }
+
   readonly property var barProvider: {
     var pin = primary.toLowerCase()
-    var match = rows.find(row => String(row.provider).toLowerCase() === pin)
+    var match = rows.find(row => rowId(row) === pin)
     if (match) return match
     if (pin && enabledProviders.indexOf(pin) >= 0)
       return providerCatalog.find(entry => entry.id === pin) || null

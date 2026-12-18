@@ -88,7 +88,7 @@ pub(crate) fn selected_provider_for_tooltip(
 ) -> Option<usize> {
     let index = |key: &str| {
         rows.iter()
-            .position(|row| row.provider.eq_ignore_ascii_case(key))
+            .position(|row| tokengauge_core::same_provider(&row.provider, key))
     };
     selected
         .and_then(index)
@@ -103,13 +103,19 @@ pub(crate) fn build_text_for_rows_with_errors(
     let Some(key) = resolved_selection_key(config, rows, errors) else {
         return String::new();
     };
-    if let Some(row) = rows.iter().find(|r| r.provider.eq_ignore_ascii_case(key)) {
+    if let Some(row) = rows
+        .iter()
+        .find(|r| tokengauge_core::same_provider(&r.provider, key))
+    {
         return format_bar(
             &row.provider,
             tokengauge_core::panel::bar_percent(row, &config.waybar.window),
         );
     }
-    if let Some(error) = errors.iter().find(|e| e.provider.eq_ignore_ascii_case(key)) {
+    if let Some(error) = errors
+        .iter()
+        .find(|e| tokengauge_core::same_provider(&e.provider, key))
+    {
         return format_bar_error(&error.provider);
     }
     format_bar(tokengauge_core::provider_label(key), None)
@@ -685,6 +691,19 @@ pub(crate) mod tests {
             tertiary_resets_at: None,
             banked_resets: None,
         }
+    }
+
+    #[test]
+    fn a_pinned_provider_finds_its_row_by_label() {
+        let mut config = TokenGaugeConfig::default();
+        config.providers.opencode = Some(true);
+        config.providers.claude = Some(true);
+        config.waybar.primary = Some("opencode".into());
+        let mut opencode = sample_row("opencode Go");
+        opencode.session_used = Some(42);
+        let rows = [sample_row("Claude"), opencode];
+        assert!(build_text_for_rows_with_errors(&rows, &[], &config).contains("42%"));
+        assert_eq!(selected_provider_for_tooltip(&config, &rows, None), Some(1));
     }
 
     #[test]

@@ -367,7 +367,7 @@ class TokenGaugeIndicator extends PanelMenu.Button {
 
     get _barIndex(): number {
         const pin = this._snapshot.primary?.toLowerCase();
-        const index = this._rows.findIndex(row => row.provider.toLowerCase() === pin);
+        const index = this._rows.findIndex(row => Panel.rowId(row) === pin);
         if (index >= 0 || (pin && this._snapshot.enabled?.includes(pin)))
             return index;
         const highest = this._snapshot.highest_provider?.toLowerCase();
@@ -734,9 +734,9 @@ class TokenGaugeIndicator extends PanelMenu.Button {
             this._selectedProviderId = row.provider;
             this._setOverview(false);
         });
-        const pinned = this._snapshot.primary?.toLowerCase() === row.provider.toLowerCase();
+        const pinned = this._snapshot.primary?.toLowerCase() === Panel.rowId(row);
         const pin = this._iconButton(pinned ? 'starred-symbolic' : 'non-starred-symbolic',
-            _('Pin to bar'), () => this._action('--set-primary', pinned ? 'highest' : row.provider));
+            _('Pin to bar'), () => this._action('--set-primary', pinned ? 'highest' : Panel.rowId(row)));
         const actions = box(false, {style_class: 'tokengauge-header'});
         actions.add_child(pin);
         if (row.can_launch)

@@ -204,6 +204,7 @@ mod gui {
         pending_overview: Option<bool>,
         overview_request: u64,
         pending_providers: Vec<(String, bool)>,
+        config_generation: u64,
     }
 
     impl Snapshot {
@@ -213,7 +214,10 @@ mod gui {
             config.into_iter().chain(providers)
         }
 
-        fn publish(&mut self, rows: Vec<Row>, enabled: Vec<String>) {
+        fn publish(&mut self, generation: u64, rows: Vec<Row>, enabled: Vec<String>) -> bool {
+            if generation != self.config_generation {
+                return false;
+            }
             self.rows = rows;
             self.enabled = enabled;
             let enabled = &self.enabled;
@@ -222,6 +226,11 @@ mod gui {
             for (provider, on) in self.pending_providers.clone() {
                 self.apply_provider(&provider, on);
             }
+            true
+        }
+
+        fn config_written(&mut self) {
+            self.config_generation += 1;
         }
 
         fn provider_saved(&mut self, provider: &str, ok: bool) {
@@ -721,7 +730,7 @@ mod gui {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             focus |= self.start_button(ui, row);
-                            let pinned = snap.primary.eq_ignore_ascii_case(&row.provider);
+                            let (pinned, choice) = star_choice(&snap.primary, &row.provider);
                             let mut star = RichText::new(if pinned { "★" } else { "☆" });
                             if !hover && !focus && !pinned {
                                 star = star.weak();
@@ -729,11 +738,7 @@ mod gui {
                             let pin = ui.small_button(star).on_hover_text(tr("Pin to bar"));
                             focus |= pin.has_focus();
                             if pin.clicked() {
-                                let _ = self.action_tx.send(Action::SetPrimary(if pinned {
-                                    "highest".into()
-                                } else {
-                                    row.provider.to_lowercase()
-                                }));
+                                let _ = self.action_tx.send(Action::SetPrimary(choice));
                             }
                         });
                     });
@@ -1356,6 +1361,17 @@ mod gui {
         tokengauge_core::provider_label(choice).to_string()
     }
 
+    fn star_choice(primary: &str, provider: &str) -> (bool, String) {
+        let pinned = !primary.is_empty() && tokengauge_core::same_provider(provider, primary);
+        let choice = if pinned {
+            "highest".into()
+        } else {
+            tokengauge_core::provider_id(provider)
+                .map_or_else(|| provider.to_lowercase(), str::to_string)
+        };
+        (pinned, choice)
+    }
+
     fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {
         let count = rows.len();
         let mut next = selected;
@@ -1674,6 +1690,10 @@ mod gui {
     /// again - the instant it counts down to is absolute, which is why a
     /// snapshot minutes old still yields the right one.
     fn load_from_cache(shared: &Mutex<Snapshot>, cfg_path: &std::path::Path) {
+        let generation = shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .config_generation;
         let Ok(config) = load_config(Some(cfg_path.to_path_buf())) else {
             return;
         };
@@ -1688,7 +1708,8 @@ mod gui {
             .map(|r| to_row(r, &history, &config))
             .collect();
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-        s.publish(
+        if !s.publish(
+            generation,
             rows,
             config
                 .providers
@@ -1696,7 +1717,9 @@ mod gui {
                 .into_iter()
                 .map(str::to_string)
                 .collect(),
-        );
+        ) {
+            return;
+        }
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
         s.config_error = None;
@@ -1715,6 +1738,10 @@ mod gui {
                 .is_ok_and(|config| panel_open_wants_fetch(&config));
         loop {
             let mut refresh_secs = 600u64;
+            let generation = shared
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .config_generation;
             match load_config(Some(cfg_path.clone())) {
                 // A daemon, or the TUI, fetched recently enough: serve what it
                 // wrote rather than asking every provider again.
@@ -1743,7 +1770,8 @@ mod gui {
                         .map(|r| to_row(r, &history, &config))
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.publish(
+                    if s.publish(
+                        generation,
                         rows,
                         config
                             .providers
@@ -1751,11 +1779,12 @@ mod gui {
                             .into_iter()
                             .map(str::to_string)
                             .collect(),
-                    );
-                    s.config_error = None;
-                    s.errors = errors;
-                    s.primary = config.waybar.primary.clone().unwrap_or_default();
-                    s.panel = config.panel.clone();
+                    ) {
+                        s.config_error = None;
+                        s.errors = errors;
+                        s.primary = config.waybar.primary.clone().unwrap_or_default();
+                        s.panel = config.panel.clone();
+                    }
                 }
                 // Surface a bad config instead of silently showing stale data -
                 // there's no console to see the failure otherwise.
@@ -1820,6 +1849,7 @@ mod gui {
                     Action::Refresh | Action::PanelOpened => continue,
                 };
                 let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+                s.config_written();
                 if let Some((overview, request)) = view {
                     if result.is_ok() {
                         s.panel.overview = overview;
@@ -1893,19 +1923,40 @@ mod gui {
             let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
             let both = || vec!["codex".to_string(), "claude".to_string()];
             let mut snap = Snapshot::default();
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             snap.set_provider_enabled("codex", false);
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             assert_eq!(snap.enabled, ["claude"]);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
             snap.provider_saved("codex", true);
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             assert_eq!(snap.enabled, ["claude"]);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
-            snap.publish(vec![row("Claude", Some(30))], vec!["claude".into()]);
+            snap.publish(0, vec![row("Claude", Some(30))], vec!["claude".into()]);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+        }
+
+        #[test]
+        fn a_cache_read_from_before_a_save_cannot_restore_the_old_config() {
+            let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
+            let both = || vec!["codex".to_string(), "claude".to_string()];
+            let mut snap = Snapshot::default();
+            snap.publish(0, fetched(), both());
+            let cache_read = snap.config_generation;
+            snap.set_provider_enabled("codex", false);
+            snap.provider_saved("codex", true);
+            snap.config_written();
+            let fetch_read = snap.config_generation;
+            assert!(snap.publish(
+                fetch_read,
+                vec![row("Claude", Some(30))],
+                vec!["claude".into()]
+            ));
+            assert!(!snap.publish(cache_read, fetched(), both()));
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
         }
 
         #[test]
@@ -1913,10 +1964,10 @@ mod gui {
             let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
             let both = || vec!["codex".to_string(), "claude".to_string()];
             let mut snap = Snapshot::default();
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             snap.set_provider_enabled("codex", false);
             snap.provider_saved("codex", false);
-            snap.publish(fetched(), both());
+            snap.publish(0, fetched(), both());
             assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
         }
 
@@ -1938,6 +1989,16 @@ mod gui {
             snap.set_provider_enabled("opencode", false);
             snap.set_provider_enabled("codex", false);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+        }
+
+        #[test]
+        fn the_overview_star_reads_and_pins_a_row_by_its_id() {
+            assert_eq!(
+                star_choice("opencode", "opencode Go"),
+                (true, "highest".into())
+            );
+            assert_eq!(star_choice("", "opencode Go"), (false, "opencode".into()));
+            assert_eq!(star_choice("claude", "Codex"), (false, "codex".into()));
         }
 
         #[test]

@@ -8,7 +8,8 @@ the bar follows the highest usage for the configured window. If no rows
 remain, Plasma clears the disabled provider's icon and title. Waybar opens
 the enabled favorite's dashboard or session even before its first reading,
 and Omarchy's bar shortcuts open its dashboard and status pages from the
-provider catalog. Disabling a provider in the tray drops its reading at once.
+provider catalog. Disabling a provider in the tray drops its reading at once,
+and a cache read from before the save cannot bring it back.
 
 In desktop Details and History, previous and next arrows wrap between
 rows. A single row needs no arrows. The tray paints the new provider in the

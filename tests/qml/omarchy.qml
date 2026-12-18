@@ -293,5 +293,10 @@ Item {
         snapshot.primary = "local"
         usage.parse(JSON.stringify(snapshot))
         check.equal("a favorite without a quota still owns the bar", usage.barProvider.provider, "Local")
+        snapshot.enabled.push("opencode")
+        snapshot.rows.push({provider: "opencode Go", id: "opencode", label: "opencode Go", bar: {percent: 42}})
+        snapshot.primary = "opencode"
+        usage.parse(JSON.stringify(snapshot))
+        check.equal("a favorite matches its row by id, not label", usage.barProvider?.bar?.percent, 42)
     }
 }

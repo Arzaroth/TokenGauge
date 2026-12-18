@@ -577,7 +577,9 @@ fn handle_set_provider(config_path: &Path, spec: &str) -> Result<()> {
 fn handle_set_primary(config: &TokenGaugeConfig, config_path: &Path, name: &str) -> Result<()> {
     let primary = match name.trim().to_lowercase().as_str() {
         "highest" | "none" | "" => None,
-        other => Some(other.to_string()),
+        other => Some(
+            tokengauge_core::provider_id(other).map_or_else(|| other.to_string(), str::to_string),
+        ),
     };
     config_set_primary(config_path, primary.as_deref())?;
     // Nothing refetches for a pin, but every frontend renders it.

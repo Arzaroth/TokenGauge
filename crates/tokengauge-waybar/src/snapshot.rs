@@ -127,6 +127,12 @@ pub(crate) fn json_snapshot(
                     "window_labels".into(),
                     serde_json::json!([wl_s, wl_w, wl_t]),
                 );
+                map.insert(
+                    "id".into(),
+                    tokengauge_core::provider_id(&r.provider)
+                        .map_or_else(|| r.provider.to_lowercase(), str::to_string)
+                        .into(),
+                );
                 map.insert("label".into(), provider_label(&r.provider).into());
                 map.insert(
                     "icon_svg".into(),
@@ -702,6 +708,11 @@ mod tests {
         }
 
         let row_value = &snapshot["rows"][0];
+        assert_eq!(
+            row_value["id"],
+            tokengauge_core::provider_id(row_value["provider"].as_str().expect("a provider"))
+                .expect("a known provider")
+        );
         let keys: Vec<&str> = row_value
             .as_object()
             .expect("a row object")
@@ -722,6 +733,7 @@ mod tests {
             "extra_windows",
             "stale",
             // Added here, and invisible to ProviderRow's own derive.
+            "id",
             "label",
             "glyph",
             "color",

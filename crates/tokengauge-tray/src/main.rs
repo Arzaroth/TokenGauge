@@ -216,6 +216,9 @@ mod gui {
             self.enabled.retain(|p| p != provider);
             if on {
                 self.enabled.push(provider.to_string());
+            } else {
+                self.rows
+                    .retain(|row| !row.provider.eq_ignore_ascii_case(provider));
             }
         }
     }
@@ -1828,6 +1831,25 @@ mod gui {
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
             snap.enabled.push("grok".into());
             assert_eq!(tray_summary(&snap), ("Grok".into(), None));
+        }
+
+        #[test]
+        fn disabling_a_provider_drops_its_reading_from_the_tray_at_once() {
+            let mut snap = Snapshot {
+                rows: vec![row("Codex", Some(90)), row("Claude", Some(30))],
+                enabled: vec!["codex".into(), "claude".into()],
+                primary: "codex".into(),
+                ..Default::default()
+            };
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+            snap.set_provider_enabled("codex", false);
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.primary.clear();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.primary = "codex".into();
+            snap.set_provider_enabled("codex", true);
+            assert_eq!(tray_summary(&snap), ("Codex".into(), None));
         }
 
         #[test]

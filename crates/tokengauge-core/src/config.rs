@@ -379,6 +379,11 @@ pub fn load_config(path: Option<PathBuf>) -> Result<TokenGaugeConfig> {
     if config.refresh_secs == 0 {
         config.refresh_secs = 600;
     }
+    if let Some(primary) = config.waybar.primary.as_mut()
+        && let Some(id) = crate::providers::provider_id(primary)
+    {
+        *primary = id.to_string();
+    }
 
     Ok(config)
 }
@@ -848,6 +853,31 @@ mod tests {
         assert_eq!(config.window, WaybarWindow::Daily);
         assert_eq!(config.placement, WaybarPlacement::Right);
         assert_eq!(config.primary, None);
+    }
+
+    #[test]
+    fn a_pin_saved_as_a_label_loads_as_its_id() {
+        let dir = std::env::temp_dir().join(format!("tg-cfgpin-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("config.toml");
+        let cache = dir.join("usage.json");
+        for (saved, loaded) in [
+            ("opencode go", "opencode"),
+            ("Codex", "codex"),
+            ("mystery", "mystery"),
+        ] {
+            fs::write(
+                &path,
+                format!(
+                    "cache_file = {:?}\n[waybar]\nprimary = {saved:?}\n",
+                    cache.display().to_string()
+                ),
+            )
+            .unwrap();
+            let config = load_config(Some(path.clone())).unwrap();
+            assert_eq!(config.waybar.primary.as_deref(), Some(loaded));
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -648,6 +648,17 @@ fn repinning_moves_the_revision_file_without_asking_a_provider() {
     assert_eq!(machine.json()["primary"], "opencode");
 }
 
+#[test]
+fn a_pin_saved_as_a_label_reaches_every_frontend_as_its_id() {
+    let machine = Machine::with(
+        &[("claude", true), ("opencode", true)],
+        Some("opencode go"),
+        "daily",
+    );
+    machine.seed();
+    assert_eq!(machine.json()["primary"], "opencode");
+}
+
 /// A provider switched off disappears from a snapshot that still holds it.
 /// The cache is written by whichever set was enabled at fetch time, so a
 /// toggle leaves it carrying rows the user just turned off; the filter runs on

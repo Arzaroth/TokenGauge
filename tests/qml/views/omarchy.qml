@@ -83,5 +83,16 @@ PanelCheck {
         bar.pressed(Qt.BackButton)
         equal("bar dashboard opens the favorite's", opened[0], "xdg-open \"https://platform.openai.com/usage\"")
         equal("bar status opens the favorite's", opened[1], "xdg-open \"https://status.openai.com\"")
+        data.primary = null
+        data.rows.push(Object.assign({}, data.rows[0], {provider: "opencode Go", id: "opencode", label: "opencode Go"}))
+        usage.parse(JSON.stringify(data))
+        usage.pendingOverview = true
+        panel.openScreen("panel")
+        return () => {
+            const stars = items(panel).filter(v => v.tooltipText === "Pin to bar")
+            equal("one star per row", stars.length, usage.rows.length)
+            stars[stars.length - 1].clicked()
+            equal("star pins by row id", usage.pendingPrimary || usage.savingPrimary, "opencode")
+        }
     }
 }

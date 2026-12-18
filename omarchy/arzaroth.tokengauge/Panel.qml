@@ -849,7 +849,7 @@ Ui.Panel {
               required property int index
               required property var modelData
               readonly property bool reveal: root.keyboardSelection ? index === root.providerIndex : rowHover.hovered
-              readonly property bool pinned: usage.primary.toLowerCase() === String(modelData.provider).toLowerCase()
+              readonly property bool pinned: usage.primary.toLowerCase() === usage.rowId(modelData)
               width: column.width
               spacing: Style.space(6)
               HoverHandler {
@@ -900,7 +900,7 @@ Ui.Panel {
                   iconText: summary.pinned ? "" : ""
                   tooltipText: usage.t("Pin to bar")
                   foreground: summary.pinned ? Commons.Color.accent : root.dim
-                  onClicked: usage.setPrimary(summary.pinned ? "highest" : summary.modelData.provider)
+                  onClicked: usage.setPrimary(summary.pinned ? "highest" : usage.rowId(summary.modelData))
                 }
                 PanelActionButton {
                   visible: !!summary.modelData.can_launch

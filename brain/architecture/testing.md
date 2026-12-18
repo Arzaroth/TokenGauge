@@ -88,7 +88,20 @@ PRs check mapped contracts and compare security findings with the merge base.
 security issues. It also lists source changes since each mapped page was edited.
 Review those candidates against the tests before changing the documentation.
 
+## PR comparison
+
+The read-only evidence job runs on relevant changes, including drafts.
+The workload is **GNOME extension panel tests including Node startup**.
+The visual fixture is **GNOME popup with the recorded panel**. The report compares equal viewports and highlights changed pixels.
+Rust-only changes use the offline test named in the scenario instead.
+Both revisions run with the same driver. After warm-up, eleven alternating
+runs per revision give median and p95 elapsed time and peak resident memory.
+Use the CI summary and the bot's `ci-comparison` artifact for investigation.
+These measurements neither approve changes nor trigger OCR.
+
 ## Sources
+
+- [Workflow](../../.github/workflows/evidence.yml), [paired measurements](../../.repo/evidence.py) and [workload](../../.repo/scenario.py)
 
 [Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
 [coverage](../../.repo/coverage), [security workflow](../../.github/workflows/baseline.yml),

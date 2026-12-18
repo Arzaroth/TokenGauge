@@ -12,10 +12,10 @@
 
 **Why** Repeated pushes caused review bots to propose more unrelated changes, consuming subscription quota across several repositories.
 
-**Where** `.claude/skills/feature-treatment/SKILL.md` `AGENTS.md`
+**Where** `AGENTS.md`
 
 **Tests** `.repo/stack.py`
 
-**Evidence** The local check verifies the delivery skill against the manifest. The [delivery procedure](../../.claude/skills/feature-treatment/SKILL.md) defines the stopping point. The private OCR controller test test_cap_across_pushes_and_dispatches verifies the cap. No local test can enforce a hosted quota.
+**Evidence** On 2026-12-18 the maintainer questioned duplicate delivery skills and requested a bot identity and draft opt-in. Codex consolidated preparation and follow-up in [babysit-pr](https://github.com/Arzaroth/skills/tree/a5de86b/skills/babysit-pr). The [project instructions](../../AGENTS.md) retain the limits. The private publisher tests draft approval, prior identities and the two-attempt cap. Local stack checks cannot enforce hosted quotas.
 
 **Revisit** If a missed regression demonstrates a gap in the bounded review process.

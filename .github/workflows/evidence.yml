@@ -1,0 +1,43 @@
+name: PR evidence
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select affected workload
+        id: scope
+        run: python3 -B .repo/evidence.py scope >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.scope.outputs.node == 'yes'
+        with:
+          node-version: '22'
+      - name: Compare both revisions on this runner
+        if: steps.scope.outputs.run == 'yes'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/compare"
+          source "$RUNNER_TEMP/compare/bin/activate"
+          python -B .repo/evidence.py compare
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.scope.outputs.run == 'yes'
+        with:
+          name: pr-evidence-${{ github.event.pull_request.number }}-${{ env.HEAD }}-${{ env.BASE }}
+          path: comparison.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true

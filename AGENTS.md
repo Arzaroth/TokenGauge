@@ -29,7 +29,9 @@ macOS and the GNOME shell suite for popup layout changes.
 - Run `mise run check` while editing and `mise run gate` on committed work.
   The Linux Rust coverage floor is 88% on the way to 98%.
   Use `mise run audit` for full history, dependency and documentation checks.
-- Use [feature-treatment](.claude/skills/feature-treatment/SKILL.md) for hosted OCR.
+- Use the shared `babysit-pr` skill for branch preparation and hosted OCR.
+  Drafts skip review unless a maintainer requests that exact head. Check the
+  bot's `OCR / review` verdict. Baseline and CI comparisons give no review approval.
   Stop after the initial review and one delta review. Coordinate the shared slot and batch fixes.
   Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
 

@@ -33,7 +33,10 @@ for local choices. Use an ADR when reversal requires a migration or coordinated
 change, or the choice affects boundaries, trust, public contracts, storage or
 deployment. The ADR is the decision record. Link OpenSpec for observable behavior.
 
-Create `brain/decisions/DEC-NNNN-slug.md` with a `# DEC-NNNN Title` heading.
+Run `mise run decision new <slug>` for a Rule or add `--adr` for an ADR.
+Keep the generated `DEC-YYYYMMDD-xxxxxx` ID in the filename and heading.
+The date is UTC creation time. The suffix is six random lowercase hex digits.
+Set When to the actual decision date, even for an older decision.
 Follow an existing record. Use one line per bold field. Include Kind, Status,
 Who, When (ISO date), What, Why, Where, Tests, Evidence and Revisit. Cite exact
 files in backticks under Where and Tests. Give an ADR Alternatives and
@@ -42,9 +45,10 @@ default. Preserve the reason here. Record missing historical facts as unknown
 with evidence. Keep private details out. To replace a rule mark the old entry
 superseded and add Supersedes with its ID to the new record.
 
-Run `python3 .repo/decisions.py index`. On committed work run
+List records with `mise run decision index`. Leave INDEX.md unchanged.
+On committed work run
 `python3 .repo/decisions.py check --base <target>`. For code implementing
-a recorded choice use a commit body line `Decision: DEC-NNNN` matching its
+a recorded choice use a commit body line `Decision: DEC-20261218-a3f8c2` matching its
 files. For a non-policy edit use `Decision-unchanged: path | specific reason`
 per file. Renew after later edits. Run `python3 .repo/decisions.py audit` for
 unattributed choices and files that still lack evidence.

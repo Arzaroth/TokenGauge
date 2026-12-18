@@ -2,13 +2,15 @@ import argparse
 import datetime
 import os
 import re
+import secrets
 import subprocess
 from pathlib import Path
 
 ROOT = Path("brain/decisions")
 INDEX = ROOT / "INDEX.md"
 LEGACY = Path("brain/decisions.md")
-ID = r"DEC-[0-9]{4,}"
+DATED_ID = r"DEC-[0-9]{8}-[0-9a-f]{6}"
+ID = rf"(?:{DATED_ID}|DEC-[0-9]{{4,}})"
 FIELDS = ("Kind", "Status", "Who", "When", "What", "Why", "Where", "Tests", "Evidence", "Revisit")
 
 
@@ -29,13 +31,40 @@ def references(value):
     return set(re.findall(r"`([^`]+)`", value))
 
 
+def create(slug, adr=False):
+    require(slug and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug), "Supply a lowercase kebab-case slug")
+    require(ROOT.resolve() == Path.cwd() / ROOT, f"Unsafe {ROOT}")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    fields = dict.fromkeys(FIELDS, "TODO")
+    fields.update(Kind="ADR" if adr else "Rule", Status="active", When=today.isoformat())
+    if adr:
+        fields.update(Alternatives="TODO", Consequences="TODO")
+    body = "".join(f"\n**{name}** {value}\n" for name, value in fields.items())
+    for _ in range(10):
+        key = f"DEC-{today:%Y%m%d}-{secrets.token_hex(3)}"
+        if any(ROOT.glob(f"{key}-*.md")):
+            continue
+        path = ROOT / f"{key}-{slug}.md"
+        try:
+            with path.open("x", encoding="utf-8") as file:
+                file.write(f"# {key} {slug.replace('-', ' ').capitalize()}\n{body}")
+            return path
+        except FileExistsError:
+            continue
+    raise ValueError("Could not allocate a unique decision ID")
+
+
 def parse(path):
     text = path.read_text(encoding="utf-8")
     title = re.fullmatch(rf"# ({ID}) (\S.*)", text.split("\n", 1)[0])
     require(
         title and re.fullmatch(title[1] + r"-[a-z0-9][a-z0-9-]*\.md", path.name),
-        f"{path}: expected # DEC-NNNN Title matching filename",
+        f"{path}: expected # DEC-<id> Title matching filename",
     )
+    if re.fullmatch(DATED_ID, title[1]):
+        stamp = title[1].split("-")[1]
+        datetime.date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:]))
     fields = {}
     for key, value in re.findall(r"^\*\*([A-Za-z]+)\*\*[ \t]+(.+)$", text, re.MULTILINE):
         require(key not in fields, f"{path}: duplicate {key}")
@@ -110,14 +139,17 @@ def render(records):
     ]
     if LEGACY.is_file():
         lines.extend(["[Earlier decisions and original identifiers](../decisions.md)", ""])
-    for key, row in records.items():
+    for key, row in sorted(records.items(), key=lambda item: (item[1]["When"], item[0])):
         lines.append(
-            f"- [{key} {row['title']}]({row['path'].name}) ({row['Kind']}, {row['Status']})"
+            f"- {row['When']} [{key} {row['title']}]({row['path'].name}) ({row['Kind']}, {row['Status']})"
         )
     return "\n".join(lines) + "\n"
 
 
 def explain(records, query):
+    if query.upper() in records:
+        print(records[query.upper()]["text"].strip())
+        return
     needle = query.casefold()
     found = False
     for row in records.values():
@@ -152,6 +184,19 @@ def check_range(records, ref):
     require(not lost, f"Keep historical decisions and supersede them: {sorted(lost)}")
     if git("ls-tree", "--name-only", base, "--", str(LEGACY)).strip():
         require(LEGACY.is_file(), f"Keep historical decisions in {LEGACY}")
+    target = paths("ls-tree", "-r", "--name-only", "-z", ref, "--", str(ROOT))
+    for key, row in records.items():
+        name = str(row["path"])
+        if name in previous:
+            if name in changed:
+                old_title = git("show", f"{base}:{name}").splitlines()[0]
+                require(old_title.startswith(f"# {key} "), f"Keep the original ID of {name}")
+            continue
+        require(re.fullmatch(DATED_ID, key), f"{name}: use mise run decision new <slug>")
+        require(
+            not any(p.startswith(f"{ROOT}/{key}-") and p != name for p in target),
+            f"Duplicate decision {key} on target branch",
+        )
     pending = {name for name in changed if needs_decision(name)}
     for row in records.values():
         if row["Status"] == "active" and str(row["path"]) in changed:
@@ -182,22 +227,23 @@ def check_range(records, ref):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["index", "why", "check", "audit"])
+    parser.add_argument("action", choices=["new", "index", "why", "check", "audit"])
     parser.add_argument("query", nargs="?")
     parser.add_argument("--base")
+    parser.add_argument("--adr", action="store_true")
     args = parser.parse_args()
+    if args.action == "new":
+        print(create(args.query, args.adr))
+        return
     records = registry()
     if args.action == "why":
         require(args.query and args.query.strip(), "Supply a path, symbol, ID or phrase")
         explain(records, args.query)
         return
     if args.action == "index":
-        INDEX.write_text(render(records), encoding="utf-8")
+        print(render(records), end="")
         return
-    require(
-        INDEX.is_file() and INDEX.read_text() == render(records),
-        "Run python3 .repo/decisions.py index",
-    )
+    require(INDEX.is_file(), f"Missing {INDEX}")
     if args.base:
         check_range(records, args.base)
     if args.action == "audit":

@@ -64,5 +64,24 @@ PanelCheck {
         equal("next wraps", panel.provider.provider, "Claude")
         panel.openScreen("history")
         ok("History arrows", button("Previous provider"))
+        return unreadFavorite
+    }
+
+    function unreadFavorite() {
+        const opened = []
+        panel.bar = {vertical: false, foreground: "white", urgent: "red", fontFamily: "sans",
+                     run: command => { opened.push(command); return true }}
+        const all = node => [node].concat(...Array.from(node.children, all))
+        const usage = all(panel).find(v => typeof v.parse === "function" && v.barProvider !== undefined)
+        const data = JSON.parse(JSON.stringify(usage.snapshot))
+        data.primary = "codex"
+        data.rows = data.rows.filter(row => row.provider !== "Codex")
+        usage.parse(JSON.stringify(data))
+        equal("unread favorite owns the bar", panel.barProvider.id, "codex")
+        const bar = items(panel).find(v => v.hasVisualContent !== undefined && v.text === panel.barText)
+        bar.pressed(Qt.MiddleButton)
+        bar.pressed(Qt.BackButton)
+        equal("bar dashboard opens the favorite's", opened[0], "xdg-open \"https://platform.openai.com/usage\"")
+        equal("bar status opens the favorite's", opened[1], "xdg-open \"https://status.openai.com\"")
     }
 }

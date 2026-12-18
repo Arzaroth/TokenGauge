@@ -84,6 +84,7 @@ PlasmoidItem {
     function reload() { root.service.reload() }
     function launch(provider) { root.service.launch(provider) }
     function pin(provider) { root.service.setPrimary(provider) }
+    function rowId(row) { return root.service.rowId(row) }
     function action(flag) { root.service.action(flag) }
     function applyUpdate() { root.service.applyUpdate() }
     function openSyncSetup() { root.service.openSyncSetup() }

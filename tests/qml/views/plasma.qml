@@ -60,5 +60,19 @@ PanelCheck {
         ok("no Settings arrows", !button("Next provider"))
         ok("Local hint", all.some(v => v.text?.startsWith("Local counts tokens")))
         equal("Local enable and pin controls", all.filter(v => v.text === "Local" && v.clicked).length, 2)
+        const data = JSON.parse(JSON.stringify(panel.service.snapshot))
+        data.primary = null
+        data.rows.push(Object.assign({}, data.rows[0], {provider: "opencode Go", id: "opencode", label: "opencode Go"}))
+        panel.service.snapshot = data
+        panel.service.pendingOverview = true
+        button("Settings").clicked()
+        return opencodeStar
+    }
+
+    function opencodeStar() {
+        const stars = items(panel).filter(v => v.text === "Pin to bar" && v.clicked)
+        equal("one star per row", stars.length, panel.service.snapshot.rows.length)
+        stars[stars.length - 1].clicked()
+        equal("star pins by row id", panel.service.pendingPrimary || panel.service.savingPrimary, "opencode")
     }
 }

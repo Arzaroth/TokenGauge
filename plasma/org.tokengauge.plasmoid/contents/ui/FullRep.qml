@@ -476,7 +476,7 @@ Item {
                         id: summary
                         visible: full.overview
                         required property var modelData
-                        readonly property bool pinned: String(root.primary || "").toLowerCase() === modelData.provider.toLowerCase()
+                        readonly property bool pinned: String(root.primary || "").toLowerCase() === root.rowId(modelData)
                         Layout.fillWidth: true
                         HoverHandler { id: zone }
                         Kirigami.Separator { Layout.fillWidth: true }
@@ -500,7 +500,7 @@ Item {
                                 display: QQC2.AbstractButton.IconOnly
                                 QQC2.ToolTip.text: text
                                 QQC2.ToolTip.visible: hovered
-                                onClicked: root.pin(summary.pinned ? "highest" : summary.modelData.provider)
+                                onClicked: root.pin(summary.pinned ? "highest" : root.rowId(summary.modelData))
                             }
                             StartButton { entry: summary.modelData }
                         }

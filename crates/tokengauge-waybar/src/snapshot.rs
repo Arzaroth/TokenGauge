@@ -67,6 +67,7 @@ fn provider_catalog() -> Vec<serde_json::Value> {
         .iter()
         .map(|id| {
             let icon = provider_icon(id);
+            let urls = tokengauge_core::provider_urls(id);
             serde_json::json!({
                 "id": id,
                 "label": provider_label(id),
@@ -75,6 +76,8 @@ fn provider_catalog() -> Vec<serde_json::Value> {
                 "glyph": icon.glyph,
                 "color": icon.color_hex,
                 "mark_color": icon.mark_hex,
+                "dashboard_url": urls.dashboard,
+                "status_url": urls.status,
             })
         })
         .collect()
@@ -681,6 +684,12 @@ mod tests {
             .find(|entry| entry["id"] == "deepseek")
             .expect("deepseek in the catalog");
         assert_eq!(deepseek["label"], "DeepSeek");
+        let codex = catalog
+            .iter()
+            .find(|entry| entry["id"] == "codex")
+            .expect("codex in the catalog");
+        assert_eq!(codex["dashboard_url"], "https://platform.openai.com/usage");
+        assert_eq!(codex["status_url"], "https://status.openai.com");
 
         let theme: Vec<&str> = snapshot["theme"]
             .as_object()

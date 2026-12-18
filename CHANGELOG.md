@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Omarchy's middle-click and back-button shortcuts open your favorite's
+  dashboard and status page even before its first reading.
+- Switching a provider off in the tray removes its percentage from the icon
+  straight away instead of after the next refresh.
+- The tray's previous and next arrows no longer flash the old provider's
+  name for a frame.
+- A pinned opencode Go shows its percentage on the tray icon, and switching
+  it off removes its reading.
+
 ## [0.67.0] - 2026-12-18
 
 ### Added

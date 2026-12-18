@@ -203,6 +203,7 @@ mod gui {
         panel: PanelConfig,
         pending_overview: Option<bool>,
         overview_request: u64,
+        pending_providers: Vec<(String, bool)>,
     }
 
     impl Snapshot {
@@ -210,6 +211,39 @@ mod gui {
             let config = self.config_error.as_ref().or(self.save_error.as_ref());
             let providers = self.errors.iter().filter(move |_| !settings && !history);
             config.into_iter().chain(providers)
+        }
+
+        fn publish(&mut self, rows: Vec<Row>, enabled: Vec<String>) {
+            self.rows = rows;
+            self.enabled = enabled;
+            let enabled = &self.enabled;
+            self.pending_providers
+                .retain(|(provider, on)| enabled.contains(provider) != *on);
+            for (provider, on) in self.pending_providers.clone() {
+                self.apply_provider(&provider, on);
+            }
+        }
+
+        fn provider_saved(&mut self, provider: &str, ok: bool) {
+            if !ok {
+                self.pending_providers.retain(|(p, _)| p != provider);
+            }
+        }
+
+        fn set_provider_enabled(&mut self, provider: &str, on: bool) {
+            self.pending_providers.retain(|(p, _)| p != provider);
+            self.pending_providers.push((provider.to_string(), on));
+            self.apply_provider(provider, on);
+        }
+
+        fn apply_provider(&mut self, provider: &str, on: bool) {
+            self.enabled.retain(|p| p != provider);
+            if on {
+                self.enabled.push(provider.to_string());
+            } else {
+                self.rows
+                    .retain(|row| !tokengauge_core::same_provider(&row.provider, provider));
+            }
         }
     }
 
@@ -929,13 +963,10 @@ mod gui {
                         // fetch has finished. Without this the switch snaps back
                         // for the length of that fetch, and a second click
                         // computes `on` from the stale value.
-                        {
-                            let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-                            s.enabled.retain(|p| p != provider);
-                            if on {
-                                s.enabled.push((*provider).to_string());
-                            }
-                        }
+                        self.shared
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .set_provider_enabled(provider, on);
                         let _ = self
                             .action_tx
                             .send(Action::SetProvider((*provider).to_string(), on));
@@ -1340,6 +1371,9 @@ mod gui {
         if count > 1 && ui.button("›").on_hover_text(tr("Next provider")).clicked() {
             next = (selected + 1) % count;
         }
+        if next != selected {
+            ui.ctx().request_discard("provider arrow");
+        }
         next
     }
 
@@ -1347,7 +1381,7 @@ mod gui {
         let favorite = snap
             .rows
             .iter()
-            .find(|r| r.provider.eq_ignore_ascii_case(&snap.primary));
+            .find(|r| tokengauge_core::same_provider(&r.provider, &snap.primary));
         if favorite.is_none()
             && snap
                 .enabled
@@ -1654,13 +1688,15 @@ mod gui {
             .map(|r| to_row(r, &history, &config))
             .collect();
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-        s.rows = rows;
-        s.enabled = config
-            .providers
-            .enabled_providers()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        s.publish(
+            rows,
+            config
+                .providers
+                .enabled_providers()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        );
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
         s.config_error = None;
@@ -1707,15 +1743,17 @@ mod gui {
                         .map(|r| to_row(r, &history, &config))
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.rows = rows;
+                    s.publish(
+                        rows,
+                        config
+                            .providers
+                            .enabled_providers()
+                            .into_iter()
+                            .map(str::to_string)
+                            .collect(),
+                    );
                     s.config_error = None;
                     s.errors = errors;
-                    s.enabled = config
-                        .providers
-                        .enabled_providers()
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect();
                     s.primary = config.waybar.primary.clone().unwrap_or_default();
                     s.panel = config.panel.clone();
                 }
@@ -1758,7 +1796,12 @@ mod gui {
                 };
                 let result = match action {
                     Action::SetProvider(name, enable) => {
-                        config_set_oauth_provider(&cfg_path, &name, enable)
+                        let saved = config_set_oauth_provider(&cfg_path, &name, enable);
+                        shared
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .provider_saved(&name, saved.is_ok());
+                        saved
                     }
                     Action::SetPrimary(name) => {
                         config_set_primary(&cfg_path, (name != "highest").then_some(name.as_str()))
@@ -1827,6 +1870,77 @@ mod gui {
         }
 
         #[test]
+        fn disabling_a_provider_drops_its_reading_from_the_tray_at_once() {
+            let mut snap = Snapshot {
+                rows: vec![row("Codex", Some(90)), row("Claude", Some(30))],
+                enabled: vec!["codex".into(), "claude".into()],
+                primary: "codex".into(),
+                ..Default::default()
+            };
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+            snap.set_provider_enabled("codex", false);
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.primary.clear();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.primary = "codex".into();
+            snap.set_provider_enabled("codex", true);
+            assert_eq!(tray_summary(&snap), ("Codex".into(), None));
+        }
+
+        #[test]
+        fn a_fetch_in_flight_cannot_restore_a_provider_switched_off() {
+            let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
+            let both = || vec!["codex".to_string(), "claude".to_string()];
+            let mut snap = Snapshot::default();
+            snap.publish(fetched(), both());
+            snap.set_provider_enabled("codex", false);
+            snap.publish(fetched(), both());
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.provider_saved("codex", true);
+            snap.publish(fetched(), both());
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.publish(vec![row("Claude", Some(30))], vec!["claude".into()]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.publish(fetched(), both());
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+        }
+
+        #[test]
+        fn a_failed_provider_save_shows_the_saved_config_again() {
+            let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
+            let both = || vec!["codex".to_string(), "claude".to_string()];
+            let mut snap = Snapshot::default();
+            snap.publish(fetched(), both());
+            snap.set_provider_enabled("codex", false);
+            snap.provider_saved("codex", false);
+            snap.publish(fetched(), both());
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+        }
+
+        #[test]
+        fn the_tray_matches_ids_against_row_labels() {
+            let label = tokengauge_core::provider_label("opencode");
+            let mut snap = Snapshot {
+                rows: vec![
+                    row("Codex", Some(90)),
+                    row(label, Some(80)),
+                    row("Claude", Some(30)),
+                ],
+                enabled: vec!["codex".into(), "opencode".into(), "claude".into()],
+                ..Default::default()
+            };
+            snap.primary = "opencode".into();
+            assert_eq!(tray_summary(&snap), (label.into(), Some(80)));
+            snap.primary.clear();
+            snap.set_provider_enabled("opencode", false);
+            snap.set_provider_enabled("codex", false);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+        }
+
+        #[test]
         fn settings_show_config_failures_without_provider_errors() {
             let mut snap = Snapshot {
                 errors: vec!["Claude: unavailable".into()],
@@ -1876,6 +1990,56 @@ mod gui {
             assert_eq!(frame(click(6.)), 2);
             frame(vec![]);
             assert_eq!(frame(click(60.)), 0);
+        }
+
+        #[test]
+        fn an_arrow_click_paints_the_new_provider_in_the_same_frame() {
+            let rows = [row("Codex", Some(37)), row("Claude", Some(80))];
+            let ctx = egui::Context::default();
+            let mut selected = 0;
+            let mut frame = |events| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| {
+                    ui.horizontal(|ui| selected = provider_arrows(ui, &rows, selected));
+                })
+                .shapes
+                .into_iter()
+                .filter_map(|clipped| match clipped.shape {
+                    egui::Shape::Text(text) => Some((
+                        text.galley.text().to_owned(),
+                        text.visual_bounding_rect().center(),
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+            };
+            let painted = frame(vec![]);
+            let next = painted
+                .iter()
+                .find(|(text, _)| text == "›")
+                .map(|(_, at)| *at)
+                .expect("a next arrow");
+            let button = |pressed| egui::Event::PointerButton {
+                pos: next,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let painted = frame(vec![
+                egui::Event::PointerMoved(next),
+                button(true),
+                button(false),
+            ]);
+            assert_eq!(selected, 1);
+            let labels: Vec<&str> = painted
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .filter(|text| *text == "Codex" || *text == "Claude")
+                .collect();
+            assert_eq!(labels, ["Claude"]);
         }
     }
 }

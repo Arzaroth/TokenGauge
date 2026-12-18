@@ -5,7 +5,8 @@ Use `mise run why -- <path-or-symbol>` before changing a rule. Record who
 decided what, when, where and why in the [register](brain/decisions/INDEX.md).
 Distinguish agent defaults from user requirements. Use an ADR for architecture
 or costly reversals. Follow the [brain skill](.claude/skills/brain/SKILL.md)
-and run `python3 .repo/decisions.py index` before committing.
+and use `mise run decision new <slug>` for a rule or append `--adr` for an ADR.
+Keep existing IDs. List records with `mise run decision index` without editing the index.
 Consult the relevant section of [GUIDE.md](GUIDE.md) for detailed constraints.
 
 ## Contracts

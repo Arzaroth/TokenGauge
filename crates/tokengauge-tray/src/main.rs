@@ -203,6 +203,7 @@ mod gui {
         panel: PanelConfig,
         pending_overview: Option<bool>,
         overview_request: u64,
+        pending_providers: Vec<(String, bool)>,
     }
 
     impl Snapshot {
@@ -215,9 +216,28 @@ mod gui {
         fn publish(&mut self, rows: Vec<Row>, enabled: Vec<String>) {
             self.rows = rows;
             self.enabled = enabled;
+            for (provider, on) in self.pending_providers.clone() {
+                self.apply_provider(&provider, on);
+            }
+        }
+
+        fn provider_saved(&mut self, provider: &str) {
+            if let Some(index) = self
+                .pending_providers
+                .iter()
+                .position(|(p, _)| p == provider)
+            {
+                self.pending_providers.remove(index);
+            }
         }
 
         fn set_provider_enabled(&mut self, provider: &str, on: bool) {
+            self.pending_providers.retain(|(p, _)| p != provider);
+            self.pending_providers.push((provider.to_string(), on));
+            self.apply_provider(provider, on);
+        }
+
+        fn apply_provider(&mut self, provider: &str, on: bool) {
             self.enabled.retain(|p| p != provider);
             if on {
                 self.enabled.push(provider.to_string());
@@ -1777,7 +1797,12 @@ mod gui {
                 };
                 let result = match action {
                     Action::SetProvider(name, enable) => {
-                        config_set_oauth_provider(&cfg_path, &name, enable)
+                        let saved = config_set_oauth_provider(&cfg_path, &name, enable);
+                        shared
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .provider_saved(&name);
+                        saved
                     }
                     Action::SetPrimary(name) => {
                         config_set_primary(&cfg_path, (name != "highest").then_some(name.as_str()))
@@ -1862,6 +1887,21 @@ mod gui {
             snap.primary = "codex".into();
             snap.set_provider_enabled("codex", true);
             assert_eq!(tray_summary(&snap), ("Codex".into(), None));
+        }
+
+        #[test]
+        fn a_fetch_in_flight_cannot_restore_a_provider_switched_off() {
+            let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
+            let both = || vec!["codex".to_string(), "claude".to_string()];
+            let mut snap = Snapshot::default();
+            snap.publish(fetched(), both());
+            snap.set_provider_enabled("codex", false);
+            snap.publish(fetched(), both());
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.provider_saved("codex");
+            snap.publish(fetched(), both());
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
         }
 
         #[test]

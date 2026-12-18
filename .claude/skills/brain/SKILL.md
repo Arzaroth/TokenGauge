@@ -56,6 +56,7 @@ per file. Renew after later edits. Every tracked file outside narrative Markdown
 must be cited by an active record. A new file needs a record that names it.
 Run `python3 .repo/decisions.py audit` for unattributed choices.
 
-Never send readers to `brain/decisions.md`. Move its numbered entries into
-records named `DEC-<number>-<slug>.md` and other entries into new records,
-update citations, then delete it.
+A project that still keeps decisions in one legacy Markdown file under brain/
+must retire it. Move its numbered entries into records named
+`DEC-<number>-<slug>.md` and other entries into new records, update every
+citation, then delete it.

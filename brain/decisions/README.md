@@ -1,7 +1,7 @@
 # Decisions
 
-Each file in [this directory](./) is one decision. Numbered records came from
-the original register. Dated records list in creation order. Run
+Each file in [this directory](./) is one decision. Numbered records predate
+dated IDs. Dated records list in creation order. Run
 `mise run decision index` to sort them by decision date, or
 `mise run why -- <path-or-term>` to find the reason for a rule.
 

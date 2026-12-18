@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import json
 import os
 import re
 import secrets
@@ -10,6 +11,7 @@ ROOT = Path("brain/decisions")
 GUIDE = ROOT / "README.md"
 RETIRED_INDEX = ROOT / "INDEX.md"
 LEGACY = Path("brain/decisions.md")
+MANIFEST = Path(".repo/baseline.json")
 DATED_ID = r"DEC-[0-9]{8}-[0-9a-f]{6}"
 ID = rf"(?:{DATED_ID}|DEC-[0-9]{{4,}})"
 LEGACY_NUMBER = re.compile(r"^#{2,6}[ \t]+(?:ADR[ \t]+|DEC-)?([0-9]{4,})\b", re.MULTILINE)
@@ -242,20 +244,32 @@ def link_targets(name, line):
         yield os.path.normpath(PurePosixPath(name).parent / target).replace(os.sep, "/")
 
 
+def managed():
+    if not MANIFEST.is_file() or MANIFEST.is_symlink():
+        return set()
+    return set(json.loads(MANIFEST.read_text(encoding="utf-8")).get("files", {}))
+
+
+def text(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
+        return None
+    data = path.read_bytes()
+    if b"\0" in data[:8192]:
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
 def stale_guidance(files):
     problems = []
-    for name in sorted(files):
+    skipped = managed() | {str(LEGACY), str(MANIFEST)}
+    for name in sorted(files - skipped):
         p = Path(name)
-        if (
-            not name.endswith((".md", ".md.in"))
-            or name == str(LEGACY)
-            or name.startswith(f"{ROOT}/")
-            or p.name.upper().startswith("CHANGELOG")
-            or p.is_symlink()
-            or not p.is_file()
-        ):
+        if name.startswith(f"{ROOT}/") or p.name.upper().startswith("CHANGELOG"):
             continue
-        for number, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        content = text(p)
+        if content is None:
+            continue
+        for number, line in enumerate(content.splitlines(), 1):
             targets = set(link_targets(name, line))
             if "DEC-NNNN" in line:
                 problems.append(f"{name}:{number} uses a DEC-NNNN placeholder")

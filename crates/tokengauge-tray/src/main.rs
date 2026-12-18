@@ -218,7 +218,7 @@ mod gui {
                 self.enabled.push(provider.to_string());
             } else {
                 self.rows
-                    .retain(|row| !row.provider.eq_ignore_ascii_case(provider));
+                    .retain(|row| !tokengauge_core::same_provider(&row.provider, provider));
             }
         }
     }
@@ -1357,7 +1357,7 @@ mod gui {
         let favorite = snap
             .rows
             .iter()
-            .find(|r| r.provider.eq_ignore_ascii_case(&snap.primary));
+            .find(|r| tokengauge_core::same_provider(&r.provider, &snap.primary));
         if favorite.is_none()
             && snap
                 .enabled
@@ -1853,6 +1853,26 @@ mod gui {
             snap.primary = "codex".into();
             snap.set_provider_enabled("codex", true);
             assert_eq!(tray_summary(&snap), ("Codex".into(), None));
+        }
+
+        #[test]
+        fn the_tray_matches_ids_against_row_labels() {
+            let label = tokengauge_core::provider_label("opencode");
+            let mut snap = Snapshot {
+                rows: vec![
+                    row("Codex", Some(90)),
+                    row(label, Some(80)),
+                    row("Claude", Some(30)),
+                ],
+                enabled: vec!["codex".into(), "opencode".into(), "claude".into()],
+                ..Default::default()
+            };
+            snap.primary = "opencode".into();
+            assert_eq!(tray_summary(&snap), (label.into(), Some(80)));
+            snap.primary.clear();
+            snap.set_provider_enabled("opencode", false);
+            snap.set_provider_enabled("codex", false);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
         }
 
         #[test]

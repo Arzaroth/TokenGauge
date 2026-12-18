@@ -211,6 +211,13 @@ mod gui {
             let providers = self.errors.iter().filter(move |_| !settings && !history);
             config.into_iter().chain(providers)
         }
+
+        fn set_provider_enabled(&mut self, provider: &str, on: bool) {
+            self.enabled.retain(|p| p != provider);
+            if on {
+                self.enabled.push(provider.to_string());
+            }
+        }
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -929,13 +936,10 @@ mod gui {
                         // fetch has finished. Without this the switch snaps back
                         // for the length of that fetch, and a second click
                         // computes `on` from the stale value.
-                        {
-                            let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-                            s.enabled.retain(|p| p != provider);
-                            if on {
-                                s.enabled.push((*provider).to_string());
-                            }
-                        }
+                        self.shared
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .set_provider_enabled(provider, on);
                         let _ = self
                             .action_tx
                             .send(Action::SetProvider((*provider).to_string(), on));

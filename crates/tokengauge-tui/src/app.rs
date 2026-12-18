@@ -94,15 +94,13 @@ impl AppState {
     }
 
     pub(crate) fn select_initial_provider(&mut self) {
-        if let Some(provider) = self.initial_provider.take() {
-            let lower = provider.to_lowercase();
-            if let Some(idx) = self
+        if let Some(provider) = self.initial_provider.take()
+            && let Some(idx) = self
                 .rows
                 .iter()
-                .position(|r| r.provider.to_lowercase() == lower)
-            {
-                self.active_tab = idx;
-            }
+                .position(|r| tokengauge_core::same_provider(&r.provider, &provider))
+        {
+            self.active_tab = idx;
         }
     }
 

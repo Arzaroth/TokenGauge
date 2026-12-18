@@ -1321,6 +1321,17 @@ mod tests {
         });
     }
 
+    #[test]
+    fn the_initial_provider_finds_its_row_by_label() {
+        let mut state = AppState::new(std::path::PathBuf::new());
+        let mut opencode = provider_with_sync_note();
+        opencode.provider = "opencode Go".into();
+        state.rows = vec![provider_with_sync_note(), opencode];
+        state.initial_provider = Some("opencode".into());
+        state.select_initial_provider();
+        assert_eq!(state.active_tab, 1);
+    }
+
     fn provider_with_sync_note() -> ProviderRow {
         let cost: tokengauge_core::CostInfo = serde_json::from_value(serde_json::json!({
             "today_usd": 1.0,

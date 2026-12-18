@@ -106,3 +106,5 @@ note it. The enforceable version of this rule lives in the repo's `GUIDE.md`
 in [features/index.md](features/index.md) + a row here. New subsystem -> an
 `architecture/*.md` + rows in its index and here. New term ->
 [glossary.md](glossary.md); new decision -> [decisions.md](decisions.md).
+
+See the [decision register](decisions/INDEX.md) for rule ownership, rationale and evidence.

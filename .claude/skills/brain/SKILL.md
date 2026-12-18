@@ -23,3 +23,28 @@ For a drift audit, run `python3 .repo/brain.py --audit`. Compare each candidate
 with the listed commits, current implementation and tests. Also check for new
 unmapped features. Report contradictions with evidence, distinguish outdated
 docs from regressions, and correct confirmed drift within scope.
+
+## Why a rule exists
+
+Use `mise run why -- <file, symbol, ID or phrase>`. Keep older decisions and
+their IDs. Record defaults, limits, exceptions, failure handling and permissions
+when decided. Group rules only if the same evidence explains them. Use a Rule
+for local choices. Use an ADR when reversal requires a migration or coordinated
+change, or the choice affects boundaries, trust, public contracts, storage or
+deployment. The ADR is the decision record. Link OpenSpec for observable behavior.
+
+Create `brain/decisions/DEC-NNNN-slug.md` with a `# DEC-NNNN Title` heading.
+Follow an existing record. Use one line per bold field. Include Kind, Status,
+Who, When (ISO date), What, Why, Where, Tests, Evidence and Revisit. Cite exact
+files in backticks under Where and Tests. Give an ADR Alternatives and
+Consequences. Separate the requester from the person or agent choosing a
+default. Preserve the reason here. Record missing historical facts as unknown
+with evidence. Keep private details out. To replace a rule mark the old entry
+superseded and add Supersedes with its ID to the new record.
+
+Run `python3 .repo/decisions.py index`. On committed work run
+`python3 .repo/decisions.py check --base <target>`. For code implementing
+a recorded choice use a commit body line `Decision: DEC-NNNN` matching its
+files. For a non-policy edit use `Decision-unchanged: path | specific reason`
+per file. Renew after later edits. Run `python3 .repo/decisions.py audit` for
+unattributed choices and files that still lack evidence.

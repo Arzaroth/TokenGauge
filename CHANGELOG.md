@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name for a frame.
 - Pinning opencode Go works in every frontend. The bar shows its percentage,
   its star stays filled, the TUI opens on it, and its row gets its icon and
-  dashboard links. Switching it off in the tray removes its reading.
+  dashboard links, including a pin saved by an earlier version. Switching it
+  off in the tray removes its reading.
 
 ## [0.67.0] - 2026-12-18
 

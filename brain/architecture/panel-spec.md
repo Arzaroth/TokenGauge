@@ -28,6 +28,7 @@ other window only when the preferred reading is absent. Zero counts.
 A pin takes priority, even for Local or an enabled provider with an error.
 The pin is a provider id. Each row's `provider` is its display label, which
 differs for opencode (`opencode Go`), so frontends match and send `rows[].id`.
+A pin saved as a label by an earlier version loads as its id.
 Disabling the pinned provider restores automatic selection. Browsing rows
 changes only the panel selection. Use `errors[].display` for the formatted
 message and keep `message` for older clients.

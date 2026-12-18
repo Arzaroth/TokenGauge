@@ -93,6 +93,19 @@ impl AppState {
         }
     }
 
+    pub(crate) fn select_initial_provider(&mut self) {
+        if let Some(provider) = self.initial_provider.take() {
+            let lower = provider.to_lowercase();
+            if let Some(idx) = self
+                .rows
+                .iter()
+                .position(|r| r.provider.to_lowercase() == lower)
+            {
+                self.active_tab = idx;
+            }
+        }
+    }
+
     fn clamp_active_tab(&mut self) {
         if self.rows.is_empty() {
             self.active_tab = 0;
@@ -421,17 +434,7 @@ impl App {
         if let Overlay::Sync(sync) = &mut self.state.overlay {
             sync.reload();
         }
-        if let Some(provider) = self.state.initial_provider.take() {
-            let lower = provider.to_lowercase();
-            if let Some(idx) = self
-                .state
-                .rows
-                .iter()
-                .position(|r| r.provider.to_lowercase() == lower)
-            {
-                self.state.active_tab = idx;
-            }
-        }
+        self.state.select_initial_provider();
         self.state.clamp_active_tab();
         self.state.last_refresh = Instant::now();
     }

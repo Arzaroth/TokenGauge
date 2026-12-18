@@ -34,5 +34,5 @@ first. Shown next to each reset on every frontend, as a badge resolved in
 
 ## Sources
 
-- `crates/tokengauge-core/src/pace.rs` (`UsagePace`, `PaceStage`, `badge`, `EARLY_FRACTION`)
-- `crates/tokengauge-core/src/panel.rs` (`Tone::for_pace`, limit rows)
+- [`crates/tokengauge-core/src/pace.rs`](../../crates/tokengauge-core/src/pace.rs) (`UsagePace`, `PaceStage`, `badge`, `EARLY_FRACTION`)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`Tone::for_pace`, limit rows)

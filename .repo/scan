@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec mise x betterleaks@1.10.1 actionlint@1.7.12 zizmor@1.33.1 trivy@0.77.0 pipx:semgrep@1.189.0 -- python3 .repo/security.py "$@"

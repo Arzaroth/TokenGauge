@@ -469,8 +469,8 @@ past the printed hours leaves them out again; an adoption moves the record
 ## Sources
 
 - `crates/tokengauge-core/src/sync/{mod,contribution,fleet,hour,crypto,transport,s3,run,report,store,config}.rs` (`adopt`, `settle_adoptions`, `drop_vanished`, `store::lock`, `merge_local`, `KeySet`, `left_out`, `release_left_out`, `LeftOut`, `session_prints`, `PrintSet`)
-- `crates/tokengauge-core/src/window_history.rs` (`SharedWindows`, `WindowHistory::fold`, `record`, `refresh_fleet_view`)
-- `crates/tokengauge-core/src/fetch.rs` (`native_costs`), `crates/tokengauge-core/src/cost/mod.rs` (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)
-- `crates/tokengauge-core/src/device.rs`, `crates/tokengauge-core/src/doctor.rs`, `crates/tokengauge-core/src/statefiles.rs` (`redo_backfill`)
-- `crates/tokengauge-waybar/src/sync_cli.rs`, `crates/tokengauge-tui/src/sync_view.rs`
-- `crates/tokengauge-core/tests/fleet_sync.rs`
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `record`, `refresh_fleet_view`)
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`native_costs`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)
+- [`crates/tokengauge-core/src/device.rs`](../../crates/tokengauge-core/src/device.rs), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`redo_backfill`)
+- [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs)
+- [`crates/tokengauge-core/tests/fleet_sync.rs`](../../crates/tokengauge-core/tests/fleet_sync.rs)

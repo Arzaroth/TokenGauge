@@ -16,5 +16,5 @@ Set `window = "terminal"` to use the regular terminal. The
 
 ## Sources
 
-- `crates/tokengauge-core/src/launch.rs`, `crates/tokengauge-core/src/config.rs`
-- `crates/tokengauge-waybar/src/main.rs`, `crates/tokengauge-waybar/tests/e2e.rs`
+- [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs)
+- [`crates/tokengauge-waybar/src/main.rs`](../../crates/tokengauge-waybar/src/main.rs), [`crates/tokengauge-waybar/tests/e2e.rs`](../../crates/tokengauge-waybar/tests/e2e.rs)

@@ -6,7 +6,7 @@ and the two contracts with [remuda](https://github.com/Arzaroth/remuda): the
 remuda reads back). The decision and its rejected alternatives are
 [0003 in ../decisions.md](../decisions.md#0003-credentials-under-a-provider);
 the user view is [../features/several-plans.md](../features/several-plans.md).
-Regression rules live in `CLAUDE.md` ("A credential is where the tool put it"
+Regression rules live in `GUIDE.md` ("A credential is where the tool put it"
 and "A provider holds several credentials").
 
 ## Live credential sources
@@ -200,8 +200,8 @@ test config turns the store off (`CredentialsConfig::off()`, or
 
 ## Sources
 
-- `crates/tokengauge-core/src/credentials.rs` (`StoreReader`, `key_login`, store walk, permission checks)
-- `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META[].store`, `provider_auth_status`)
+- [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, store walk, permission checks)
+- [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META[].store`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)
-- `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/src/rows.rs`, `crates/tokengauge-core/src/payload.rs`
-- `crates/tokengauge-core/src/snapshot.rs` (`CacheMeta.credentials`), `crates/tokengauge-core/src/doctor.rs`
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs), [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs)
+- [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`CacheMeta.credentials`), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs)

@@ -2,7 +2,7 @@
 
 The abstraction that keeps six frontends in agreement: the whole panel is
 resolved once, in `crates/tokengauge-core/src/panel.rs`, and every frontend only
-draws it. The parity rule this serves is the first hard rule in `CLAUDE.md`
+draws it. The parity rule this serves is the first hard rule in `GUIDE.md`
 ("Frontend parity"); the per-frontend side is [frontends.md](frontends.md).
 
 ## Overview
@@ -124,8 +124,8 @@ its title, which is what makes that safe.
 
 ## Sources
 
-- `crates/tokengauge-core/src/panel.rs` (`panel_spec`, `SECTION_IDS`, `SectionKind`, `Tone`, `refresh_hint`, `bar_tooltip`, `segment_cells`, `tests`)
-- `crates/tokengauge-core/src/rows.rs` (`ProviderRow`), `crates/tokengauge-core/src/fmt.rs`, `crates/tokengauge-core/src/theme.rs`
-- `crates/tokengauge-core/src/config.rs` (`PanelConfig`)
-- `crates/tokengauge-waybar/src/snapshot.rs` (`json_snapshot`), `crates/tokengauge-waybar/src/render.rs`
-- `gnome/tokengauge@arzaroth.github.io/panel.ts` (the hand-declared `--json` contract)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`panel_spec`, `SECTION_IDS`, `SectionKind`, `Tone`, `refresh_hint`, `bar_tooltip`, `segment_cells`, `tests`)
+- [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs) (`ProviderRow`), [`crates/tokengauge-core/src/fmt.rs`](../../crates/tokengauge-core/src/fmt.rs), [`crates/tokengauge-core/src/theme.rs`](../../crates/tokengauge-core/src/theme.rs)
+- [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`PanelConfig`)
+- [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs) (`json_snapshot`), [`crates/tokengauge-waybar/src/render.rs`](../../crates/tokengauge-waybar/src/render.rs)
+- [`gnome/tokengauge@arzaroth.github.io/panel.ts`](../../gnome/tokengauge@arzaroth.github.io/panel.ts) (the hand-declared `--json` contract)

@@ -20,6 +20,6 @@ Back to the root map: [../BRAIN.md](../BRAIN.md).
 
 - Each file stands alone but cites real source paths so you can jump to code.
 - The regression rules, each with the incident behind it, stay in the repo's
-  `CLAUDE.md`; these docs describe the mechanism and link there.
+  `GUIDE.md`; these docs describe the mechanism and link there.
 - Product features (providers, several plans, history, sync, pace...) live in
   [../features/](../features/index.md); this folder is the plumbing under them.

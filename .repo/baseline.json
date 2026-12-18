@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "files": {
+    ".claude/skills/brain/SKILL.md": "15d7d0a65f1304f56c72d50e7d83e79d1921f72960ae7e9abaa080004298d44e",
+    ".claude/skills/feature-treatment/SKILL.md": "1f4931c3413241a5f323e27fdd629958caedfabe4601b38db52395f301c80903",
+    ".github/workflows/baseline.yml": "936744e7e1f2444c138a9cd1ef0313ffc1a74e9ce244fcef46705c9543f4ed07",
+    ".repo/brain.py": "1ba97ca090c1ced2cabf1a72288159d7803f18e7fa2e1ae3446b41cf566f5c9d",
+    ".repo/decisions.py": "53e1ce2149cb5ce82a5ee004d7d83ec99d90e48ff12ab0d67029299ee65f8347",
+    ".repo/scan": "36f2ba68e94e1506e0c0e10ae32975f6f758ef41ffd4577de396de406c8845cf",
+    ".repo/security.py": "9c7122990b63bd981e39ae82ea6a22a2a8fc8b8547b71b7666c82bac079e84d9",
+    ".repo/semgrep.yml": "cc90f85e75f395904eb8234d398ac0d1d18bd859dc6102c8ecef625c205bcf15",
+    ".repo/stack.py": "53dade8550f9241098b3b8f4cb27735cec39f55d45352c48f8d588bdae440f8a",
+    "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+    "mise-tasks/audit": "4eb5b774ed742442c2171bf7066bfd34a7e9a19e30844d148d4a0d741c5abcd1",
+    "mise-tasks/check": "cf555fae3f79c8bc92dc40ac8821b39051a0b509f04c8a88ad9bc760e2ec502a",
+    "mise-tasks/gate": "44d2de5165b48cde85f3f9c262e449a9492fb5bfcf9d67f6865176e252e66c7c",
+    "mise-tasks/why": "62880a790cab2b060bfc0e7b6872411a252f7409aa0f87f0a3dedda94bf77ec0"
+  },
+  "executable": [
+    ".repo/scan",
+    "mise-tasks/audit",
+    "mise-tasks/check",
+    "mise-tasks/gate",
+    "mise-tasks/why"
+  ]
+}

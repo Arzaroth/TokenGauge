@@ -4,3 +4,5 @@ build/
 node_modules/
 *.shell-extension.zip
 /dist/
+
+*.profraw

@@ -1220,6 +1220,80 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn the_panel_keeps_usable_rows_beside_sanitized_errors() {
+        in_english(|| {
+            let mut state = AppState::new("snapshot.json".into());
+            state.last_error = Some("Cannot read snapshot".into());
+            let empty = screen(|frame| draw(frame, &mut state, false));
+            assert!(empty.contains("Cannot read snapshot"));
+
+            state.last_error = None;
+            state.errors.push(tokengauge_core::ProviderFetchError {
+                provider: "codex".into(),
+                message: "Unavailable".into(),
+                raw: "internal details".into(),
+                credential: None,
+                active: false,
+                account_digest: None,
+            });
+            let failed = screen(|frame| draw(frame, &mut state, false));
+            assert!(failed.contains("Errors only - no usable provider data"));
+            assert!(failed.contains("codex: Unavailable"));
+            assert!(!failed.contains("internal details"));
+
+            state.rows.push(provider_with_sync_note());
+            let partial = screen(|frame| draw(frame, &mut state, true));
+            assert!(partial.contains(" 1 provider "));
+            assert!(partial.contains("claude  31%"));
+            assert!(partial.contains("codex: Unavailable"));
+            assert!(partial.contains("Full details: snapshot.json"));
+            assert!(!partial.contains("internal details"));
+            assert!(!partial.contains("Errors only"));
+        });
+    }
+
+    #[test]
+    fn overview_needs_two_providers_and_gives_way_to_detail() {
+        in_english(|| {
+            let mut state = AppState::new(std::path::PathBuf::new());
+            state.panel.overview = true;
+            state.rows.push(provider_with_sync_note());
+            state.rows[0].plan_label = Some("first plan".into());
+            let single = screen(|frame| render_body(frame, frame.area(), &mut state));
+            assert!(single.contains("Providers"));
+            assert!(!single.contains("Overview"));
+
+            let mut other = provider_with_sync_note();
+            other.provider = "codex".into();
+            other.plan_label = Some("second plan".into());
+            other.session_used = Some(74);
+            state.rows.push(other);
+            state.active_tab = 1;
+            let overview = screen(|frame| render_body(frame, frame.area(), &mut state));
+            assert!(overview.contains("Overview"));
+            assert!(overview.contains("first plan"));
+            assert!(overview.contains("second plan"));
+            assert!(!overview.contains("Providers"));
+
+            state.panel.overview = false;
+            let detail = screen(|frame| render_body(frame, frame.area(), &mut state));
+            assert!(detail.contains("Providers"));
+            assert!(detail.contains("codex  74%"));
+            assert!(detail.contains("second plan"));
+            assert!(!detail.contains("first plan"));
+            assert!(!detail.contains("Overview"));
+            let active = screen(|frame| render_detail(frame, frame.area(), &mut state));
+            assert!(active.contains("74%"), "{active}");
+            assert!(!active.contains("31%"));
+
+            state.active_tab = 0;
+            let first = screen(|frame| render_detail(frame, frame.area(), &mut state));
+            assert!(first.contains("31%"), "{first}");
+            assert!(!first.contains("74%"));
+        });
+    }
+
     fn provider_with_sync_note() -> ProviderRow {
         let cost: tokengauge_core::CostInfo = serde_json::from_value(serde_json::json!({
             "today_usd": 1.0,

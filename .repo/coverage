@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+args=(--locked --workspace --all-features --summary-only)
+case $(uname -s) in
+    Linux) args+=(--fail-under-lines 88) ;;
+    MINGW*|MSYS*|CYGWIN*|Windows*) args+=(--exclude tokengauge-waybar) ;;
+esac
+cargo llvm-cov "${args[@]}"

@@ -71,7 +71,7 @@ is the list.
 
 ## Sources
 
-- `crates/tokengauge-core/src/remuda.rs` (`status`, tests)
-- `crates/tokengauge-core/src/launch.rs` (`remuda_binary`)
-- `crates/tokengauge-waybar/src/snapshot.rs` (`json_snapshot`), `crates/tokengauge-waybar/src/daemon.rs`, `crates/tokengauge-waybar/tests/e2e.rs`
-- `crates/tokengauge-core/src/panel.rs` (`tests::every_frontend_with_a_header_offers_remuda_while_it_serves`)
+- [`crates/tokengauge-core/src/remuda.rs`](../../crates/tokengauge-core/src/remuda.rs) (`status`, tests)
+- [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs) (`remuda_binary`)
+- [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs) (`json_snapshot`), [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs), [`crates/tokengauge-waybar/tests/e2e.rs`](../../crates/tokengauge-waybar/tests/e2e.rs)
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`tests::every_frontend_with_a_header_offers_remuda_while_it_serves`)

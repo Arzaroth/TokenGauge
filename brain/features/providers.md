@@ -150,7 +150,7 @@ Notes:
 
 ## Sources
 
-- `crates/tokengauge-core/src/providers.rs` (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
+- [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax}.rs`
-- `crates/tokengauge-core/src/provider.rs`, `crates/tokengauge-core/src/config.rs` (`ProvidersConfig`)
+- [`crates/tokengauge-core/src/provider.rs`](../../crates/tokengauge-core/src/provider.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`ProvidersConfig`)
 - Inferfolio's `src/brands.rs` and `assets/providers/`

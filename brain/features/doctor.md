@@ -24,5 +24,5 @@ failed. Secrets (S3 keys, tokens) are redacted.
 
 ## Sources
 
-- `crates/tokengauge-core/src/doctor.rs`, `crates/tokengauge-waybar/src/doctor.rs`
-- `crates/tokengauge-core/src/providers.rs` (`provider_auth_status`), `crates/tokengauge-core/src/credentials.rs`
+- [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-waybar/src/doctor.rs`](../../crates/tokengauge-waybar/src/doctor.rs)
+- [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`provider_auth_status`), [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs)

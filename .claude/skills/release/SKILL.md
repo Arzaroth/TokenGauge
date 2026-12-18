@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a TokenGauge release, the whole shebang - docs sweep (CHANGELOG, README, THIRD-PARTY.md, CLAUDE.md, brain/), version bump across the four crates, three frontend manifests and the panel fixture, full local gate, [master] chore(release) commit, annotated vX.Y.Z tag, push, then watch the Release workflow until the GitHub release has its assets. Use when the user says "cut a release", "release 0.36.0", "ship a version", or "the whole release shebang" in this repository.
+description: Cut a TokenGauge release, the whole shebang - docs sweep (CHANGELOG, README, THIRD-PARTY.md, GUIDE.md, brain/), version bump across the four crates, three frontend manifests and the panel fixture, full local gate, [master] chore(release) commit, annotated vX.Y.Z tag, push, then watch the Release workflow until the GitHub release has its assets. Use when the user says "cut a release", "release 0.36.0", "ship a version", or "the whole release shebang" in this repository.
 ---
 
 # Cutting a TokenGauge release
@@ -44,7 +44,7 @@ knowing every file the version lives in and what CI does with the tag.
 - **`THIRD-PARTY.md`**: `git diff v<last>..HEAD -- Cargo.toml '*/Cargo.toml' package.json`.
   A new dependency whose code or protocol we took from a project gets credited
   there; a dropped one comes out.
-- **`CLAUDE.md` / `brain/`**: run the `brain` skill's audit scoped to what the
+- **`GUIDE.md` / `brain/`**: run the `brain` skill's audit scoped to what the
   release touched.
 - Commit anything here as its own layer, `[master] docs(release): ...`, before
   the bump.
@@ -77,10 +77,9 @@ body and falls back to auto-generated notes (with only a warning) if it misses.
 
 ## 4. Gate (all green before the commit)
 
-CI runs only on `pull_request`, so nothing checks the release commit after it
-is pushed straight to master: this gate is the only one it gets. It is the set
-CI's `build` and `frontends` jobs run (`build-windows` and `build-macos` cover
-what Linux cannot compile):
+Run the build and frontend checks on Linux before committing. The next step
+checks the committed changes before tagging. Windows and macOS have separate
+build jobs.
 
 ```bash
 cargo build --workspace
@@ -108,10 +107,17 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 ## 5. Commit, tag, push
 
 ```bash
-git commit -am "[master] chore(release): x.y.z" -m "<body>"
-git tag -a vx.y.z -m vx.y.z
+git commit -am "[master] chore(release): x.y.z" -m "<body>" || exit 1
+BASE_REF=origin/master mise run gate || exit 1
+git tag -a vx.y.z -m vx.y.z || exit 1
 git push origin master --follow-tags
 ```
+
+If the gate fails, leave the release commit untagged and unpushed. Fix the
+failure, commit any correction as a new layer, and rerun the gate on the
+clean tree. For a transient failure, retry the same commit. Resume at the
+tag command only after the gate passes. If the tag already exists, stop
+and verify its target before continuing. Never move a published tag.
 
 The body is two or three short paragraphs of prose on what the release is
 about - the theme, not a copy of the changelog - plus any note for the next

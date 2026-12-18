@@ -22,6 +22,6 @@ button every desktop frontend shows. The machinery is selvedge; see
 
 ## Sources
 
-- `crates/tokengauge-core/src/project.rs`, `crates/tokengauge-core/src/statefiles.rs` (`update_status_path`)
-- `crates/tokengauge-waybar/src/main.rs` (`--update`, `--check-update`, `--install-frontend`), `crates/tokengauge-waybar/src/daemon.rs`
-- `crates/tokengauge-tray/src/main.rs`, `scripts/update.sh`
+- [`crates/tokengauge-core/src/project.rs`](../../crates/tokengauge-core/src/project.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`update_status_path`)
+- [`crates/tokengauge-waybar/src/main.rs`](../../crates/tokengauge-waybar/src/main.rs) (`--update`, `--check-update`, `--install-frontend`), [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs)
+- [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs), [`scripts/update.sh`](../../scripts/update.sh)

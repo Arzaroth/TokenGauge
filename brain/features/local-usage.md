@@ -21,6 +21,6 @@ the same self-hosted calls again.
 
 ## Sources
 
-- `crates/tokengauge-core/src/cost/local.rs`, `crates/tokengauge-core/src/cost/codex_cli.rs`
-- `crates/tokengauge-core/src/fetch.rs`, `crates/tokengauge-core/src/statefiles.rs`
-- `crates/tokengauge-core/src/sync/bundle.rs`, `crates/tokengauge-core/src/panel.rs`
+- [`crates/tokengauge-core/src/cost/local.rs`](../../crates/tokengauge-core/src/cost/local.rs), [`crates/tokengauge-core/src/cost/codex_cli.rs`](../../crates/tokengauge-core/src/cost/codex_cli.rs)
+- [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs)
+- [`crates/tokengauge-core/src/sync/bundle.rs`](../../crates/tokengauge-core/src/sync/bundle.rs), [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs)

@@ -88,6 +88,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- `crates/tokengauge-core/src/window_history.rs` (`record`, `Trail`, `burn`, `fold`, `SharedWindows`)
-- `crates/tokengauge-core/src/snapshot.rs` (`write_cache_full`)
-- `crates/tokengauge-core/src/payload.rs` (`UsageWindow.burn`, `Burn`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`)
+- [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
+- [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

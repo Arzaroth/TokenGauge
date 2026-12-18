@@ -75,7 +75,7 @@ excluded providers. Other providers lack per-call events for sync.
 
 ## Sources
 
-- `crates/tokengauge-core/src/sync/report.rs`, `crates/tokengauge-core/src/panel.rs` (`tokens_by_device`, the Sync row)
-- `crates/tokengauge-core/src/sync/run.rs` (`refresh`, `gaps_error`), `crates/tokengauge-core/src/cost/mod.rs` (`TranscriptRead`)
-- `crates/tokengauge-waybar/src/sync_cli.rs`, `crates/tokengauge-tui/src/sync_view.rs`, `crates/tokengauge-core/src/launch.rs`
-- `crates/tokengauge-core/src/sync/config.rs` (`[sync]`, `[sync.providers]`, `[sync.dir]`, `[sync.s3]`)
+- [`crates/tokengauge-core/src/sync/report.rs`](../../crates/tokengauge-core/src/sync/report.rs), [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`tokens_by_device`, the Sync row)
+- [`crates/tokengauge-core/src/sync/run.rs`](../../crates/tokengauge-core/src/sync/run.rs) (`refresh`, `gaps_error`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`TranscriptRead`)
+- [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs), [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs)
+- [`crates/tokengauge-core/src/sync/config.rs`](../../crates/tokengauge-core/src/sync/config.rs) (`[sync]`, `[sync.providers]`, `[sync.dir]`, `[sync.s3]`)

@@ -1,15 +1,20 @@
 # Operations
 
-How TokenGauge is built, tested, installed, released and run. There is no task
-runner: cargo, pnpm and the scripts in `scripts/` are the interface.
+How TokenGauge is built, tested, installed, released and run.
 
 ## The gate
+
+Install the frontend dependencies with `pnpm install --frozen-lockfile`.
+Use `mise run check` while editing. Run `BASE_REF=origin/master mise run gate`
+on committed work with full Git history. It runs the checks, Rust tests with
+coverage, documentation checks and security scans against the merge base.
+Linux also runs the desktop build and frontend harnesses and enforces the
+coverage floor. Run `mise run audit` for the full security and documentation audit.
 
 The workspace pins Inferfolio and Selvedge by Git release tag. Keep the
 resolved commits in `Cargo.lock` when updating either library.
 
-What CI's `build` and `frontends` jobs run (and the `release` skill runs locally,
-since nothing checks a release commit on master):
+The Linux build and frontend jobs include these commands.
 
 ```bash
 cargo build --workspace
@@ -35,7 +40,7 @@ the frontend manifests as JSON.
   code), validate the MSI and package the app unsigned. To clippy the tray on
   Linux, temporarily lift its target-gated dependency header and swap the three
   `cfg` attributes in `main.rs` for `#[cfg(all())]` / `#[cfg(any())]`, then revert
-  (recipe in `CLAUDE.md`, Conventions).
+  (recipe in `GUIDE.md`, Conventions).
 - Not enforced: `tests/gnome/shell/run.sh --live` at `--gnome 45` and 51 after a
   GNOME popup layout change; `cargo test -- --ignored agrees_with_ccusage_on_real_transcripts`
   after a reader change; `scripts/coverage.sh`. See
@@ -73,7 +78,8 @@ the frontend manifests as JSON.
 The `release` skill (`.claude/skills/release/SKILL.md`) is the procedure: docs
 sweep, version bump in the four crate `Cargo.toml`s, `Cargo.lock`, the GNOME
 (`version-name`), Omarchy and Plasma manifests and `tests/qml/fixtures/panel.json`,
-the gate, `[master] chore(release): x.y.z`, annotated `vx.y.z` tag, push, then
+the pre-commit build checks, `[master] chore(release): x.y.z`, the full
+`BASE_REF=origin/master mise run gate`, annotated `vx.y.z` tag, push, then
 watch `release.yml` until the GitHub release has its assets (seven archives and
 installers, six Linux packages, the PKGBUILD bundle, `SHA256SUMS`, and once the
 key is committed the signatures and the public key). A pull request touching the
@@ -81,8 +87,8 @@ release or the packaging rehearses all of it without publishing. `CHANGELOG.md`
 is the source of the release notes: the workflow extracts the `## [x.y.z]`
 section. Pre-1.0: minor for a user-facing change, patch for fixes.
 
-Feature branches go through the `feature-treatment` skill (rebase, multi-agent
-review, brain update, gate, PR via `babysit-pr`, release, worktree removal).
+Feature branches follow `feature-treatment` for brain updates, the gate and
+local OCR before PR review. Use `babysit-pr` for checks and feedback.
 `gh` always needs `-R Arzaroth/TokenGauge` (an `upstream` fork remote exists).
 
 ## Upstream watching

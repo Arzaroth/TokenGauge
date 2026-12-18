@@ -2,7 +2,7 @@
 
 The six surfaces that draw the gauge, and what each is built with. Everything a
 user reads comes from [panel-spec.md](panel-spec.md); a frontend owns only
-chrome. The hard rule is in `CLAUDE.md` ("Frontend parity"): a user-facing
+chrome. The hard rule is in `GUIDE.md` ("Frontend parity"): a user-facing
 feature lands on all six or it is not done.
 
 | Surface | Where | Toolkit | Gets its data |
@@ -91,10 +91,10 @@ keeps the standard terminal launch path.
 
 ## Sources
 
-- `crates/tokengauge-waybar/src/{main,render,snapshot,daemon,table}.rs`, `crates/tokengauge-core/src/term.rs`
+- `crates/tokengauge-waybar/src/{main,render,snapshot,daemon,table}.rs`, [`crates/tokengauge-core/src/term.rs`](../../crates/tokengauge-core/src/term.rs)
 - `crates/tokengauge-tui/src/{app,ui,history_view,sync_view,refresh}.rs`
-- `crates/tokengauge-tray/src/main.rs`
+- [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs)
 - `plasma/org.tokengauge.plasmoid/contents/ui/{main,Service,FullRep,CompactRep,ConfigGeneral}.qml`
 - `gnome/tokengauge@arzaroth.github.io/{extension,panel,widgets,prefs,util}.ts`
-- `omarchy/arzaroth.tokengauge/{Usage,Panel}.qml`, `omarchy/arzaroth.tokengauge/manifest.json`
-- `crates/tokengauge-core/src/launch.rs`, `crates/tokengauge-core/src/project.rs` (frontend declarations), `scripts/build.sh`
+- `omarchy/arzaroth.tokengauge/{Usage,Panel}.qml`, [`omarchy/arzaroth.tokengauge/manifest.json`](../../omarchy/arzaroth.tokengauge/manifest.json)
+- [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs), [`crates/tokengauge-core/src/project.rs`](../../crates/tokengauge-core/src/project.rs) (frontend declarations), [`scripts/build.sh`](../../scripts/build.sh)

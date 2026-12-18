@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shallow=$(git rev-parse --is-shallow-repository)
+if [[ $shallow == true ]]; then
+    echo "Fetch full history before running the gate with git fetch --unshallow." >&2
+    exit 1
+fi
+changes=$(git status --porcelain --untracked-files=normal)
+if [[ -n $changes ]]; then
+    echo "Commit changes before running the gate. Use mise run check while editing." >&2
+    exit 1
+fi
+base=${BASE_REF:-$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || true)}
+if [[ -z "$base" ]] || ! base=$(git merge-base "$base" HEAD 2>/dev/null); then
+    echo "Fetch the PR target branch and set BASE_REF to its remote-tracking ref, for example origin/master." >&2
+    exit 1
+fi
+if [[ $base == "$(git rev-parse HEAD)" ]]; then
+    echo "There are no branch changes to check. Set BASE_REF to the intended upstream base or use mise run audit." >&2
+    exit 1
+fi
+python3 .repo/decisions.py check --base "$base"
+mise run check
+.repo/test
+python3 .repo/brain.py --base "$base"
+.repo/scan --base "$base"

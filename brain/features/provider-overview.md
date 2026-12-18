@@ -18,6 +18,6 @@ and [session launch](session-launch.md).
 
 ## Sources
 
-- `crates/tokengauge-core/src/panel.rs`, `crates/tokengauge-core/src/config.rs`
-- `crates/tokengauge-waybar/src/render.rs`, `crates/tokengauge-tui/src/app.rs`
-- `tests/gnome/extension.test.mjs`, `tests/qml/omarchy.qml`, `tests/qml/plasma.qml`
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs)
+- [`crates/tokengauge-waybar/src/render.rs`](../../crates/tokengauge-waybar/src/render.rs), [`crates/tokengauge-tui/src/app.rs`](../../crates/tokengauge-tui/src/app.rs)
+- [`tests/gnome/extension.test.mjs`](../../tests/gnome/extension.test.mjs), [`tests/qml/omarchy.qml`](../../tests/qml/omarchy.qml), [`tests/qml/plasma.qml`](../../tests/qml/plasma.qml)

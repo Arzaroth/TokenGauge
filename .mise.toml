@@ -1,0 +1,5 @@
+[tools]
+rust = { version = "1.100.1", components = "clippy,rustfmt,llvm-tools" }
+"cargo:cargo-llvm-cov" = "0.9.1"
+node = "22.23.3"
+pnpm = "10.33.0"

@@ -4,6 +4,8 @@ Rust unit and integration tests, three harnesses that drive the frontends agains
 one recording of `--json`, and the source-grepping guards that hold the frontends
 to the panel spec. The gate itself is in [../operations.md](../operations.md).
 
+The [TUI tests](../../crates/tokengauge-tui/src/ui.rs) render synthetic provider rows and errors in memory. They check that the overview requires multiple providers and that raw errors stay out of the panel.
+
 ## Frontend harnesses
 
 `qmllint` and `tsc` only read the frontends; these run them, each against the
@@ -56,14 +58,38 @@ compiler can; the list is in [panel-spec.md](panel-spec.md#the-source-grepping-g
 ## Coverage
 
 `scripts/coverage.sh` runs `cargo llvm-cov` and ranks files by uncovered lines
-(`--html` for the browsable report). Local only, no CI floor. Process surfaces
+(`--html` for the browsable report). The Linux CI floor is 88% of Rust lines. Process surfaces
 (event loops, `main`, the daemon accept loop) stay uncovered on purpose; a logic
 file drifting down the list is the signal.
 
+## Branch checks
+
+Run `mise run check` during development. Run `mise run gate` on committed
+changes after fetching the target branch. If `origin/HEAD` is missing or points to the wrong target,
+set `BASE_REF` to the remote-tracking ref for the PR target branch. For a PR
+that targets `master` on `origin`, run
+`BASE_REF=origin/master mise run gate`. Run `pnpm install --frozen-lockfile` first. On Linux the gate builds and drives the GNOME and QML frontends. On Windows, the local Clippy and coverage commands exclude the Unix-only
+`tokengauge-waybar` crate. Windows and macOS tray checks stay in CI.
+CI and release builds use [the workspace toolchain](../../rust-toolchain.toml).
+Keep the local mise pin in sync with its channel. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
+
+The gate fails if the branch has no commits beyond the comparison base.
+On a fork, fetch the upstream target and set `BASE_REF` to that ref.
+For a full scan without a branch diff, use `mise run audit`.
+
+PRs check mapped contracts and compare security findings with the merge base.
+`mise run audit` checks the full history for secrets and the current tree for
+security issues. It also lists source changes since each mapped page was edited.
+Review those candidates against the tests before changing the documentation.
+
 ## Sources
 
-- `crates/tokengauge-waybar/tests/e2e.rs`, `crates/tokengauge-waybar/tests/fixtures/snapshot.json`
-- `tests/qml/{run.sh,plasma.qml,omarchy.qml,plasma-contract.qml,Check.qml}`, `tests/qml/fixtures/panel.json`
-- `tests/gnome/{run.sh,extension.test.mjs,widgets.test.mjs}`, `tests/gnome/shell/run.sh`
+[Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
+[coverage](../../.repo/coverage), [security workflow](../../.github/workflows/baseline.yml),
+[documentation checks](../../.repo/brain.py)
+
+- [`crates/tokengauge-waybar/tests/e2e.rs`](../../crates/tokengauge-waybar/tests/e2e.rs), [`crates/tokengauge-waybar/tests/fixtures/snapshot.json`](../../crates/tokengauge-waybar/tests/fixtures/snapshot.json)
+- `tests/qml/{run.sh,plasma.qml,omarchy.qml,plasma-contract.qml,Check.qml}`, [`tests/qml/fixtures/panel.json`](../../tests/qml/fixtures/panel.json)
+- `tests/gnome/{run.sh,extension.test.mjs,widgets.test.mjs}`, [`tests/gnome/shell/run.sh`](../../tests/gnome/shell/run.sh)
 - `crates/tokengauge-core/tests/{cost_fixture,fleet_sync,state_files}.rs`
-- `crates/tokengauge-core/src/panel.rs` (`tests`), `scripts/make-panel-fixture.sh`, `scripts/coverage.sh`
+- [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`tests`), [`scripts/make-panel-fixture.sh`](../../scripts/make-panel-fixture.sh), [`scripts/coverage.sh`](../../scripts/coverage.sh)

@@ -1,7 +1,7 @@
 # Distribution: binaries, updater, platforms
 
 How TokenGauge is named, packaged, installed and updated on Linux, macOS and
-Windows. The rules with their incidents are in `CLAUDE.md` ("The binary is
+Windows. The rules with their incidents are in `GUIDE.md` ("The binary is
 `tokengauge`", "The updater is a crate", "macOS is two LaunchAgents", "Windows
 installs itself three ways"). The release procedure is in
 [../operations.md](../operations.md).
@@ -96,13 +96,27 @@ Decision 0005 in [../decisions.md](../decisions.md). `scripts/package.sh` turns 
 
 ### The release workflow
 
-`release.yml` also runs on a pull request touching it or the packaging, as a
-rehearsal: everything a tag builds and checks, unsigned, published nowhere
-(`PUBLISH` false). Jobs: the four platform builds, `linux-packages`,
+A pull request changing [the toolchain](../../rust-toolchain.toml), packaging
+or `release.yml` rehearses the release. Each platform installs the toolchain
+from the checkout before adding cross-compilation targets. The rehearsal builds
+and verifies unsigned assets with `PUBLISH` false. It never publishes them.
+
+The workflow includes the four platform builds, `linux-packages`,
 `arch-packages`, `checksums` (signs, then writes `SHA256SUMS` over every asset),
 `verify` (checks the sums and signatures, installs each package on a clean image
 and runs `scripts/check-package.sh`, runs `install.sh` against the assets), and
 `publish`, which needs `verify` and runs only from a tag.
+
+The Arch build container and the verification jobs use Docker Official Images
+from Amazon ECR Public. The workflow pins the image index for each distribution.
+The Arch build and verification share one pin. To refresh a pin, compare the
+index digest for the tag on Docker Hub and ECR Public, check the Linux platforms
+and run the release rehearsal. Refresh Arch regularly to keep its keyring current.
+
+Before checking packages, `verify` reuses local images and pulls missing images
+up to three times, waiting 15 and 60 seconds between attempts. Only x86_64
+uses the Arch image. A failed final pull, signature check or package test
+blocks publication.
 
 Signing is on because `packaging/tokengauge.asc` is committed (from 0.49.0): a tag
 without `TOKENGAUGE_GPG_KEY` / `TOKENGAUGE_GPG_PASSPHRASE` refuses to publish. It
@@ -143,10 +157,10 @@ signs the `.rpm`s (`rpmsign`), each Arch package (`.sig`) and `SHA256SUMS`
 
 ## Sources
 
-- `crates/tokengauge-waybar/Cargo.toml`, `crates/tokengauge-core/src/project.rs`, `Cargo.toml` (shared libraries)
-- `crates/tokengauge-core/src/statefiles.rs` (`update_status_path`), `crates/tokengauge-waybar/src/daemon.rs` (`LAUNCHD_LABEL`)
-- `crates/tokengauge-core/src/config.rs` (`signal_daemon_reload`), `crates/tokengauge-core/src/launch.rs`
-- `scripts/{install.sh,install.ps1,update.sh,package-macos.sh,tokengauge-daemon.service}`, `packaging/windows/tokengauge.wxs`
-- `scripts/{package.sh,arch.sh,check-package.sh}`, `packaging/nfpm.yaml`, `packaging/arch/*/PKGBUILD`
-- `crates/tokengauge-waybar/src/snapshot.rs` (`upgraded_by`), `crates/tokengauge-waybar/tests/install.rs`
-- `.github/workflows/release.yml`, `.github/workflows/ci.yml`
+- [`crates/tokengauge-waybar/Cargo.toml`](../../crates/tokengauge-waybar/Cargo.toml), [`crates/tokengauge-core/src/project.rs`](../../crates/tokengauge-core/src/project.rs), `Cargo.toml` (shared libraries)
+- [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`update_status_path`), [`crates/tokengauge-waybar/src/daemon.rs`](../../crates/tokengauge-waybar/src/daemon.rs) (`LAUNCHD_LABEL`)
+- [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`signal_daemon_reload`), [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs)
+- `scripts/{install.sh,install.ps1,update.sh,package-macos.sh,tokengauge-daemon.service}`, [`packaging/windows/tokengauge.wxs`](../../packaging/windows/tokengauge.wxs)
+- `scripts/{package.sh,arch.sh,check-package.sh}`, [`packaging/nfpm.yaml`](../../packaging/nfpm.yaml), `packaging/arch/*/PKGBUILD`
+- [`crates/tokengauge-waybar/src/snapshot.rs`](../../crates/tokengauge-waybar/src/snapshot.rs) (`upgraded_by`), [`crates/tokengauge-waybar/tests/install.rs`](../../crates/tokengauge-waybar/tests/install.rs)
+- [`.github/workflows/release.yml`](../../.github/workflows/release.yml), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)

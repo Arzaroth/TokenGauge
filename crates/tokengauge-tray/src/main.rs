@@ -216,18 +216,17 @@ mod gui {
         fn publish(&mut self, rows: Vec<Row>, enabled: Vec<String>) {
             self.rows = rows;
             self.enabled = enabled;
+            let enabled = &self.enabled;
+            self.pending_providers
+                .retain(|(provider, on)| enabled.contains(provider) != *on);
             for (provider, on) in self.pending_providers.clone() {
                 self.apply_provider(&provider, on);
             }
         }
 
-        fn provider_saved(&mut self, provider: &str) {
-            if let Some(index) = self
-                .pending_providers
-                .iter()
-                .position(|(p, _)| p == provider)
-            {
-                self.pending_providers.remove(index);
+        fn provider_saved(&mut self, provider: &str, ok: bool) {
+            if !ok {
+                self.pending_providers.retain(|(p, _)| p != provider);
             }
         }
 
@@ -1801,7 +1800,7 @@ mod gui {
                         shared
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .provider_saved(&name);
+                            .provider_saved(&name, saved.is_ok());
                         saved
                     }
                     Action::SetPrimary(name) => {
@@ -1899,7 +1898,24 @@ mod gui {
             snap.publish(fetched(), both());
             assert_eq!(snap.enabled, ["claude"]);
             assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
-            snap.provider_saved("codex");
+            snap.provider_saved("codex", true);
+            snap.publish(fetched(), both());
+            assert_eq!(snap.enabled, ["claude"]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.publish(vec![row("Claude", Some(30))], vec!["claude".into()]);
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(30)));
+            snap.publish(fetched(), both());
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
+        }
+
+        #[test]
+        fn a_failed_provider_save_shows_the_saved_config_again() {
+            let fetched = || vec![row("Codex", Some(90)), row("Claude", Some(30))];
+            let both = || vec!["codex".to_string(), "claude".to_string()];
+            let mut snap = Snapshot::default();
+            snap.publish(fetched(), both());
+            snap.set_provider_enabled("codex", false);
+            snap.provider_saved("codex", false);
             snap.publish(fetched(), both());
             assert_eq!(tray_summary(&snap), ("Codex".into(), Some(90)));
         }

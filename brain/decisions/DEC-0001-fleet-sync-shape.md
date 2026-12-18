@@ -12,7 +12,7 @@
 
 **Why** The machines are rarely awake at the same time, so sync must be store-and-forward. Single-writer objects remove conflict resolution entirely, and every hard part of a sync service (hosting, auth, multi-tenancy, uptime) disappears with the service.
 
-**Where** `crates/tokengauge-core/src/sync/mod.rs` `crates/tokengauge-core/src/sync/contribution.rs#BucketKey` `crates/tokengauge-core/src/sync/contribution.rs#Contribution` `crates/tokengauge-core/src/sync/hour.rs#Hour` `crates/tokengauge-core/src/sync/fleet.rs#FleetStore.absorb` `crates/tokengauge-core/src/sync/fleet.rs#FleetStore.synthetic_events` `crates/tokengauge-core/src/sync/store.rs` `crates/tokengauge-core/src/sync/transport.rs#DirTransport` `crates/tokengauge-core/src/sync/run.rs#refresh`
+**Where** `crates/tokengauge-core/src/sync/mod.rs` `crates/tokengauge-core/src/sync/contribution.rs#BucketKey` `crates/tokengauge-core/src/sync/contribution.rs#Contribution` `crates/tokengauge-core/src/sync/hour.rs#Hour` `crates/tokengauge-core/src/sync/fleet.rs#FleetStore.absorb` `crates/tokengauge-core/src/sync/fleet.rs#FleetStore.synthetic_events` `crates/tokengauge-core/src/sync/store.rs` `crates/tokengauge-core/src/sync/transport.rs#DirTransport` `crates/tokengauge-core/src/sync/config.rs#SyncTransportKind` `crates/tokengauge-core/src/sync/run.rs#refresh`
 
 **Tests** `crates/tokengauge-core/tests/fleet_sync.rs` proves two devices meet through a folder, that absorbing one contribution twice does not double it, and that a peer's buckets reach the panel rows. `crates/tokengauge-core/src/sync/fleet.rs#events_inside_one_hour_fold_into_one_bucket` proves the hourly bucket.
 

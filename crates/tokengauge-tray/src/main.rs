@@ -212,6 +212,11 @@ mod gui {
             config.into_iter().chain(providers)
         }
 
+        fn publish(&mut self, rows: Vec<Row>, enabled: Vec<String>) {
+            self.rows = rows;
+            self.enabled = enabled;
+        }
+
         fn set_provider_enabled(&mut self, provider: &str, on: bool) {
             self.enabled.retain(|p| p != provider);
             if on {
@@ -1664,13 +1669,15 @@ mod gui {
             .map(|r| to_row(r, &history, &config))
             .collect();
         let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-        s.rows = rows;
-        s.enabled = config
-            .providers
-            .enabled_providers()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        s.publish(
+            rows,
+            config
+                .providers
+                .enabled_providers()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        );
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
         s.config_error = None;
@@ -1717,15 +1724,17 @@ mod gui {
                         .map(|r| to_row(r, &history, &config))
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.rows = rows;
+                    s.publish(
+                        rows,
+                        config
+                            .providers
+                            .enabled_providers()
+                            .into_iter()
+                            .map(str::to_string)
+                            .collect(),
+                    );
                     s.config_error = None;
                     s.errors = errors;
-                    s.enabled = config
-                        .providers
-                        .enabled_providers()
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect();
                     s.primary = config.waybar.primary.clone().unwrap_or_default();
                     s.panel = config.panel.clone();
                 }

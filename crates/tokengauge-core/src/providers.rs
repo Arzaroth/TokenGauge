@@ -462,6 +462,12 @@ pub fn provider_label(name: &str) -> &str {
     }
 }
 
+/// Whether a row's provider name, which is the display label, names the
+/// provider with this config id.
+pub fn same_provider(name: &str, id: &str) -> bool {
+    name.eq_ignore_ascii_case(id) || provider_label(id).eq_ignore_ascii_case(name)
+}
+
 /// The CLI a provider's credentials come from, if any. `None` means the
 /// provider authenticates with an API key / env var and needs no CLI.
 pub fn provider_cli_name(provider: &str) -> Option<&'static str> {
@@ -973,6 +979,16 @@ mod tests {
     fn provider_label_known_providers() {
         assert_eq!(provider_label("claude"), "Claude");
         assert_eq!(provider_label("codex"), "Codex");
+    }
+
+    #[test]
+    fn same_provider_matches_an_id_against_its_label() {
+        assert!(same_provider("opencode Go", "opencode"));
+        assert!(same_provider("Codex", "codex"));
+        assert!(same_provider("codex", "Codex"));
+        assert!(!same_provider("opencode Go", "codex"));
+        assert!(!same_provider("Claude", "opencode"));
+        assert!(same_provider("newcomer", "Newcomer"));
     }
 
     #[test]

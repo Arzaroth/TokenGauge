@@ -189,6 +189,8 @@ mod gui {
     struct Snapshot {
         rows: Vec<Row>,
         errors: Vec<String>,
+        config_error: Option<String>,
+        save_error: Option<String>,
         launch_error: Option<String>,
         launching: bool,
         fetching: bool,
@@ -201,6 +203,14 @@ mod gui {
         panel: PanelConfig,
         pending_overview: Option<bool>,
         overview_request: u64,
+    }
+
+    impl Snapshot {
+        fn visible_errors(&self, settings: bool, history: bool) -> impl Iterator<Item = &String> {
+            let config = self.config_error.as_ref().or(self.save_error.as_ref());
+            let providers = self.errors.iter().filter(move |_| !settings && !history);
+            config.into_iter().chain(providers)
+        }
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -589,8 +599,10 @@ mod gui {
                                 }
                             }
 
-                            if !self.settings_open && !self.history_open && !snap.errors.is_empty()
-                            {
+                            let mut errors = snap
+                                .visible_errors(self.settings_open, self.history_open)
+                                .peekable();
+                            if errors.peek().is_some() {
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(0x2a, 0x1e, 0x26))
                                     .stroke(egui::Stroke::new(1.0, RED))
@@ -599,7 +611,7 @@ mod gui {
                                     .show(ui, |ui| {
                                         ui.label(RichText::new(tr("Errors")).strong().color(RED));
                                         ui.add_space(4.0);
-                                        for e in &snap.errors {
+                                        for e in errors {
                                             ui.label(RichText::new(e).small().color(SUB));
                                         }
                                     });
@@ -1651,6 +1663,7 @@ mod gui {
             .collect();
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
+        s.config_error = None;
         s.errors = errors.iter().map(ToString::to_string).collect();
     }
 
@@ -1695,6 +1708,7 @@ mod gui {
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.rows = rows;
+                    s.config_error = None;
                     s.errors = errors;
                     s.enabled = config
                         .providers
@@ -1709,7 +1723,7 @@ mod gui {
                 // there's no console to see the failure otherwise.
                 Err(e) => {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.errors = vec![format!("config: {e}")];
+                    s.config_error = Some(format!("config: {e}"));
                 }
             }
 
@@ -1760,10 +1774,10 @@ mod gui {
                             #[cfg(unix)]
                             tokengauge_core::signal_daemon_reload();
                         }),
-                    Action::Refresh | Action::PanelOpened => Ok(()),
+                    Action::Refresh | Action::PanelOpened => continue,
                 };
+                let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some((overview, request)) = view {
-                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     if result.is_ok() {
                         s.panel.overview = overview;
                     }
@@ -1771,10 +1785,7 @@ mod gui {
                         s.pending_overview = None;
                     }
                 }
-                if let Err(e) = result {
-                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.errors = vec![format!("config: {e}")];
-                }
+                s.save_error = result.err().map(|e| format!("config: {e}"));
             }
         }
     }

@@ -945,7 +945,7 @@ mod gui {
                     for choice in
                         std::iter::once("highest").chain(snap.enabled.iter().map(String::as_str))
                     {
-                        let active = choice == current;
+                        let active = choice.eq_ignore_ascii_case(current);
                         let chip = egui::Button::new(
                             RichText::new(pin_label(choice)).strong().color(if active {
                                 DARK
@@ -1336,7 +1336,12 @@ mod gui {
             .rows
             .iter()
             .find(|r| r.provider.eq_ignore_ascii_case(&snap.primary));
-        if favorite.is_none() && snap.enabled.contains(&snap.primary) {
+        if favorite.is_none()
+            && snap
+                .enabled
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(&snap.primary))
+        {
             return (tokengauge_core::provider_label(&snap.primary).into(), None);
         }
         let Some(row) = favorite.or_else(|| snap.rows.iter().rev().max_by_key(|r| r.percent))

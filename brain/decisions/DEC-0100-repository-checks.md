@@ -18,6 +18,8 @@
 
 **Evidence** The [manifest](../../.repo/baseline.json) lists managed files. The [brain skill](../../.claude/skills/brain/SKILL.md) describes the evidence required for each rule.
 
+On 2026-12-18 the maintainer requested the [shared scanner fixes](https://github.com/Arzaroth/skills/commit/1671d75). Codex limited Semgrep reports to rule IDs and positions to avoid exposing matched secrets. Zizmor reports positions separately from comparison keys. Explicit step IDs distinguish moved commands across YAML formatting changes. Only default-branch audits populate the tool cache so PRs can reuse pinned tools without writing shared entries.
+
 **Revisit** When a project needs a permanent exception or the managed files move into a versioned package.
 
 **Alternatives** Maintaining scripts independently had already produced different validators. Loading the latest remote code on every run would make checks change without local review.

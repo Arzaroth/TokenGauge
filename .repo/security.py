@@ -25,7 +25,7 @@ def step_key(lines, index, indent, omit_id):
         if field_indent is None:
             field_indent = len(field) - len(field.lstrip())
         fields.append(field[field_indent:])
-    fields = [re.sub(rb"""^(['"])(id|name|uses|timeout-minutes)\1[ \t]*:""", rb"\2:", field) for field in fields]
+    fields = [re.sub(rb"""^(['"]?)(id|name|uses|timeout-minutes)\1[ \t]*:""", rb"\2:", field) for field in fields]
     if omit_id:
         return tuple(field for field in fields if not field.startswith(b"id:"))
     return next((field for field in fields if field.startswith(b"id:")), tuple(fields))
@@ -51,6 +51,12 @@ def workflow_lines(path, omit_id=False):
             if sequence:
                 content = step_key(lines, index, indent, omit_id)
             parents.append((indent, content))
+            if sequence and line[indent + 2:].strip():
+                first = line[indent + 2:].lstrip()
+                yield tuple(parents), line
+                if not first.startswith(b"#"):
+                    parents.append((len(line) - len(first), first))
+                continue
         yield tuple(parents), line
 
 
@@ -148,7 +154,8 @@ def reindented_steps(lines):
                 if len(nested) == 1 and step_id(parents) and relative.startswith(b"- "):
                     relative = b"  " + relative[2:]
                     nested += ((2, relative.lstrip()),)
-                candidates[parents[:index + 1], nested, relative].append(number)
+                ancestors = tuple(field for _, field in parents[:index + 1])
+                candidates[ancestors, nested, relative].append(number)
             break
     return candidates
 
@@ -289,7 +296,7 @@ def zizmor_key(root, path, loc, current=None, destination=None):
     return json.dumps(route, sort_keys=True), concrete["feature"]
 
 
-def findings(root, current=None, renames=None):
+def findings(root, current=None, renames=None, locations=None):
     workflows = root / ".github/workflows"
     files = sorted(
         str(f.relative_to(root)) for f in workflows.glob("*.y*ml")
@@ -331,7 +338,11 @@ def findings(root, current=None, renames=None):
                     if path not in files:
                         raise SystemExit("Unexpected zizmor workflow path")
                     destination = (renames or {}).get(path, path)
-                    yield (destination, finding["ident"], zizmor_key(root, path, loc, current, destination))
+                    key = (destination, finding["ident"], zizmor_key(root, path, loc, current, destination))
+                    if locations is not None:
+                        point = loc["concrete"]["location"]["start_point"]
+                        locations[key].append(f"{destination}:{point['row'] + 1}:{point['column'] + 1}")
+                    yield key
     output = subprocess.check_output([
         "trivy", "fs", "--config", "", "--ignorefile", "",
         "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
@@ -388,8 +399,14 @@ def compare(base):
         if base:
             renames = dict(git_renames(base, "HEAD"))
             before.update(findings(root, current, renames))
-        after = collections.Counter(findings(current))
-    return after - before, sum((after & before).values())
+        locations = collections.defaultdict(list)
+        after = collections.Counter(findings(current, locations=locations))
+    added = collections.Counter()
+    for key in (after - before).elements():
+        if key in locations:
+            key = (locations[key].pop(), *key[1:])
+        added[key] += 1
+    return added, sum((after & before).values())
 
 
 def introduced_by_merge(item):
@@ -444,6 +461,23 @@ def leak_history(base):
     return ranges
 
 
+def semgrep_report(report):
+    try:
+        results = json.loads(report.stdout)["results"]
+        if not isinstance(results, list):
+            raise ValueError
+        for item in results:
+            start = item["start"]
+            path = json.dumps(item["path"])
+            rule = json.dumps(item["check_id"])
+            print(f"{path}:{int(start['line'])}:{int(start['col'])} {rule}")
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit(f"Invalid Semgrep output (exit {report.returncode})") from None
+    if report.returncode and (report.returncode != 1 or not results):
+        print(f"Semgrep failed (exit {report.returncode})")
+    return bool(report.returncode or results)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
@@ -455,7 +489,7 @@ def main():
     base = git("merge-base", args.base, "HEAD") if args.base else None
     leaks = ["betterleaks", "git", "--redact", "--no-banner", "--report-path", "-",
              "--report-format", "json"]
-    semgrep = ["semgrep", "scan", "--config", ".repo/semgrep.yml", "--metrics=off",
+    semgrep = ["semgrep", "scan", "--json", "--config", ".repo/semgrep.yml", "--metrics=off",
                "--disable-version-check", "--x-ignore-semgrepignore-files", "--error", "--strict"]
     if base:
         semgrep.extend(["--baseline-commit", base])
@@ -463,7 +497,7 @@ def main():
     for revisions in leak_history(base):
         report = subprocess.run([*leaks, f"--log-opts={revisions}"], capture_output=True)
         failed |= leak_report(report, octopus="--min-parents=3" in revisions)
-    failed |= subprocess.run(semgrep).returncode != 0
+    failed |= semgrep_report(subprocess.run(semgrep, capture_output=True))
     added, existing = compare(base)
     for path, issue, detail in added.elements():
         suffix = f" ({detail})" if isinstance(detail, str) else ""

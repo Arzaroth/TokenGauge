@@ -5,7 +5,7 @@
 //! each under `<store>/<provider>/<name>.json`, beside a `<name>.meta.json`
 //! sidecar naming whose it is. This module reads that layout, refuses a store
 //! anyone else could read or plant tokens in, and finds which stored credential
-//! the live login is. Decision 0003 in `brain/decisions.md` is the contract,
+//! the live login is. Decision DEC-0003 in `brain/decisions/` is the contract,
 //! detailed in `brain/architecture/credentials.md`; remuda's side of it is
 //! `brain/architecture/store.md` in the remuda repository.
 //!

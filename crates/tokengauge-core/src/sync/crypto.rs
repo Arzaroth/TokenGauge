@@ -1,7 +1,7 @@
 //! The sealed envelope a contribution travels in, and the key that opens it.
 //!
 //! One symmetric key per fleet, copied between the user's own machines the way
-//! a Syncthing device id is. See decision 0002 in `brain/decisions.md` for
+//! a Syncthing device id is. See decision DEC-0002 in `brain/decisions/` for
 //! what that buys and, more importantly, what it does not: there is no
 //! revocation.
 

@@ -68,17 +68,15 @@ pub(crate) fn bar_blocks(percent: u8) -> String {
 }
 
 pub(crate) fn resolved_selection_key<'a>(
-    config: &TokenGaugeConfig,
+    config: &'a TokenGaugeConfig,
     rows: &'a [ProviderRow],
     errors: &'a [ProviderFetchError],
 ) -> Option<&'a str> {
-    let favorite = config.waybar.primary.as_deref().and_then(|pin| {
-        rows.iter()
-            .map(|r| r.provider.as_str())
-            .chain(errors.iter().map(|e| e.provider.as_str()))
-            .find(|id| id.eq_ignore_ascii_case(pin))
-    });
-    favorite
+    config
+        .waybar
+        .primary
+        .as_deref()
+        .filter(|pin| config.providers.is_enabled(pin))
         .or_else(|| tokengauge_core::panel::highest_usage(rows, &config.waybar.window))
         .or_else(|| errors.first().map(|e| e.provider.as_str()))
 }
@@ -111,7 +109,10 @@ pub(crate) fn build_text_for_rows_with_errors(
             tokengauge_core::panel::bar_percent(row, &config.waybar.window),
         );
     }
-    format_bar_error(key)
+    if let Some(error) = errors.iter().find(|e| e.provider.eq_ignore_ascii_case(key)) {
+        return format_bar_error(&error.provider);
+    }
+    format_bar(tokengauge_core::provider_label(key), None)
 }
 
 pub(crate) fn format_bar_error(label: &str) -> String {

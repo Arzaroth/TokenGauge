@@ -3,7 +3,7 @@
 //! A small always-available window drawing the same panel every other frontend
 //! draws - limits, cost, tokens by day, tokens by model - from
 //! [`tokengauge_core::panel_spec`], backed by a tray icon that renders the
-//! current peak usage percentage. On Linux this is a stub (the Linux surfaces
+//! favorite provider’s usage percentage. On Linux this is a stub (the Linux surfaces
 //! are the Waybar module, KDE applet, GNOME extension and Quickshell widget).
 
 // Build as a GUI (windowless) binary on Windows so launching it doesn't pop a
@@ -114,9 +114,7 @@ mod gui {
         /// What the tray icon says on hover, resolved by the core - the same
         /// summary the Plasma, GNOME and Quickshell icons carry.
         bar_tooltip: tokengauge_core::BarTooltip,
-        /// Kept out of `panel` because the tray icon paints the raw number on
-        /// itself. The weekly one went with the tooltip that re-derived it.
-        session_used: Option<u8>,
+        percent: Option<u8>,
         panel: Vec<Section>,
         overview: Vec<tokengauge_core::panel::OverviewLine>,
         can_launch: bool,
@@ -179,7 +177,7 @@ mod gui {
                 tokengauge_core::now_ms(),
             ),
             bar_tooltip: tokengauge_core::bar_tooltip(r, options),
-            session_used: r.session_used,
+            percent: tokengauge_core::panel::bar_percent(r, &config.waybar.window),
             panel: panel_spec(r, options),
             overview: tokengauge_core::panel::overview(r),
             can_launch: config.launch.command(&r.provider).is_some(),
@@ -191,6 +189,8 @@ mod gui {
     struct Snapshot {
         rows: Vec<Row>,
         errors: Vec<String>,
+        config_error: Option<String>,
+        save_error: Option<String>,
         launch_error: Option<String>,
         launching: bool,
         fetching: bool,
@@ -203,6 +203,14 @@ mod gui {
         panel: PanelConfig,
         pending_overview: Option<bool>,
         overview_request: u64,
+    }
+
+    impl Snapshot {
+        fn visible_errors(&self, settings: bool, history: bool) -> impl Iterator<Item = &String> {
+            let config = self.config_error.as_ref().or(self.save_error.as_ref());
+            let providers = self.errors.iter().filter(move |_| !settings && !history);
+            config.into_iter().chain(providers)
+        }
     }
 
     /// What the tray thread and the UI thread have to agree on to make the
@@ -246,7 +254,7 @@ mod gui {
         quit: Arc<AtomicBool>,
         tray: TrayIcon,
         _items: Vec<MenuItem>,
-        last_tip: String,
+        last_summary: (String, Option<u8>),
         cfg_path: std::path::PathBuf,
         last_cache_poll: Instant,
         flyout: Arc<Mutex<Flyout>>,
@@ -360,7 +368,7 @@ mod gui {
                 quit,
                 tray,
                 _items: vec![show_i, refresh_i, sync_i, update_i, quit_i],
-                last_tip: String::new(),
+                last_summary: Default::default(),
                 cfg_path: cfg_path_for_app,
                 last_cache_poll: Instant::now(),
                 flyout,
@@ -414,14 +422,14 @@ mod gui {
             }
         }
 
-        /// Reflect the latest usage in the tray icon (peak %) and tooltip.
         fn sync_tray(&mut self, snap: &Snapshot) {
-            let (tip, peak) = tray_summary(snap, self.selected);
-            if tip != self.last_tip {
-                let color = peak.map(usage_color).unwrap_or(BLUE);
-                let _ = self.tray.set_icon(Some(render_icon(peak, color)));
-                let _ = self.tray.set_tooltip(Some(&tip));
-                self.last_tip = tip;
+            let summary = tray_summary(snap);
+            if summary != self.last_summary {
+                let (tip, percent) = &summary;
+                let color = percent.map(usage_color).unwrap_or(BLUE);
+                let _ = self.tray.set_icon(Some(render_icon(*percent, color)));
+                let _ = self.tray.set_tooltip(Some(tip));
+                self.last_summary = summary;
             }
         }
     }
@@ -576,7 +584,7 @@ mod gui {
                             if self.settings_open {
                                 self.settings_pane(ui, &snap);
                             } else if self.history_open {
-                                self.provider_tabs(ui, &snap);
+                                self.provider_navigation(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.history_pane(ui, row);
                                 }
@@ -585,13 +593,16 @@ mod gui {
                             {
                                 self.overview(ui, &snap);
                             } else {
-                                self.provider_tabs(ui, &snap);
+                                self.provider_navigation(ui, &snap);
                                 if let Some(row) = snap.rows.get(self.selected) {
                                     self.provider_panel(ui, row);
                                 }
                             }
 
-                            if !snap.errors.is_empty() {
+                            let mut errors = snap
+                                .visible_errors(self.settings_open, self.history_open)
+                                .peekable();
+                            if errors.peek().is_some() {
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(0x2a, 0x1e, 0x26))
                                     .stroke(egui::Stroke::new(1.0, RED))
@@ -600,7 +611,7 @@ mod gui {
                                     .show(ui, |ui| {
                                         ui.label(RichText::new(tr("Errors")).strong().color(RED));
                                         ui.add_space(4.0);
-                                        for e in &snap.errors {
+                                        for e in errors {
                                             ui.label(RichText::new(e).small().color(SUB));
                                         }
                                     });
@@ -737,53 +748,29 @@ mod gui {
             }
         }
 
-        /// One chip per provider. Hidden with a single provider, where a tab
-        /// strip is just a label repeating the card header below it.
-        fn provider_tabs(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
-            if snap.rows.len() < 2 {
+        fn provider_navigation(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
+            let Some(row) = snap.rows.get(self.selected) else {
                 return;
-            }
+            };
             ui.horizontal_wrapped(|ui| {
-                if !self.history_open && ui.button(tr("Overview")).clicked() {
-                    self.set_overview(ui, true);
-                }
-                for (i, row) in snap.rows.iter().enumerate() {
-                    let active = i == self.selected;
-                    let chip = egui::Button::new(
-                        RichText::new(tokengauge_core::provider_label(&row.provider))
-                            .strong()
-                            .color(if active { DARK } else { SUB }),
-                    )
-                    .fill(if active { BLUE } else { CARD })
-                    .corner_radius(6);
-                    if ui.add(chip).clicked() {
-                        self.selected = i;
+                self.selected = provider_arrows(ui, &snap.rows, self.selected);
+                if !self.history_open {
+                    self.start_button(ui, row);
+                    if snap.rows.len() > 1 && ui.button(tr("Overview")).clicked() {
+                        self.set_overview(ui, true);
                     }
+                }
+                if row.stale {
+                    ui.label(RichText::new(tr("stale")).small().color(PEACH));
+                }
+                if let Some(plan) = &row.plan {
+                    ui.label(RichText::new(plan).small().color(MAUVE));
                 }
             });
-            ui.add_space(4.0);
         }
 
-        /// The header card plus every section the core resolved, in order.
         fn provider_panel(&mut self, ui: &mut egui::Ui, row: &Row) {
             card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(tokengauge_core::provider_label(&row.provider))
-                            .size(16.0)
-                            .strong(),
-                    );
-                    self.start_button(ui, row);
-                    if row.stale {
-                        ui.label(RichText::new("stale").small().color(PEACH));
-                    }
-                    if let Some(plan) = &row.plan {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(plan).small().color(MAUVE));
-                        });
-                    }
-                });
-
                 let tabs = tokengauge_core::panel::token_tabs(&row.panel);
                 let active = tokengauge_core::panel::selected_token_tab(&tabs, self.token_tab)
                     .map(|index| tabs[index]);
@@ -955,6 +942,9 @@ mod gui {
                     }
                 }
 
+                ui.small(tr(
+                    "Local counts tokens from self-hosted models in Pi, Codex and OpenCode.",
+                ));
                 ui.add_space(12.0);
                 ui.label(RichText::new(tr("PIN TO BAR")).small().strong().color(SUB));
                 ui.add_space(4.0);
@@ -967,7 +957,7 @@ mod gui {
                     for choice in
                         std::iter::once("highest").chain(snap.enabled.iter().map(String::as_str))
                     {
-                        let active = choice == current;
+                        let active = choice.eq_ignore_ascii_case(current);
                         let chip = egui::Button::new(
                             RichText::new(pin_label(choice)).strong().color(if active {
                                 DARK
@@ -1335,21 +1325,39 @@ mod gui {
         tokengauge_core::provider_label(choice).to_string()
     }
 
-    /// Tooltip text + the peak *session* usage percentage (what the icon shows).
-    ///
-    /// The number on the icon is the peak across every provider, but the words
-    /// under it are the selected one's, because that is the provider the panel
-    /// behind the icon opens on. This used to re-derive `session_used` and
-    /// `weekly_used` here and phrase them its own way, which is how the tray
-    /// came to name two windows while the panel one click away drew four.
-    fn tray_summary(snap: &Snapshot, selected: usize) -> (String, Option<u8>) {
-        let mut session_peak: Option<u8> = None;
-        for r in &snap.rows {
-            if let Some(p) = r.session_used {
-                session_peak = Some(session_peak.map_or(p, |cur| cur.max(p)));
-            }
+    fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {
+        let count = rows.len();
+        let mut next = selected;
+        if count > 1
+            && ui
+                .button("‹")
+                .on_hover_text(tr("Previous provider"))
+                .clicked()
+        {
+            next = (selected + count - 1) % count;
         }
-        let Some(row) = snap.rows.get(selected).or_else(|| snap.rows.first()) else {
+        ui.strong(tokengauge_core::provider_label(&rows[selected].provider));
+        if count > 1 && ui.button("›").on_hover_text(tr("Next provider")).clicked() {
+            next = (selected + 1) % count;
+        }
+        next
+    }
+
+    fn tray_summary(snap: &Snapshot) -> (String, Option<u8>) {
+        let favorite = snap
+            .rows
+            .iter()
+            .find(|r| r.provider.eq_ignore_ascii_case(&snap.primary));
+        if favorite.is_none()
+            && snap
+                .enabled
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(&snap.primary))
+        {
+            return (tokengauge_core::provider_label(&snap.primary).into(), None);
+        }
+        let Some(row) = favorite.or_else(|| snap.rows.iter().rev().max_by_key(|r| r.percent))
+        else {
             return (tr("TokenGauge - no data").to_string(), None);
         };
         let tip = &row.bar_tooltip;
@@ -1359,10 +1367,10 @@ mod gui {
                 .iter()
                 .map(|line| format!("{}: {}", line.label, line.value)),
         );
-        (lines.join("\n"), session_peak)
+        (lines.join("\n"), row.percent)
     }
 
-    // --- Tray icon rendering (peak % drawn with a tiny 3x5 bitmap font) -------
+    // --- Tray icon rendering (percentage drawn with a tiny 3x5 bitmap font) -------
 
     fn render_icon(number: Option<u8>, color: Color32) -> Icon {
         const W: usize = 32;
@@ -1655,10 +1663,8 @@ mod gui {
             .collect();
         s.primary = config.waybar.primary.clone().unwrap_or_default();
         s.panel = config.panel.clone();
-        s.errors = errors
-            .iter()
-            .map(|e| format!("{}: {}", e.provider, e.message))
-            .collect();
+        s.config_error = None;
+        s.errors = errors.iter().map(ToString::to_string).collect();
     }
 
     fn fetch_loop(
@@ -1694,11 +1700,7 @@ mod gui {
                         Some(&result.sync),
                         Some(&result.store),
                     );
-                    let errors = result
-                        .errors
-                        .iter()
-                        .map(|e| format!("{}: {}", e.provider, e.message))
-                        .collect();
+                    let errors = result.errors.iter().map(ToString::to_string).collect();
                     let history = HistoryInputs::load(&config);
                     let rows = payload_to_rows_with_costs(result.payloads, &result.costs)
                         .iter()
@@ -1706,6 +1708,7 @@ mod gui {
                         .collect();
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     s.rows = rows;
+                    s.config_error = None;
                     s.errors = errors;
                     s.enabled = config
                         .providers
@@ -1720,7 +1723,7 @@ mod gui {
                 // there's no console to see the failure otherwise.
                 Err(e) => {
                     let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.errors = vec![format!("config: {e}")];
+                    s.config_error = Some(format!("config: {e}"));
                 }
             }
 
@@ -1771,10 +1774,10 @@ mod gui {
                             #[cfg(unix)]
                             tokengauge_core::signal_daemon_reload();
                         }),
-                    Action::Refresh | Action::PanelOpened => Ok(()),
+                    Action::Refresh | Action::PanelOpened => continue,
                 };
+                let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some((overview, request)) = view {
-                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     if result.is_ok() {
                         s.panel.overview = overview;
                     }
@@ -1782,11 +1785,97 @@ mod gui {
                         s.pending_overview = None;
                     }
                 }
-                if let Err(e) = result {
-                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    s.errors = vec![format!("config: {e}")];
-                }
+                s.save_error = result.err().map(|e| format!("config: {e}"));
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn row(provider: &str, percent: Option<u8>) -> Row {
+            let mut row = Row {
+                provider: provider.into(),
+                percent,
+                ..Default::default()
+            };
+            row.bar_tooltip.title = provider.into();
+            row
+        }
+
+        #[test]
+        fn the_tray_number_and_tooltip_follow_the_same_favorite() {
+            let mut snap = Snapshot {
+                rows: vec![
+                    row("Codex", Some(37)),
+                    row("Claude", Some(80)),
+                    row("Local", None),
+                ],
+                primary: "codex".into(),
+                ..Default::default()
+            };
+            assert_eq!(tray_summary(&snap), ("Codex".into(), Some(37)));
+            snap.primary = "local".into();
+            assert_eq!(tray_summary(&snap), ("Local".into(), None));
+            snap.primary.clear();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
+            snap.primary = "Grok".into();
+            assert_eq!(tray_summary(&snap), ("Claude".into(), Some(80)));
+            snap.enabled.push("grok".into());
+            assert_eq!(tray_summary(&snap), ("Grok".into(), None));
+        }
+
+        #[test]
+        fn settings_show_config_failures_without_provider_errors() {
+            let mut snap = Snapshot {
+                errors: vec!["Claude: unavailable".into()],
+                ..Default::default()
+            };
+            assert!(snap.visible_errors(true, false).next().is_none());
+            assert!(snap.visible_errors(false, true).next().is_none());
+            assert!(snap.visible_errors(false, false).eq(&snap.errors));
+            snap.save_error = Some("config: write failed".into());
+            assert!(snap.visible_errors(true, false).eq(&snap.save_error));
+            snap.config_error = Some("config: invalid TOML".into());
+            assert!(snap.visible_errors(true, false).eq(&snap.config_error));
+            snap.save_error = None;
+            assert!(snap.visible_errors(true, false).eq(&snap.config_error));
+        }
+
+        #[test]
+        fn provider_arrows_wrap_in_both_directions() {
+            let rows = [
+                row("Codex", Some(37)),
+                row("Claude", Some(80)),
+                row("Local", None),
+            ];
+            let ctx = egui::Context::default();
+            let mut selected = 0;
+            let mut frame = |events| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| {
+                    ui.horizontal(|ui| selected = provider_arrows(ui, &rows, selected));
+                });
+                selected
+            };
+            let click = |x| {
+                let pos = egui::pos2(x, 8.);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+            };
+            assert_eq!(frame(vec![]), 0);
+            assert_eq!(frame(click(6.)), 2);
+            frame(vec![]);
+            assert_eq!(frame(click(60.)), 0);
         }
     }
 }

@@ -53,6 +53,18 @@ pub struct ProviderFetchError {
     pub account_digest: Option<String>,
 }
 
+impl std::fmt::Display for ProviderFetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = crate::provider_label(&self.provider);
+        let first = self.message.split([' ', ':']).next().unwrap_or_default();
+        if first.eq_ignore_ascii_case(label) || first.eq_ignore_ascii_case(&self.provider) {
+            f.write_str(&self.message)
+        } else {
+            write!(f, "{label}: {}", self.message)
+        }
+    }
+}
+
 impl ProviderFetchError {
     /// Create a new error with both cleaned and raw messages.
     pub fn new(provider: String, raw_message: &str) -> Self {

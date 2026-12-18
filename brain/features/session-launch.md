@@ -3,7 +3,11 @@
 The terminal button in [Overview or Details](provider-overview.md) and
 `x` in the TUI start a session with the CLI's current login. On Omarchy
 `x` also works in the panel. Use `tokengauge --launch=codex` to name a
-provider. Bare `--launch` uses the bar selection or the first row.
+provider. Bare `--launch` follows the bar favorite or highest usage.
+
+On Linux, Local looks for `omarchy-agent` and passes `--inline --agent local`
+to open Pi with the configured model. A custom `[launch] local` command
+takes precedence and works on other platforms too.
 
 Under `[launch]`, set a provider ID to an executable name, an array of
 literal arguments starting with the executable, or an empty string to disable

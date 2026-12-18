@@ -157,7 +157,7 @@ jobs:
         run: cargo build -p tokengauge-core -p tokengauge-tui -p tokengauge-tray
 
       - name: Test
-        run: cargo test -p tokengauge-core -p tokengauge-tui
+        run: cargo test -p tokengauge-core -p tokengauge-tui -p tokengauge-tray
 
       # The tray's Windows half is linted only here: on Linux the whole crate
       # compiles away to a stub, and the macOS job sees the other half.

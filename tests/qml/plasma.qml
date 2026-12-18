@@ -250,5 +250,20 @@ Item {
         if (last) last.answer(JSON.stringify(overview), "", 0)
         check.equal("view reconciled", service.savedOverview, null)
         check.equal("pin reconciled", service.savedPrimary, "")
+        var snapshot = JSON.parse(panelJson)
+        snapshot.rows.reverse()
+        snapshot.primary = null
+        snapshot.highest_provider = "Claude"
+        service.snapshot = snapshot
+        check.equal("unpinning follows highest usage after reordering", service.pinnedIndex, 1)
+        snapshot.primary = "grok"
+        service.snapshot = JSON.parse(JSON.stringify(snapshot))
+        check.equal("a disabled favorite falls back to highest", service.pinnedIndex, 1)
+        snapshot.enabled.push("grok")
+        service.snapshot = JSON.parse(JSON.stringify(snapshot))
+        check.equal("an unavailable favorite does not borrow a percentage", service.pinnedIndex, -1)
+        snapshot.primary = "codex"
+        service.snapshot = JSON.parse(JSON.stringify(snapshot))
+        check.equal("a favorite takes priority over highest usage", service.pinnedIndex, 0)
     }
 }

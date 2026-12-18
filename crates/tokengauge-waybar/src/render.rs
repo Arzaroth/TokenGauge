@@ -67,32 +67,32 @@ pub(crate) fn bar_blocks(percent: u8) -> String {
     format!("{}{}", "━".repeat(filled), "─".repeat(empty))
 }
 
-/// Resolve which provider key the waybar text + tooltip should show.
-/// Priority: persisted scroll selection > config primary > first row's
-/// provider > first error's provider. Always returns Some unless both
-/// rows and errors are empty - so the bar is single-provider by default
-/// instead of stacking everything on first boot.
-pub(crate) fn resolved_selection_key(
-    config: &TokenGaugeConfig,
-    rows: &[ProviderRow],
-    errors: &[ProviderFetchError],
-) -> Option<String> {
-    let state = read_waybar_state(&waybar_state_path(&config.cache_file));
-    state
-        .selected
-        .clone()
-        .or_else(|| config.waybar.primary.clone())
-        .or_else(|| rows.first().map(|r| r.provider.clone()))
-        .or_else(|| errors.first().map(|e| e.provider.clone()))
-        .map(|s| s.to_lowercase())
+pub(crate) fn resolved_selection_key<'a>(
+    config: &'a TokenGaugeConfig,
+    rows: &'a [ProviderRow],
+    errors: &'a [ProviderFetchError],
+) -> Option<&'a str> {
+    config
+        .waybar
+        .primary
+        .as_deref()
+        .filter(|pin| config.providers.is_enabled(pin))
+        .or_else(|| tokengauge_core::panel::highest_usage(rows, &config.waybar.window))
+        .or_else(|| errors.first().map(|e| e.provider.as_str()))
 }
 
 pub(crate) fn selected_provider_for_tooltip(
     config: &TokenGaugeConfig,
     rows: &[ProviderRow],
+    selected: Option<&str>,
 ) -> Option<usize> {
-    let key = resolved_selection_key(config, rows, &[])?;
-    rows.iter().position(|r| r.provider.to_lowercase() == key)
+    let index = |key: &str| {
+        rows.iter()
+            .position(|row| row.provider.eq_ignore_ascii_case(key))
+    };
+    selected
+        .and_then(index)
+        .or_else(|| resolved_selection_key(config, rows, &[]).and_then(index))
 }
 
 pub(crate) fn build_text_for_rows_with_errors(
@@ -100,40 +100,19 @@ pub(crate) fn build_text_for_rows_with_errors(
     errors: &[ProviderFetchError],
     config: &TokenGaugeConfig,
 ) -> String {
-    let selected_key = resolved_selection_key(config, rows, errors);
-
-    let used_for = |row: &ProviderRow| match config.waybar.window {
-        WaybarWindow::Daily => row.session_used,
-        WaybarWindow::Weekly => row.weekly_used,
+    let Some(key) = resolved_selection_key(config, rows, errors) else {
+        return String::new();
     };
-    let matches_key = |provider: &str| {
-        selected_key
-            .as_deref()
-            .is_none_or(|k| provider.to_lowercase() == k)
-    };
-
-    let success_parts = rows
-        .iter()
-        .filter(|r| matches_key(&r.provider))
-        .map(|r| format_bar(&r.provider, used_for(r)));
-    let error_parts = errors
-        .iter()
-        .filter(|e| matches_key(&e.provider))
-        .map(|e| format_bar_error(&e.provider));
-    let parts: Vec<String> = success_parts.chain(error_parts).collect();
-
-    if !parts.is_empty() {
-        // Always one provider in the bar text now that selected_key
-        // defaults to the first row / error.
-        return parts.into_iter().next().unwrap_or_default();
+    if let Some(row) = rows.iter().find(|r| r.provider.eq_ignore_ascii_case(key)) {
+        return format_bar(
+            &row.provider,
+            tokengauge_core::panel::bar_percent(row, &config.waybar.window),
+        );
     }
-
-    // Selected provider exists in neither set; fall back to the first row,
-    // or the first error if there are no successes.
-    rows.first()
-        .map(|r| format_bar(&r.provider, used_for(r)))
-        .or_else(|| errors.first().map(|e| format_bar_error(&e.provider)))
-        .unwrap_or_default()
+    if let Some(error) = errors.iter().find(|e| e.provider.eq_ignore_ascii_case(key)) {
+        return format_bar_error(&error.provider);
+    }
+    format_bar(tokengauge_core::provider_label(key), None)
 }
 
 pub(crate) fn format_bar_error(label: &str) -> String {
@@ -141,16 +120,6 @@ pub(crate) fn format_bar_error(label: &str) -> String {
     let icon = icon_markup(label);
     let escaped_label = pango_escape(label);
     format!("{icon} {escaped_label} <span foreground=\"{red}\">⚠</span>")
-}
-
-/// The percentage the bar shows for a row, under the configured window. Every
-/// frontend resolved this itself; it is exported on the row now so they cannot
-/// disagree about which window the headline number came from.
-pub(crate) fn window_percent(row: &ProviderRow, window: &WaybarWindow) -> Option<u8> {
-    match window {
-        WaybarWindow::Daily => row.session_used,
-        WaybarWindow::Weekly => row.weekly_used,
-    }
 }
 
 /// Pick the strongest CSS class tier based on current state.
@@ -181,7 +150,7 @@ pub(crate) fn compute_class(
     }
     let max_pct = rows
         .iter()
-        .filter_map(|r| window_percent(r, &window))
+        .filter_map(|r| tokengauge_core::panel::bar_percent(r, &window))
         .max()
         .unwrap_or(0);
     // The CSS tier names are this frontend's; where the tiers fall is not.
@@ -223,7 +192,8 @@ pub(crate) fn render_output(
     let selected = if config.panel.overview {
         None
     } else {
-        selected_provider_for_tooltip(config, rows)
+        let state = read_waybar_state(&waybar_state_path(&config.cache_file));
+        selected_provider_for_tooltip(config, rows, state.selected.as_deref())
     };
     let tooltip_rows: Vec<&ProviderRow> = match selected {
         Some(idx) => vec![&rows[idx]],
@@ -465,9 +435,8 @@ pub(crate) fn format_provider_card(row: &ProviderRow, options: &PanelConfig) -> 
 pub(crate) fn format_error_card(err: &ProviderFetchError) -> String {
     let (_dim, _separator, _green, _yellow, red, _neutral) = theme_palette();
     let icon = icon_markup(&err.provider);
-    let name = pango_escape(&err.provider);
-    let msg = pango_escape(&err.message);
-    format!("<tt><b>{icon}  {name}</b>  <span foreground=\"{red}\">⚠ {msg}</span></tt>")
+    let msg = pango_escape(&err.to_string());
+    format!("<tt><b>{icon}</b>  <span foreground=\"{red}\">⚠ {msg}</span></tt>")
 }
 
 pub(crate) fn format_tooltip_with_errors(
@@ -716,6 +685,23 @@ pub(crate) mod tests {
             tertiary_resets_at: None,
             banked_resets: None,
         }
+    }
+
+    #[test]
+    fn uncached_favorite_keeps_its_own_empty_bar_until_disabled() {
+        let mut config = TokenGaugeConfig::default();
+        config.providers.codex = Some(true);
+        config.providers.claude = Some(true);
+        config.waybar.primary = Some("Codex".into());
+        let rows = [sample_row("Claude")];
+        assert_eq!(
+            build_text_for_rows_with_errors(&rows, &[], &config),
+            format_bar("Codex", None)
+        );
+        assert_eq!(resolved_selection_key(&config, &[], &[]), Some("Codex"));
+        config.providers.codex = Some(false);
+        assert_eq!(resolved_selection_key(&config, &rows, &[]), Some("Claude"));
+        assert_eq!(resolved_selection_key(&config, &[], &[]), None);
     }
 
     /// Pango parses everything this module emits, and every string in it came

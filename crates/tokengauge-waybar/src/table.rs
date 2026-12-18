@@ -251,7 +251,7 @@ pub fn render(
         )?;
     }
     for e in errors {
-        writeln!(out, "{}{}: {}{reset}", ink.bad, e.provider, e.message)?;
+        writeln!(out, "{}{e}{reset}", ink.bad)?;
     }
     Ok(())
 }
@@ -401,7 +401,7 @@ mod tests {
     fn nothing_to_show_says_where_to_look() {
         assert!(printed(&[], &[]).starts_with("no usage yet"));
         let failed = ProviderFetchError::new("codex".into(), "token expired");
-        assert_eq!(printed(&[], &[failed]), "codex: token expired\n");
+        assert_eq!(printed(&[], &[failed]), "Codex: token expired\n");
     }
 
     #[test]

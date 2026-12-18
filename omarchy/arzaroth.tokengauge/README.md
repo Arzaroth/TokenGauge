@@ -49,8 +49,8 @@ enabled if you use it to download, start or share models. TokenGauge can
 - **Hero** - the provider and the plan it runs on, with refresh, history,
   remuda (while its page is serving) and settings buttons. Hovering refresh
   says when the snapshot was last written.
-- **Provider switch** - one chip per enabled provider, shown only when more
-  than one is enabled.
+- **Provider switch** - select a name in Overview or use the arrows around
+  the icon in Details and History. The arrows appear with two or more rows.
 - **Sections** - the panel spec's, in its order, each dropped when it has no
   data:
   - **Status** - why a stale row is stale (a failed fetch, an expired token).
@@ -68,17 +68,18 @@ enabled if you use it to download, start or share models. TokenGauge can
   installs it in place, or names the package manager that owns the install.
 - **Settings** - the gear (or `,`) opens provider toggles, the pin-to-bar
   picker, the panel options and sync setup, all writing to `config.toml`. A
-  provider enabled for the first time has nothing cached yet, so its tab
+  provider enabled for the first time has nothing cached yet, so its row
   appears a few seconds later, once it has been fetched.
 
 ## Interactions
 
 - Bar icon: hover = every limit and today's spend, left = panel, right =
   refresh, middle = usage dashboard, back (mouse 8) = status page, scroll =
-  previous / next provider. The clicks are the set the Waybar module binds,
-  minus its rotate-and-persist: scrolling here moves the panel's own selection
-  and leaves `config.toml` alone. The hover is this widget's own - Waybar's
-  tooltip is the whole panel rather than a summary of it.
+  previous / next provider in Details. Hovering a row reveals its percentages.
+  Critical percentages stay visible. The star or **Pin to bar** sets the
+  favorite. Clearing it restores **Highest usage**.
+- Local reports this month's self-hosted tokens. Its terminal button opens
+  Pi with the Omarchy local model when `omarchy-agent` is available.
 - Hover the header to reveal refresh, history and remuda.
 - Press `o` to toggle Overview and `x` to launch a session. In Overview, use
   the arrows or `h`/`j`/`k`/`l` to select a provider and Enter to open Details.

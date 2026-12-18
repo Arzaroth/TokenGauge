@@ -25,6 +25,20 @@ use crate::{
     PlansTotal, ProviderRow, format_tokens,
 };
 
+pub fn bar_percent(row: &ProviderRow, window: &crate::WaybarWindow) -> Option<u8> {
+    match window {
+        crate::WaybarWindow::Daily => row.session_used.or(row.weekly_used),
+        crate::WaybarWindow::Weekly => row.weekly_used.or(row.session_used),
+    }
+}
+
+pub fn highest_usage<'a>(rows: &'a [ProviderRow], window: &crate::WaybarWindow) -> Option<&'a str> {
+    rows.iter()
+        .rev()
+        .max_by_key(|row| bar_percent(row, window))
+        .map(|row| row.provider.as_str())
+}
+
 /// Colour tier for a row, resolved from the value rather than from a palette -
 /// each frontend maps these onto its own theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -307,7 +321,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             if let Some(note) = row.cost.as_ref().and_then(|cost| cost.sync_note.as_ref()) {
                 status.push(sync_row(note));
             } else if status.is_empty() && row.cost.is_none() {
-                status.push(PanelRow::new(tr("No local usage yet"), ""));
+                status.push(PanelRow::new(tr("No self-hosted tokens recorded"), ""));
             }
         }
         if !status.is_empty() {
@@ -531,6 +545,17 @@ pub fn bar_tooltip(row: &ProviderRow, options: &PanelConfig) -> BarTooltip {
         .and_then(|s| s.rows.first())
     {
         lines.push(line(money, Tone::Normal));
+    }
+
+    if row.provider.eq_ignore_ascii_case("local")
+        && !row.stale
+        && let Some(cost) = &row.cost
+    {
+        lines.push(BarTooltipLine {
+            label: tr("Self-hosted tokens this month").into(),
+            value: format_tokens(cost.monthly_tokens),
+            tone: Tone::Normal,
+        });
     }
 
     let provider = crate::provider_label(&row.provider);
@@ -778,15 +803,21 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
                     .map(|r| OverviewLine::message(&r.label, &r.value, r.tone)),
             );
         } else if lines.is_empty() {
-            lines.push(OverviewLine::message(
-                if row.provider.eq_ignore_ascii_case("local") {
-                    tr("Self-hosted")
-                } else {
-                    tr("No limits reported")
-                },
-                "",
-                Tone::Dim,
-            ));
+            let line = if row.provider.eq_ignore_ascii_case("local") {
+                match &row.cost {
+                    Some(cost) => OverviewLine::message(
+                        tr("Self-hosted tokens this month"),
+                        &format_tokens(cost.monthly_tokens),
+                        Tone::Normal,
+                    ),
+                    None => {
+                        OverviewLine::message(tr("No self-hosted tokens recorded"), "", Tone::Dim)
+                    }
+                }
+            } else {
+                OverviewLine::message(tr("No limits reported"), "", Tone::Dim)
+            };
+            lines.push(line);
         }
     }
     lines
@@ -1954,6 +1985,48 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn highest_usage_compares_the_configured_window_and_preserves_a_real_zero() {
+        use crate::WaybarWindow::{Daily, Weekly};
+        let mut a = row();
+        let mut b = row();
+        b.provider = "Codex".into();
+        b.session_used = Some(0);
+        b.weekly_used = Some(87);
+        assert_eq!(bar_percent(&b, &Daily), Some(0));
+        assert_eq!(
+            highest_usage(&[a.clone(), b.clone()], &Daily),
+            Some("Claude")
+        );
+        assert_eq!(
+            highest_usage(&[a.clone(), b.clone()], &Weekly),
+            Some("Codex")
+        );
+        a.session_used = None;
+        assert_eq!(bar_percent(&a, &Daily), a.weekly_used);
+        b.weekly_used = a.weekly_used;
+        assert_eq!(highest_usage(&[a, b], &Weekly), Some("Claude"));
+    }
+
+    #[test]
+    fn local_overview_distinguishes_empty_usage_from_monthly_tokens() {
+        let mut r = row();
+        r.provider = "Local".into();
+        r.session_used = None;
+        r.weekly_used = None;
+        let empty = overview(&r);
+        assert_eq!(empty[0].label, "No self-hosted tokens recorded");
+        r.cost = Some(cost());
+        let lines = overview(&r);
+        assert_eq!(lines[0].label, "Self-hosted tokens this month");
+        assert_eq!(lines[0].value, format_tokens(1_400_000_000));
+        assert!(lines[0].fraction.is_none());
+        assert_eq!(bar_tooltip(&r).lines[0].value, lines[0].value);
+        r.stale = true;
+        assert_eq!(overview(&r)[0].label, "Stale");
+        assert!(bar_tooltip(&r).lines.is_empty());
     }
 
     #[test]

@@ -36,7 +36,7 @@ text surfaces always show the numbers.
 Core's `launch::LaunchConfig` resolves the provider ID to an executable and
 arguments, applies the optional working directory and selects a terminal.
 The JSON frontends receive only `can_launch` and pass the provider ID to
-`--launch`. With no ID, the binary uses the bar selection or the first row.
+`--launch`. With no ID, the binary uses the favorite or highest usage.
 Launching leaves credential selection to the CLI. In an Omarchy environment,
 the default `[launch]` setting `window = "agent"` uses `omarchy-launch-tui`
 with `--app-id=org.omarchy.agent`. The provider command and arguments still
@@ -57,7 +57,7 @@ keeps the standard terminal launch path.
 - **Waybar.** Runs `tokengauge --waybar`, or the bare `tokengauge-waybar`
   name configs from before 0.23 use (`Args::waybar_alias`); `--doctor` flags
   a module whose `exec` is still plain `tokengauge`. Bar text per provider with brand icons and CSS tier classes
-  (`tokengauge-warn`, `-crit`, `-error`, `-stale`). Scroll rotates providers,
+  (`tokengauge-warn`, `-crit`, `-error`, `-stale`). Scroll browses Details without moving the bar,
   left-click runs `--click` (the TUI in a terminal, resolved by
   `launch::tui_command`: `[waybar] tui_command`, `omarchy-launch-or-focus-tui`,
   `$TERMINAL`, then a list of terminals). No history screen and no remuda button,

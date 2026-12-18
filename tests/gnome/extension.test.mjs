@@ -52,9 +52,6 @@ function open(indicator) {
     return content(indicator);
 }
 
-/// The tab buttons carrying their own label. The provider strip draws its
-/// tabs as an icon beside a label in a child box rather than as a label, so
-/// this is what tells the two strips sharing a style class apart.
 function labelledTabs(box) {
     return Harness.byStyle(box, 'tokengauge-tab').filter(b => b.label !== '');
 }
@@ -365,7 +362,7 @@ test('the second screen is the history the core resolved', () => {
     );
 });
 
-test('scrolling the bar moves to the next provider and stays on it', () => {
+test('scroll and provider arrows navigate without moving the bar', () => {
     const {indicator} = enabled();
     answer();
     assert.equal(indicator._panelPercent.text, '68%', 'the pin leads');
@@ -373,13 +370,19 @@ test('scrolling the bar moves to the next provider and stays on it', () => {
     indicator._onScroll(new Clutter.Event({scroll: Clutter.ScrollDirection.DOWN}));
 
     assert.equal(indicator._selectedProviderId, panel.rows[1].provider);
-    assert.equal(indicator._panelPercent.text, `${panel.rows[1].bar.percent}%`);
-
-    // The selection follows the provider, not the slot: a row dropping out
-    // would otherwise slide a different provider's numbers under the user.
+    assert.equal(indicator._panelPercent.text, '68%');
+    const menu = open(indicator);
+    const arrow = name => Harness.byStyle(menu, 'tokengauge-icon-button').find(b => b.accessible_name === name);
+    arrow('Next provider').click();
+    assert.equal(indicator._row.provider, panel.rows[0].provider);
+    arrow('Previous provider').click();
+    assert.equal(indicator._row.provider, panel.rows[1].provider);
+    assert.equal(indicator._panelPercent.text, '68%');
     const fewer = JSON.parse(panelJson);
     fewer.rows = [panel.rows[1]];
+    fewer.enabled = ['codex'];
     answer(JSON.stringify(fewer));
+    assert.equal(arrow('Next provider'), undefined);
     assert.equal(indicator._panelPercent.text, `${panel.rows[1].bar.percent}%`);
 });
 
@@ -624,6 +627,33 @@ test('overview reveals quiet limits by zone and launches the chosen provider', (
     Harness.find('overview=false').answer('', 'read-only', 1);
     assert.equal(indicator._overview(), true);
     assert.equal(indicator._lastError, 'read-only');
+});
+
+test('Local has a launcher and token total, and overview hover never takes the bar', () => {
+    const {indicator} = enabled();
+    const snapshot = JSON.parse(panelJson);
+    snapshot.panel_options.overview = true;
+    snapshot.primary = 'grok';
+    snapshot.highest_provider = 'Codex';
+    snapshot.errors = [{provider: 'antigravity', display: 'Antigravity not signed in'}];
+    snapshot.rows[0].overview = [{label: 'Weekly', fraction: .95, tone: 'critical', value: '95%', reset: '1d'}];
+    snapshot.rows.push({...snapshot.rows[0], provider: 'Local', label: 'Local', can_launch: true,
+        bar: {percent: null, tone: 'dim'}, overview: [{fraction: null, tone: 'normal',
+            label: 'Self-hosted tokens this month', value: '1.2K'}]});
+    answer(JSON.stringify(snapshot));
+    const menu = open(indicator);
+    const summaries = Harness.byStyle(menu, 'tokengauge-summary');
+    const critical = Harness.byStyle(summaries[0], 'tokengauge-meter-value')[0];
+    assert.notEqual(critical.opacity, 0);
+    assert.ok(Harness.texts(menu).includes('Antigravity not signed in'));
+    assert.ok(Harness.texts(summaries[2]).includes('1.2K'));
+    summaries[2].setHover(true);
+    assert.equal(indicator._panelPercent.text, '44%');
+    Harness.byStyle(summaries[2], 'tokengauge-icon-button')
+        .find(b => b.child?.icon_name === 'utilities-terminal-symbolic').click();
+    assert.ok(Harness.find('--launch').argv[2].includes("--launch 'Local'"));
+    indicator._snapshot.enabled.push('grok');
+    assert.equal(indicator._barIndex, -1);
 });
 
 test('a saved view survives unreadable or stale snapshots and queued pins run in order', () => {

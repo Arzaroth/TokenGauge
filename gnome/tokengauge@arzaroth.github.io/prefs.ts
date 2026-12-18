@@ -143,6 +143,7 @@ export default class TokenGaugePreferences extends ExtensionPreferences {
                 status.subtitle = `${e}`;
                 return;
             }
+            Panel.setStrings(snapshot.strings);
             const names = snapshot.providers || [];
             if (names.length === 0) {
                 status.title = _('No provider list in the snapshot');
@@ -156,6 +157,7 @@ export default class TokenGaugePreferences extends ExtensionPreferences {
             for (const name of names) {
                 const row = new Adw.SwitchRow({
                     title: providerLabel(snapshot, name),
+                    subtitle: name === 'local' ? Panel.translate('Local counts tokens from self-hosted models in Pi, Codex and OpenCode.') : '',
                     active: enabled.includes(name),
                 });
                 // The row stays insensitive until its write lands, so a second

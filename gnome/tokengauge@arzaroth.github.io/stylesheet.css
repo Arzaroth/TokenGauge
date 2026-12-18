@@ -70,10 +70,6 @@
     background-color: rgba(255, 255, 255, 0.22);
 }
 
-.tokengauge-tab-content {
-    spacing: 4px;
-}
-
 .tokengauge-meter {
     spacing: 2px;
 }

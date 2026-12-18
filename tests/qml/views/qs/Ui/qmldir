@@ -1,0 +1,12 @@
+module qs.Ui
+Panel 1.0 Panel.qml
+KeyboardPanel 1.0 KeyboardPanel.qml
+PanelKeyCatcher 1.0 PanelKeyCatcher.qml
+PanelToolTip 1.0 PanelToolTip.qml
+PanelHero 1.0 PanelHero.qml
+Button 1.0 Button.qml
+PanelActionButton 1.0 PanelActionButton.qml
+WidgetButton 1.0 WidgetButton.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+ButtonGroup 1.0 ButtonGroup.qml
+PanelSectionHeader 1.0 PanelSectionHeader.qml

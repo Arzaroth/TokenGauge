@@ -323,7 +323,16 @@ Item {
         onClicked: root.launch(entry.provider)
     }
 
-    QQC2.ButtonGroup { id: tabGroup }
+    component ProviderArrow: PlasmaComponents.ToolButton {
+        required property int direction
+        visible: root.rows.length > 1
+        icon.name: direction < 0 ? "go-previous" : "go-next"
+        text: direction < 0 ? root.t("Previous provider") : root.t("Next provider")
+        display: QQC2.AbstractButton.IconOnly
+        QQC2.ToolTip.text: text
+        QQC2.ToolTip.visible: hovered
+        onClicked: root.stepSelection(direction)
+    }
 
     // ---- layout --------------------------------------------------------------
     ColumnLayout {
@@ -336,7 +345,7 @@ Item {
             HoverHandler { id: headerHover }
             PlasmaExtras.Heading {
                 level: 3
-                text: full.overview ? root.t("Overview") : "TokenGauge"
+                text: full.settingsOpen ? root.t("Settings") : full.overview ? root.t("Overview") : "TokenGauge"
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -415,12 +424,12 @@ Item {
         PlasmaComponents.Label {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            visible: root.lastError !== "" || (root.snapshot.errors || []).length > 0
+            visible: root.lastError !== "" || ((full.showPanel || full.overview) && (root.snapshot.errors || []).length > 0)
             wrapMode: Text.WordWrap
             color: root.snapshot.theme && root.snapshot.theme.red ? root.snapshot.theme.red : "#f38ba8"
             text: root.lastError !== ""
                 ? root.lastError
-                : (root.snapshot.errors || []).map(function (e) { return (e.provider || "?") + ": " + (e.message || e.raw || "error") }).join("\n")
+                : (root.snapshot.errors || []).map(function (e) { return e.display || (e.provider || "?") + ": " + (e.message || e.raw || "error") }).join("\n")
         }
 
         // update-available banner
@@ -448,27 +457,6 @@ Item {
                 // (success or failure), re-enabling on a failed update.
                 enabled: !root.updating
                 onClicked: root.applyUpdate()
-            }
-        }
-
-        // provider tab strip
-        Flow {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-            visible: full.showPanel && root.rows.length > 0
-            Repeater {
-                model: root.rows
-                PlasmaComponents.Button {
-                    required property int index
-                    required property var modelData
-                    text: modelData.label || modelData.provider
-                    icon.source: modelData.icon_svg ? "file://" + modelData.icon_svg : ""
-                    checkable: true
-                    QQC2.ButtonGroup.group: tabGroup
-                    checked: index === root.selectedIndex
-                    highlighted: checked
-                    onClicked: root.selectedProviderId = String(modelData.provider)
-                }
             }
         }
 
@@ -534,6 +522,7 @@ Item {
                                     Layout.fillWidth: !line.metered
                                     textFormat: Text.PlainText
                                     text: line.modelData.label
+                                    wrapMode: line.metered ? Text.NoWrap : Text.WordWrap
                                     elide: Text.ElideRight
                                 }
                                 PlasmaComponents.Label {
@@ -588,16 +577,23 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: full.showPanel && full.row !== null
-                    StartButton { entry: full.row }
+                    visible: (full.showPanel || full.historyOpen) && full.row !== null
+                    ProviderArrow { direction: -1 }
                     Image {
-                        visible: full.row && full.row.icon_svg && status === Image.Ready
+                        id: providerIcon
+                        visible: !!full.row && !!full.row.icon_svg && status === Image.Ready
                         source: full.row && full.row.icon_svg ? "file://" + full.row.icon_svg : ""
                         fillMode: Image.PreserveAspectFit
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         sourceSize.height: 64
                     }
+                    PlasmaComponents.Label {
+                        visible: !providerIcon.visible && !!full.row
+                        text: full.row ? full.row.glyph || "" : ""
+                        font.family: "Symbols Nerd Font"
+                    }
+                    ProviderArrow { direction: 1 }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
@@ -607,12 +603,15 @@ Item {
                         }
                         PlasmaComponents.Label {
                             textFormat: Text.PlainText
-                            visible: full.row && (full.row.plan_label || full.row.source)
+                            visible: !!full.row && !!(full.row.plan_label || full.row.source)
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
                             text: full.row ? [full.row.plan_label, full.row.source].filter(Boolean).join(" · ") : ""
                             opacity: 0.7
                             font: Kirigami.Theme.smallFont
                         }
                     }
+                    StartButton { entry: full.row }
                     PlasmaComponents.Label {
                         textFormat: Text.PlainText
                         visible: full.row && full.row.stale
@@ -826,7 +825,7 @@ Item {
                 PlasmaComponents.Label {
                     textFormat: Text.PlainText
                     visible: full.settingsOpen
-                    text: root.t("OAuth providers")
+                    text: root.t("Providers")
                     font.bold: true
                 }
                 Repeater {
@@ -837,6 +836,13 @@ Item {
                         checked: (root.snapshot.enabled || []).indexOf(modelData) !== -1
                         onToggled: root.action("--set-provider " + modelData + "=" + (checked ? "true" : "false"))
                     }
+                }
+                PlasmaComponents.Label {
+                    visible: full.settingsOpen && full.oauthProviders.includes("local")
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: root.t("Local counts tokens from self-hosted models in Pi, Codex and OpenCode.")
+                    font: Kirigami.Theme.smallFont
                 }
                 Kirigami.Separator {
                     Layout.fillWidth: true
@@ -942,12 +948,12 @@ Item {
                     onToggled: if (checked) root.pin("highest")
                 }
                 Repeater {
-                    model: full.settingsOpen ? root.rows : []
+                    model: full.settingsOpen ? root.snapshot.enabled || [] : []
                     PlasmaComponents.RadioButton {
                         required property var modelData
-                        text: modelData.label || modelData.provider
-                        checked: root.primary === modelData.provider.toLowerCase()
-                        onToggled: if (checked) root.pin(modelData.provider)
+                        text: full.providerLabel(modelData)
+                        checked: root.primary === modelData
+                        onToggled: if (checked) root.pin(modelData)
                     }
                 }
                 Kirigami.Separator {

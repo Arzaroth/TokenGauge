@@ -882,16 +882,10 @@ fn render_errors(frame: &mut Frame, area: Rect, state: &AppState) {
         .errors
         .iter()
         .map(|err| {
-            Line::from(vec![
-                Span::styled(
-                    format!(" {}: ", err.provider),
-                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    truncate(&err.message, 80),
-                    Style::default().fg(Color::LightRed),
-                ),
-            ])
+            Line::styled(
+                format!(" {}", truncate(&err.to_string(), 80)),
+                Style::default().fg(Color::LightRed),
+            )
         })
         .chain(std::iter::once(Line::from(Span::styled(
             fill(
@@ -1098,6 +1092,39 @@ mod tests {
     }
 
     #[test]
+    fn overview_renders_local_tokens_and_names_a_failed_provider_once() {
+        in_english(|| {
+            let mut state = AppState::new(std::path::PathBuf::new());
+            let mut local = provider_with_sync_note();
+            local.provider = "Local".into();
+            local.session_used = None;
+            state.rows = vec![provider_with_sync_note(), local];
+            state.panel.overview = true;
+            state.errors.push(tokengauge_core::ProviderFetchError::new(
+                "antigravity".into(),
+                "Antigravity not signed in - run `agy`",
+            ));
+            let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+            terminal
+                .draw(|frame| draw(frame, &mut state, false))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(
+                text.contains("Self-hosted tokens this month   90"),
+                "{text}"
+            );
+            assert!(text.contains("31%"));
+            assert_eq!(text.to_lowercase().matches("antigravity").count(), 1);
+        });
+    }
+
+    #[test]
     fn idle_footer_and_help_fit_eighty_by_thirty() {
         in_english(|| {
             let state = AppState::new(std::path::PathBuf::new());
@@ -1239,14 +1266,14 @@ mod tests {
             });
             let failed = screen(|frame| draw(frame, &mut state, false));
             assert!(failed.contains("Errors only - no usable provider data"));
-            assert!(failed.contains("codex: Unavailable"));
+            assert!(failed.contains("Codex: Unavailable"));
             assert!(!failed.contains("internal details"));
 
             state.rows.push(provider_with_sync_note());
             let partial = screen(|frame| draw(frame, &mut state, true));
             assert!(partial.contains(" 1 provider "));
             assert!(partial.contains("claude  31%"));
-            assert!(partial.contains("codex: Unavailable"));
+            assert!(partial.contains("Codex: Unavailable"));
             assert!(partial.contains("Full details: snapshot.json"));
             assert!(!partial.contains("internal details"));
             assert!(!partial.contains("Errors only"));

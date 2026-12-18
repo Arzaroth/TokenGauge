@@ -249,11 +249,10 @@ pub fn refresh_in_progress(sentinel: &Path) -> bool {
     age < REFRESH_SENTINEL_TTL
 }
 
-/// Persistent waybar text selection (lives next to the cache file).
+/// Persistent Waybar Details selection (lives next to the cache file).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WaybarState {
-    /// Provider key (lowercase, e.g. "claude") currently shown in the waybar text.
-    /// None = follow config (config.waybar.primary, else show all).
+    /// Provider key for Details. None follows the bar.
     pub selected: Option<String>,
     /// Unix milliseconds of the last rotation. Used to throttle rapid scroll events.
     #[serde(default)]

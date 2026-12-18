@@ -20,6 +20,16 @@ available. The initial config template sets it to true. A missing key means
 false for compatibility. Switching views persists the choice via the same
 config writer as `--set-panel overview=true` or `overview=false`.
 
+## Bar selection
+
+`panel::bar_percent` prefers the configured window and falls back to the
+other window only when the preferred reading is absent. Zero counts.
+`highest_provider` identifies the first row with the greatest percentage.
+A pin takes priority, even for Local or an enabled provider with an error.
+Disabling the pinned provider restores automatic selection. Browsing rows
+changes only the panel selection. Use `errors[].display` for the formatted
+message and keep `message` for older clients.
+
 ## What it produces
 
 `panel_spec(&ProviderRow, &PanelConfig)` returns an ordered `Vec<Section>`, each

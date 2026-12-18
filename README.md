@@ -17,13 +17,13 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 - **Spend history**: a second screen with 30 days, 90 days or 12 months as a chart, on every frontend that has room for one. Past months are rated at the prices that were in effect, not at today's. See [Spend history](#spend-history).
 - **Fleet sync**: add up tokens and cost across every machine you code on. One encrypted object per machine, moved through a folder your sync tool already handles or an S3-compatible bucket. No service to run, no account to make. See [Fleet sync](#fleet-sync).
 - **One panel, five surfaces**: the waybar tooltip, the KDE Plasma applet, the GNOME extension, the Quickshell widget and the tray window (Windows and the macOS menu bar) all render the same sections in the same order - LIMITS, COST, TOKENS BY DAY, TOKENS BY MODEL, TOKENS BY DEVICE - from a single layout resolved in `tokengauge-core`. Hovering the icon gets the same summary on the four that have one - Plasma, GNOME, Quickshell and the tray - each limit window with its tier, then one money line; the waybar module has no icon to hover, because its tooltip already is the panel. See [GUIDE.md](GUIDE.md) for the parity rule.
-- **KDE Plasma 6 applet**: native panel widget (QML plasmoid) - brand-icon + percent in the panel, click-to-open popup with provider tabs, tier-tinted usage bars, cost rows, per-day and per-model token bars, and an inline settings pane (toggle OAuth providers, pin the bar). Shares the same config, cache, and daemon as the Waybar module; the Waybar module keeps working untouched.
+- **KDE Plasma 6 applet**: native panel widget (QML plasmoid) - brand-icon + percent in the panel, click-to-open popup with provider arrows, tier-tinted usage bars, cost rows, per-day and per-model token bars, and an inline settings pane (toggle OAuth providers, pin the bar). Shares the same config, cache, and daemon as the Waybar module; the Waybar module keeps working untouched.
 - **Native cost tracking**: today, month, 7-day rolling, per-model split, burn rate $/hr anchored to the provider's real session window, 7-day chart, today's spend vs the average of the prior days
 - **Multi-provider**: Claude, Codex, Kimi, Grok, GLM (z.ai), OpenRouter, opencode Go, Cursor, Copilot, Antigravity, DeepSeek, MiniMax, Muse and Local
 - **Several plans at one vendor**: with [remuda](https://github.com/Arzaroth/remuda) keeping your logins, every one of them gets its own limits in the panel, the active one first, and the plans are added up by their multiplier. See [Several plans per provider](#several-plans-per-provider).
-- **GNOME Shell extension**: panel indicator for GNOME 45+ mirroring the Plasma applet - brand icon + percent in the panel, click-to-open popup with provider tabs, tier-tinted usage bars, cost rows, per-day and per-model token bars, and pin-to-bar, plus an Adwaita preferences window for the provider toggles. Shares the same config, cache, and daemon as the Waybar module.
+- **GNOME Shell extension**: panel indicator for GNOME 45+ mirroring the Plasma applet - brand icon + percent in the panel, click-to-open popup with provider arrows, tier-tinted usage bars, cost rows, per-day and per-model token bars, and pin-to-bar, plus an Adwaita preferences window for the provider toggles. Shares the same config, cache, and daemon as the Waybar module.
 - **Pace tracking**: every usage window - including Claude's model-scoped weeklies like `Fable only` - projects where it lands at reset from how fast it has been filling lately (`ends ~16%`, or `empty in 2h 15m` when it runs out first), read off a history of each window TokenGauge keeps beside its snapshot, shown next to each reset on every frontend (hidden until 3% of the window has elapsed)
-- **Provider rotation**: scroll the waybar module to cycle through providers, or pin a primary
+- **Bar favorite**: pin a provider with the star or let the bar follow highest usage
 - **Threshold notifications**: desktop alerts (`notify-send` on Linux, Notification Center on macOS) at 50/80/95% (configurable) - one-shot per threshold, resets on window roll-over
 - **Daemon mode**: optional long-lived process for near-instant waybar polls, background notifications, and SIGHUP config reload
 - **Self-update**: `tokengauge --update` pulls the arch-matching build from GitHub releases; the daemon checks periodically and notifies, and the desktop frontends expose an **Update** button
@@ -142,6 +142,12 @@ keep your selection across providers where available. A single breakdown
 appears on its own. In Details, the static Waybar tooltip shows all breakdowns together.
 Overview keeps just the provider summaries.
 
+Use the arrows beside the provider icon in Details or History to step
+through providers. On the tray, the arrows surround the name. The star
+pins a provider to the bar. Clear it to follow the highest usage for the
+configured window. A provider with only one window uses that window.
+Hovering, scrolling and opening Details leave the bar alone.
+
 On desktop, hover a provider to see exact percentages and the pin control.
 Critical percentages stay visible. Hover a meter for its reset and forecast.
 The vertical tick marks even pace. Halfway through a week, it sits at 50%.
@@ -195,7 +201,13 @@ TokenGauge identifies self-hosted sessions by the runtime recorded in Pi,
 Codex or OpenCode. Recognized IDs include Ollama, LM Studio, llama.cpp,
 vLLM and Omarchy's local and shared runtimes. Custom provider IDs may go
 unrecognized. Local shows tokens by day and model, with history scaled by
-tokens. Local usage adds no API charges.
+tokens. Local usage adds no API charges. Overview shows this month's token
+total or tells you when no self-hosted tokens have been recorded.
+
+On Omarchy, the terminal button or `tokengauge --launch=local` opens Pi
+with your configured local model through `omarchy-agent`. To use another
+launcher on any desktop, set `local` under `[launch]` to the command you use
+for your self-hosted model. The button appears when the command is available.
 
 Use your model manager to install, start, stop or share models.
 
@@ -209,7 +221,7 @@ Use your model manager to install, start, stop or share models.
 | Refresh now (forced) | right click |
 | Open provider dashboard | middle click |
 | Open provider status page | back button (mouse 8) |
-| Rotate selected provider | scroll up / down |
+| Browse providers in Details | scroll up / down |
 
 Left-click goes through `tokengauge --click`, which launches the
 terminal TUI. The waybar panel itself is the tooltip - hover the module.
@@ -250,7 +262,7 @@ Edit `~/.config/tokengauge/config.toml`:
 | `providers.claude` | Enable Claude (OAuth) | `true` |
 | `waybar.window` | Show `daily` or `weekly` usage in the bar | `daily` |
 | `waybar.placement` | `left` or `right` in the waybar | `right` |
-| `waybar.primary` | Provider key shown in the bar text (unset = stack all) | unset |
+| `waybar.primary` | Favorite shown on the bar (unset = highest usage) | unset |
 | `waybar.scroll_throttle_ms` | Debounce window for scroll-rotate | `250` |
 | `waybar.click_action` | Left-click target. Only `tui` remains; `popover` still parses and resolves to the TUI | `tui` |
 | `waybar.tui_command` | Override TUI launcher (empty = auto-detect) | unset |
@@ -600,7 +612,7 @@ systemctl --user enable --now tokengauge-daemon
 When the daemon is running:
 
 - The 60-second waybar polls become near-instant: `tokengauge --waybar` fetches the daemon's in-memory state via a Unix socket instead of fetching usage and spawning ccusage on every tick.
-- Right-click refresh, scroll rotate, and middle/back click for dashboard/status all route through the daemon so the next waybar snapshot reflects the new state immediately.
+- Right-click refreshes usage. Scroll to browse Details. Middle and back clicks open the dashboard and status page for the bar provider.
 - Threshold notifications fire from the daemon even if you never interact with waybar.
 
 Waybar config is unchanged - same `exec: tokengauge --waybar` with `interval: 60`. The binary auto-detects the socket and uses it; without the daemon it falls back to direct fetch.
@@ -643,14 +655,14 @@ Widgets** -> search **TokenGauge**. If it doesn't show up yet, restart Plasma
 The applet reads the same `~/.config/tokengauge/config.toml`, cache, and (when
 running) daemon as the Waybar module. Under the hood it polls
 `tokengauge --json` - a machine-readable snapshot of every provider's
-usage, cost, and 7-day history - and drives all its actions (refresh, rotate,
+usage, cost, and 7-day history - and drives shared actions (refresh,
 open dashboard/status, provider toggles, pin) through the same
 `tokengauge` binary, so the daemon stays the single source of truth and
 threshold notifications keep firing.
 
 Mouse behaviour matches the Waybar module: left-click opens the popup,
 right-click refreshes, middle-click opens the dashboard, back-button opens the
-status page, scroll rotates the shown provider. Point the applet at a non-default binary or change
+status page, and scrolling browses Details. Point the applet at a non-default binary or change
 its poll interval in the widget's own settings.
 
 ## GNOME Shell extension
@@ -683,9 +695,9 @@ same extension and compile the schema too, so both need `glib-compile-schemas`
 on `PATH` (Debian/Ubuntu: `libglib2.0-bin`); without it they refuse rather than
 leave an extension GNOME cannot enable.
 
-The panel button shows the pinned provider's brand icon and usage percent;
-scroll it to cycle providers, middle-click to force a refresh, left-click for
-the popup (provider tabs, tier-coloured usage bars with reset + pace, cost
+The panel button shows the bar provider's icon and usage percent.
+Scroll to browse Details, middle-click to force a refresh, or left-click for
+the popup (provider arrows, tier-coloured usage bars with reset + pace, cost
 rows, a 7-day chart, pin-to-bar, and the **Update** button when a release is
 available). Binary path, refresh interval, panel percent, and the OAuth
 provider toggles live in the extension's preferences
@@ -992,7 +1004,7 @@ cargo build --release -p tokengauge-tui
 Prefer a window over the terminal? `tokengauge-tray` is a system-tray app
 for Windows and the macOS menu bar (egui) that draws the same panel every other frontend draws - limits, cost,
 tokens by day and by model - in a flyout anchored to its tray icon, backed by an
-icon showing the current peak percentage. It shares the same config and cache as
+icon showing the favorite's percentage or the highest usage when unpinned. It shares the same config and cache as
 the TUI and refreshes in the background. `scripts\install.ps1` installs it on
 Windows and `scripts/install.sh` on macOS; to build it yourself:
 

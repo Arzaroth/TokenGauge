@@ -9,7 +9,15 @@ PanelCheck {
     function button(name) { return items(panel).find(v => v.text === name && v.clicked) }
 
     Component.onCompleted: run("panel.json", body => {
-        panel.service.snapshot = snapshot(body)
+        const data = snapshot(body)
+        const empty = Object.assign({}, data, {rows: [], highest_provider: null, primary: "Codex", enabled: []})
+        panel.service.snapshot = empty
+        equal("disabled favorite has no icon", panel.selRow, null)
+        equal("empty panel title", panel.toolTipMainText, "TokenGauge")
+        panel.service.snapshot = Object.assign({}, empty, {enabled: ["codex"]})
+        equal("uncached favorite keeps its icon", panel.selRow.id, "codex")
+        equal("uncached favorite title", panel.toolTipMainText, "Codex")
+        panel.service.snapshot = data
         return overview
     })
 

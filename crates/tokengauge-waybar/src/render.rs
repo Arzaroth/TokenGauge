@@ -687,6 +687,23 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn uncached_favorite_keeps_its_own_empty_bar_until_disabled() {
+        let mut config = TokenGaugeConfig::default();
+        config.providers.codex = Some(true);
+        config.providers.claude = Some(true);
+        config.waybar.primary = Some("Codex".into());
+        let rows = [sample_row("Claude")];
+        assert_eq!(
+            build_text_for_rows_with_errors(&rows, &[], &config),
+            format_bar("Codex", None)
+        );
+        assert_eq!(resolved_selection_key(&config, &[], &[]), Some("Codex"));
+        config.providers.codex = Some(false);
+        assert_eq!(resolved_selection_key(&config, &rows, &[]), Some("Claude"));
+        assert_eq!(resolved_selection_key(&config, &[], &[]), None);
+    }
+
     /// Pango parses everything this module emits, and every string in it came
     /// off a provider's API: a window title, a plan name, an error body. An
     /// unescaped `&` is a markup error that blanks the whole waybar module,

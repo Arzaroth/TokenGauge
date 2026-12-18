@@ -928,7 +928,7 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
     let terminal = machine.root.join("fake-term");
     std::fs::write(
         &terminal,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\n/bin/mv args.tmp args\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args.tmp\"\n/bin/mv \"$HOME/args.tmp\" \"$HOME/args\"\n",
     )
     .unwrap();
     std::fs::set_permissions(&terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -947,8 +947,8 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
             .env("PATH", &machine.root);
         machine.run_in(cmd, &[arg])
     };
-    let check = |expected: &str| {
-        let (code, _, err) = run("--launch");
+    let check_action = |arg: &str, expected: &str| {
+        let (code, _, err) = run(arg);
         assert_eq!(code, 0, "{err}");
         let out = machine.root.join("args");
         for _ in 0..100 {
@@ -959,10 +959,12 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
         }
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
-            format!("{expected}\n/bin/echo\none two\n$(false)\n")
+            format!("{expected}\n")
         );
         std::fs::remove_file(out).unwrap();
     };
+    let check =
+        |flag: &str| check_action("--launch", &format!("{flag}\n/bin/echo\none two\n$(false)"));
     std::fs::write(&config, &contents).unwrap();
     assert_ne!(run("--launch=claude").0, 0);
     assert_ne!(run("--launch=/bin/echo").0, 0);
@@ -978,6 +980,14 @@ fn launching_uses_the_selected_cli_and_literal_arguments() {
         .as_array_mut()
         .unwrap()
         .retain(|p| p["provider"] == "claude");
+    seed["costs"].as_object_mut().unwrap().remove("codex");
+    std::fs::write(machine.cache(), serde_json::to_vec(&seed).unwrap()).unwrap();
+    check("-e");
+    std::fs::copy(&terminal, machine.root.join("xdg-open")).unwrap();
+    check_action(
+        "--open=dashboard",
+        tokengauge_core::provider_urls("codex").dashboard.unwrap(),
+    );
     seed["errors"] = serde_json::json!([{"provider":"codex","message":"offline","raw":"offline"}]);
     std::fs::write(machine.cache(), serde_json::to_vec(&seed).unwrap()).unwrap();
     assert!(

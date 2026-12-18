@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 status=0
+python3 .repo/stack.py || status=1
+python3 .repo/decisions.py audit || status=1
 python3 .repo/brain.py --audit || status=1
 .repo/scan || status=1
 exit "$status"

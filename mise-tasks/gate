@@ -19,6 +19,7 @@ if [[ $base == "$(git rev-parse HEAD)" ]]; then
     echo "There are no branch changes to check. Set BASE_REF to the intended upstream base or use mise run audit." >&2
     exit 1
 fi
+python3 .repo/decisions.py check --base "$base"
 mise run check
 .repo/test
 python3 .repo/brain.py --base "$base"

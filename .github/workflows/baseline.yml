@@ -32,7 +32,10 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 .repo/brain.py --base "$BASE"
+        run: |
+          python3 .repo/stack.py
+          python3 .repo/decisions.py check --base "$BASE"
+          python3 .repo/brain.py --base "$BASE"
       - name: Check new security findings
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.tools.outcome == 'success' }}
         env:

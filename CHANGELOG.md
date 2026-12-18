@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.1] - 2026-12-19
+
 ### Fixed
 
 - Omarchy's middle-click and back-button shortcuts open your favorite's

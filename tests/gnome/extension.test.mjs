@@ -678,3 +678,36 @@ test('a saved view survives unreadable or stale snapshots and queued pins run in
     assert.equal(indicator._savedOverview, null);
     assert.equal(indicator._snapshot.primary, 'codex');
 });
+
+function withOpencode(primary) {
+    const snapshot = JSON.parse(panelJson);
+    snapshot.panel_options.overview = true;
+    snapshot.enabled.push('opencode');
+    snapshot.primary = primary;
+    snapshot.rows.push({...snapshot.rows[0], provider: 'opencode Go', id: 'opencode', label: 'opencode Go',
+        bar: {percent: 42, tone: 'normal'}});
+    return JSON.stringify(snapshot);
+}
+
+function star(summary) {
+    return Harness.byStyle(summary, 'tokengauge-icon-button')
+        .find(b => b.child?.icon_name?.endsWith('starred-symbolic'));
+}
+
+test('the pin matches a row by its id, not its display label', () => {
+    const {indicator} = enabled();
+    answer(withOpencode('opencode'));
+    assert.equal(indicator._barIndex, 2);
+    assert.equal(indicator._panelPercent.text, '42%');
+    const summaries = Harness.byStyle(open(indicator), 'tokengauge-summary');
+    assert.equal(star(summaries[2]).child.icon_name, 'starred-symbolic');
+});
+
+test('the star pins a row by its id', () => {
+    const {indicator} = enabled();
+    answer(withOpencode(null));
+    const summaries = Harness.byStyle(open(indicator), 'tokengauge-summary');
+    summaries[2].setHover(true);
+    star(summaries[2]).click();
+    assert.match(Harness.find('--set-primary').argv[2], /--set-primary 'opencode'/);
+});

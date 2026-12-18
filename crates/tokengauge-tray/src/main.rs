@@ -1347,6 +1347,9 @@ mod gui {
         if count > 1 && ui.button("›").on_hover_text(tr("Next provider")).clicked() {
             next = (selected + 1) % count;
         }
+        if next != selected {
+            ui.ctx().request_discard("provider arrow");
+        }
         next
     }
 
@@ -1902,6 +1905,56 @@ mod gui {
             assert_eq!(frame(click(6.)), 2);
             frame(vec![]);
             assert_eq!(frame(click(60.)), 0);
+        }
+
+        #[test]
+        fn an_arrow_click_paints_the_new_provider_in_the_same_frame() {
+            let rows = [row("Codex", Some(37)), row("Claude", Some(80))];
+            let ctx = egui::Context::default();
+            let mut selected = 0;
+            let mut frame = |events| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| {
+                    ui.horizontal(|ui| selected = provider_arrows(ui, &rows, selected));
+                })
+                .shapes
+                .into_iter()
+                .filter_map(|clipped| match clipped.shape {
+                    egui::Shape::Text(text) => Some((
+                        text.galley.text().to_owned(),
+                        text.visual_bounding_rect().center(),
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+            };
+            let painted = frame(vec![]);
+            let next = painted
+                .iter()
+                .find(|(text, _)| text == "›")
+                .map(|(_, at)| *at)
+                .expect("a next arrow");
+            let button = |pressed| egui::Event::PointerButton {
+                pos: next,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let painted = frame(vec![
+                egui::Event::PointerMoved(next),
+                button(true),
+                button(false),
+            ]);
+            assert_eq!(selected, 1);
+            let labels: Vec<&str> = painted
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .filter(|text| *text == "Codex" || *text == "Claude")
+                .collect();
+            assert_eq!(labels, ["Claude"]);
         }
     }
 }

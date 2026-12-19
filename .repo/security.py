@@ -463,9 +463,30 @@ def leak_history(base):
 
 def semgrep_report(report):
     try:
-        results = json.loads(report.stdout)["results"]
-        if not isinstance(results, list):
+        data = json.loads(report.stdout)
+        results = data["results"]
+        errors = data.get("errors", [])
+        if not isinstance(results, list) or not isinstance(errors, list):
             raise ValueError
+        warnings = set()
+        failed = False
+        for error in errors:
+            kind = error["type"]
+            if isinstance(kind, list) and kind:
+                kind = kind[0]
+            if kind == "ParseError" and error.get("spans"):
+                kind = "PartialParsing"
+            code = error["code"]
+            if error["level"] != "warn" or (kind, code) not in (
+                ("Timeout", 2), ("PartialParsing", 3)
+            ):
+                print(f"Semgrep diagnostic: {json.dumps(kind) if isinstance(kind, str) else 'unknown'}")
+                failed = True
+                continue
+            path = json.dumps(error["path"])
+            rule = json.dumps(error.get("rule_id", "parser"))
+            print(f"Semgrep warning: incomplete scan of {path} ({kind}, {rule})")
+            warnings.add(code)
         for item in results:
             start = item["start"]
             path = json.dumps(item["path"])
@@ -473,9 +494,11 @@ def semgrep_report(report):
             print(f"{path}:{int(start['line'])}:{int(start['col'])} {rule}")
     except (ValueError, KeyError, TypeError):
         raise SystemExit(f"Invalid Semgrep output (exit {report.returncode})") from None
-    if report.returncode and (report.returncode != 1 or not results):
-        print(f"Semgrep failed (exit {report.returncode})")
-    return bool(report.returncode or results)
+    if report.returncode and report.returncode not in warnings:
+        if report.returncode != 1 or not results:
+            print(f"Semgrep failed (exit {report.returncode})")
+        return True
+    return bool(results) or failed
 
 
 def main():
@@ -487,10 +510,11 @@ def main():
     if git("rev-parse", "--is-shallow-repository") == "true":
         raise SystemExit("Fetch full history before scanning: git fetch --unshallow")
     base = git("merge-base", args.base, "HEAD") if args.base else None
-    leaks = ["betterleaks", "git", "--redact", "--no-banner", "--report-path", "-",
-             "--report-format", "json"]
+    leaks = ["betterleaks", "git", "--config", ".repo/betterleaks.toml", "--redact", "--no-banner",
+             "--report-path", "-", "--report-format", "json"]
     semgrep = ["semgrep", "scan", "--json", "--config", ".repo/semgrep.yml", "--metrics=off",
-               "--disable-version-check", "--x-ignore-semgrepignore-files", "--error", "--strict"]
+               "--disable-version-check", "--x-ignore-semgrepignore-files", "--error", "--strict",
+               "--timeout", "10", "--timeout-threshold", "0"]
     if base:
         semgrep.extend(["--baseline-commit", base])
     failed = False

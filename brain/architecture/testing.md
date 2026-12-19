@@ -94,6 +94,11 @@ The read-only evidence job runs on relevant changes, including drafts.
 The workload is **GNOME extension panel tests including Node startup**.
 The visual fixture is **GNOME popup with the recorded panel**. The report compares equal viewports and highlights changed pixels.
 Rust-only changes use the offline test named in the scenario instead.
+The driver compares the unique merge base with the PR head. The artifact keeps
+the original base and head IDs and records the merge base as `measured_base`.
+Each timed sample has 60 seconds before the driver stops its process group.
+CI selects Node 22.23.3 from the project tool configuration.
+
 Both revisions run with the same driver. After warm-up, eleven alternating
 runs per revision give median and p95 elapsed time and peak resident memory.
 Use the CI summary and the bot's `ci-comparison` artifact for investigation.

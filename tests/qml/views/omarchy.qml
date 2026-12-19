@@ -9,7 +9,11 @@ PanelCheck {
     function button(name) { return items(panel).find(v => v.tooltipText === name) }
 
     Component.onCompleted: run("panel.json", body => {
-        Registry.find("--json").answer(JSON.stringify(snapshot(body)), "", 0)
+        const data = snapshot(body)
+        data.remuda = {serving: true}
+        data.rows[0].plan_label = "Claude Team"
+        data.rows[1].plan_label = "ChatGPT Enterprise with a very long plan name"
+        Registry.find("--json").answer(JSON.stringify(data), "", 0)
         return overview
     })
 
@@ -55,7 +59,21 @@ PanelCheck {
         return details
     }
 
+    function checkPlan(wrapped) {
+        const header = items(panel).find(v => v.title === panel.provider.label)
+        header.forceLayout()
+        const plan = items(header).find(v => v.text === panel.provider.plan_label.toUpperCase())
+        const action = button("Open remuda  m")
+        ok("full plan name", !plan.truncated && plan.contentWidth <= plan.width)
+        equal("plan wraps only when needed", plan.lineCount > 1, wrapped)
+        ok("plan below actions", plan.y >= action.mapToItem(header, 0, action.height).y)
+        ok("plan fits inside header", plan.x + plan.width <= header.width && plan.y + plan.height <= header.height)
+    }
+
     function details() {
+        moveTo(items(panel).find(v => v.title === "Claude"))
+        ok("Remuda actions revealed", button("Open remuda  m").opacity === 1)
+        checkPlan(false)
         const bar = panel.barText
         button("Previous provider").clicked()
         equal("previous wraps", panel.provider.provider, "Local")
@@ -64,6 +82,13 @@ PanelCheck {
         equal("next wraps", panel.provider.provider, "Claude")
         panel.openScreen("history")
         ok("History arrows", button("Previous provider"))
+        button("Next provider").clicked()
+        return history
+    }
+
+    function history() {
+        checkPlan(true)
+        button("Previous provider").clicked()
         return unreadFavorite
     }
 

@@ -48,6 +48,11 @@ def workflow_lines(path, omit_id=False):
                 if sequence and parents[-1] == (indent, b"steps:"):
                     break
                 parents.pop()
+            if not parents or (len(parents) == 1 and parents[0][1] == b"jobs:"):
+                header = re.fullmatch(rb"""(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1[ \t]*:(?:[ \t]+(?:#.*)?)?""", content)
+                if header and (parents or header[2] == b"jobs"):
+                    content = header[2] + b":"
+                    line = line[:indent] + content
             if sequence:
                 content = step_key(lines, index, indent, omit_id)
             parents.append((indent, content))
@@ -267,8 +272,8 @@ def lint_findings(root, diagnostics, current=None, renames=None):
                 matched = matching_lines(before, after)
                 locations[path] = {}
                 if matched:
-                    old = before.read_bytes().splitlines()
-                    new = after.read_bytes().splitlines()
+                    old = [line for _, line in workflow_lines(before)]
+                    new = [line for _, line in workflow_lines(after)]
                     for i, j in matched.items():
                         shift = len(new[j - 1]) - len(old[i - 1])
                         locations[path][i] = j, shift
@@ -316,7 +321,7 @@ def findings(root, current=None, renames=None, locations=None):
                 (inputs / path).write_bytes((root / path).read_bytes())
             lint = subprocess.run([
                 "actionlint", "-shellcheck=", "-format", "{{json .}}", *files,
-            ], cwd=inputs, stdout=subprocess.PIPE)
+            ], cwd=inputs, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         if lint.returncode not in (0, 1):
             raise SystemExit(f"actionlint failed (exit {lint.returncode})")
         diagnostics = json.loads(lint.stdout)
@@ -329,7 +334,7 @@ def findings(root, current=None, renames=None, locations=None):
         output = subprocess.check_output([
             "zizmor", "--no-config", "--offline", "--min-severity", "high", "--format", "json",
             "--no-exit-codes", ".github/workflows",
-        ], cwd=root)
+        ], cwd=root, stderr=subprocess.DEVNULL)
         for finding in json.loads(output):
             for loc in finding["locations"]:
                 sym = loc["symbolic"]
@@ -347,7 +352,7 @@ def findings(root, current=None, renames=None, locations=None):
         "trivy", "fs", "--config", "", "--ignorefile", "",
         "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
         "--ignore-unfixed", "--include-dev-deps", "--format", "json", "--no-progress", ".",
-    ], cwd=root)
+    ], cwd=root, stderr=subprocess.DEVNULL)
     for result in json.loads(output).get("Results", []):
         for vuln in result.get("Vulnerabilities", []):
             target = (renames or {}).get(result["Target"], result["Target"])
@@ -436,6 +441,10 @@ def introduced_by_merge(item):
     return True
 
 
+def quoted(value):
+    return json.dumps(value).replace("##[", r"\u0023#[")
+
+
 def leak_report(report, octopus=False):
     try:
         items = json.loads(report.stdout)
@@ -446,7 +455,8 @@ def leak_report(report, octopus=False):
     if octopus:
         items = [item for item in items if introduced_by_merge(item)]
     for item in items:
-        print(f"{item['File']}:{item['StartLine']} {item['RuleID']} in {item['Commit'][:10]}")
+        message = f"{item['File']}:{item['StartLine']} {item['RuleID']} in {item['Commit'][:10]}"
+        print("Betterleaks:", quoted(message))
     return bool(items)
 
 
@@ -480,17 +490,17 @@ def semgrep_report(report):
             if error["level"] != "warn" or (kind, code) not in (
                 ("Timeout", 2), ("PartialParsing", 3)
             ):
-                print(f"Semgrep diagnostic: {json.dumps(kind) if isinstance(kind, str) else 'unknown'}")
+                print(f"Semgrep diagnostic: {quoted(kind) if isinstance(kind, str) else 'unknown'}")
                 failed = True
                 continue
-            path = json.dumps(error["path"])
-            rule = json.dumps(error.get("rule_id", "parser"))
+            path = quoted(error["path"])
+            rule = quoted(error.get("rule_id", "parser"))
             print(f"Semgrep warning: incomplete scan of {path} ({kind}, {rule})")
             warnings.add(code)
         for item in results:
             start = item["start"]
-            path = json.dumps(item["path"])
-            rule = json.dumps(item["check_id"])
+            path = quoted(item["path"])
+            rule = quoted(item["check_id"])
             print(f"{path}:{int(start['line'])}:{int(start['col'])} {rule}")
     except (ValueError, KeyError, TypeError):
         raise SystemExit(f"Invalid Semgrep output (exit {report.returncode})") from None
@@ -525,7 +535,7 @@ def main():
     added, existing = compare(base)
     for path, issue, detail in added.elements():
         suffix = f" ({detail})" if isinstance(detail, str) else ""
-        print(f"{path}: {issue}{suffix}")
+        print("Finding:", quoted(f"{path}: {issue}{suffix}"))
         failed = True
     print(f"{existing} existing workflow or dependency findings")
     raise SystemExit(int(failed))

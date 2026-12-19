@@ -3,6 +3,9 @@ import io
 import json
 import math
 import os
+import re
+import select
+import signal
 import statistics
 import subprocess
 import sys
@@ -11,6 +14,8 @@ import time
 from pathlib import Path
 
 SAMPLES = 11
+SAMPLE_TIMEOUT = 60
+TIMER = "/usr/bin/time"
 HARNESS = (
     ".repo/evidence.py",
     ".repo/scenario.py",
@@ -23,9 +28,24 @@ def run(*cmd, cwd=None, timeout=600):
     subprocess.run(cmd, check=True, cwd=cwd, timeout=timeout)
 
 
+def node_version():
+    import tomllib
+
+    for path in (Path(".mise.toml"), Path("mise.toml")):
+        if path.is_file():
+            tools = tomllib.loads(path.read_text(encoding="utf-8")).get("tools", {})
+            version = tools.get("node", "22")
+            if isinstance(version, dict):
+                version = version.get("version")
+            if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", version):
+                raise ValueError(f"Expected a numeric Node pin in {path}")
+            return version
+    return "22"
+
+
 def changes(base, head):
     names = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", base + "..." + head, "--"]
+        ["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"]
     )
     return [os.fsdecode(name) for name in names.split(b"\0") if name]
 
@@ -41,12 +61,20 @@ def snapshot(rev, root):
 def measure(root, cmd):
     with tempfile.NamedTemporaryFile() as output:
         start = time.perf_counter_ns()
-        subprocess.run(
-            ["/usr/bin/time", "-f", "%M", "-o", output.name, *cmd],
+        with subprocess.Popen(
+            [TIMER, "-f", "%M", "-o", output.name, *cmd],
             cwd=root,
             stdout=subprocess.DEVNULL,
-            check=True,
-        )
+            start_new_session=True,
+        ) as process:
+            try:
+                with os.fdopen(os.pidfd_open(process.pid), "rb", buffering=0) as pid:
+                    if not select.select([pid], [], [], SAMPLE_TIMEOUT)[0]:
+                        raise subprocess.TimeoutExpired(cmd, SAMPLE_TIMEOUT)
+            finally:
+                os.killpg(process.pid, signal.SIGKILL)
+            if process.wait():
+                raise subprocess.CalledProcessError(process.returncode, cmd)
         return (time.perf_counter_ns() - start) / 1e6, int(output.read()) / 1024
 
 
@@ -166,7 +194,13 @@ def main():
     import scenario
 
     base, head = os.environ["BASE"], os.environ["HEAD"]
-    files = changes(base, head)
+    bases = subprocess.check_output(
+        ["git", "merge-base", "--all", "--", base, head], text=True
+    ).splitlines()
+    if len(bases) != 1:
+        raise SystemExit("Comparison requires one merge base")
+    start = bases[0]
+    files = changes(start, head)
     if (
         hasattr(scenario, "RUST")
         and any(f.startswith(scenario.RUST[0]) for f in files)
@@ -177,25 +211,28 @@ def main():
         if any(f.startswith(HARNESS + scenario.PATHS) for f in files):
             print("run=yes")
             if scenario.NODE:
-                print("node=yes")
+                print("node_version=" + node_version())
         return
     if sys.argv[1] != "compare":
         raise SystemExit("Expected scope or compare")
     if os.getenv("GITHUB_ACTIONS") == "true":
-        if not Path("/usr/bin/time").exists():
+        if not Path(TIMER).exists():
             run("sudo", "apt-get", "update", "-qq")
             run("sudo", "apt-get", "install", "-y", "time")
         if scenario.SCENE:
             run(sys.executable, "-m", "pip", "install", "Pillow==12.2.0")
         scenario.install()
     with tempfile.TemporaryDirectory() as work:
-        result = compare(scenario, base, head, Path(work))
+        result = compare(scenario, start, head, Path(work))
+    result.update(base=base, measured_base=start)
+    if start != base:
+        result["workload"] = f"Measured from {start[:12]}. " + result["workload"]
     Path("comparison.json").write_text(json.dumps(result))
     print(result["workload"], "median ms, p95 ms, peak MiB", result["metrics"])
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print("Advisory measurements (median ms, p95 ms, peak MiB)", file=summary)
-            for rev, row in zip((base, head), result["metrics"]):
+            for rev, row in zip((start, head), result["metrics"]):
                 print(f"\n- `{rev[:12]}` {row}", file=summary)
             if "changed" in result:
                 print(

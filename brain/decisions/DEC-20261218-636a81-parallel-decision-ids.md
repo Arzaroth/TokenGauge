@@ -12,7 +12,7 @@
 
 **Why** Two branches can choose the same next number, even with different titles. Editing a shared list would still make independent decisions conflict.
 
-**Where** `.repo/decisions.py` `mise-tasks/decision` `.repo/brain.py` `brain/decisions/INDEX.md` `.repo/baseline.json` `.claude/skills/brain/SKILL.md` `AGENTS.md`
+**Where** `.repo/decisions.py` `mise-tasks/decision` `.repo/brain.py` `brain/decisions/README.md` `.repo/baseline.json` `.claude/skills/brain/SKILL.md` `AGENTS.md`
 
 **Tests** `mise-tasks/check` verifies the register and links. `.github/workflows/baseline.yml` checks new IDs and historical records against the target.
 

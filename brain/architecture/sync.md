@@ -4,7 +4,7 @@ How tokens and money spent on every machine reach one panel: the fleet store,
 the contribution document, the envelope, the transports and the cycle. The user
 view (setup, the by-device section, what crosses the wire) is
 [../features/fleet-sync.md](../features/fleet-sync.md); the decisions are
-[0001 and 0002 in ../decisions.md](../decisions.md#fleet-sync).
+[DEC-0001](../decisions/DEC-0001-fleet-sync-shape.md) and [DEC-0002](../decisions/DEC-0002-symmetric-fleet-key.md).
 
 Status: built. `crates/tokengauge-core/src/sync/` holds the model, the envelope,
 the transports and the cycle; `panel.rs` renders it; the TUI's sync screen sets
@@ -38,7 +38,7 @@ count (`s`) and the source (`src`, `proxy` for spend only remuda's proxy saw)
 are left out when empty, so a bucket without them, from before attribution or
 from an older peer, reads, writes and hashes as it always did, and an older
 peer that reads one with them keeps its tokens and drops the split
-([../decisions.md](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)).
+([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
 
 - **Hourly, in UTC, because the reader owns the calendar.** Each machine converts
   a bucket's hour into its own local day, so Paris and Montreal each see a

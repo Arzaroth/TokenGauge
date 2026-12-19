@@ -1,6 +1,6 @@
 //! Whether remuda's page is being served, so a frontend can offer to open it.
 //!
-//! The contract is remuda's and is decision 0004 in `brain/decisions.md`: a
+//! The contract is remuda's and is decision DEC-0004 in `brain/decisions/`: a
 //! running `remuda serve` writes `serve.json` into its runtime directory and
 //! leaves it there when it stops, so the file alone proves nothing. Only the
 //! same process, its port still answering, counts. `serve.url` beside it

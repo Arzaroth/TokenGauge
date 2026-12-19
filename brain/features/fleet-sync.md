@@ -6,7 +6,7 @@ spend came from, and each limit's history is filled in by whichever machine
 was watching ([window-history.md](window-history.md)). No service, no account: each machine writes one encrypted
 object only it ever writes, into a folder your sync tool handles or an
 S3-compatible bucket. Mechanism: [../architecture/sync.md](../architecture/sync.md);
-decisions [0001 and 0002](../decisions.md#fleet-sync).
+decisions [DEC-0001](../decisions/DEC-0001-fleet-sync-shape.md) and [DEC-0002](../decisions/DEC-0002-symmetric-fleet-key.md).
 
 ## Setup is built once
 
@@ -43,7 +43,7 @@ with no frontend code:
   on every machine signed into it). A fleet whose machines are signed into
   different credentials of one provider is the case this gets wrong: these rows
   are per provider. Spend is split by login only where remuda recorded who spent
-  it ([decision 0006](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)),
+  it ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)),
   which each bucket carries through sync and `--usage-json` reports.
 - `tokens_by_device` (`Bars`, month-to-date to match `tokens_by_model`): a row per
   device, tokens as value, money in the badge, share as the bar, relative age in

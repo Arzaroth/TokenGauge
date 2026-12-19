@@ -5,7 +5,7 @@ Pro). With [remuda](https://github.com/Arzaroth/remuda) keeping the logins,
 TokenGauge shows every one of their limits, the active one first, and adds them
 up by plan multiplier. The mechanism and the remuda contracts are
 [../architecture/credentials.md](../architecture/credentials.md); the decision is
-[0003 in ../decisions.md](../decisions.md#0003-credentials-under-a-provider).
+[DEC-0003](../decisions/DEC-0003-credentials-under-a-provider.md).
 
 ## What the panel shows
 

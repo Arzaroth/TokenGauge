@@ -8,11 +8,11 @@
 
 **When** 2026-12-18
 
-**What** Compare the project tool declarations with the fleet inventory. At adoption the pins were cargo:cargo-llvm-cov 0.9.1, node 22.23.3, pnpm 10.33.0, rust 1.100.1.
+**What** Compare the project tool declarations with the fleet inventory. Build from the committed lockfiles: `.repo/lint` passes `--locked` to Cargo and CI installs with `pnpm install --frozen-lockfile`. At adoption the pins were cargo:cargo-llvm-cov 0.9.1, node 22.23.3, pnpm 10.33.0, rust 1.100.1.
 
 **Why** Projects share validators but have different build environments. Reviewing version changes explicitly keeps an incidental machine upgrade from changing the build. The reasons for individual historical versions are unknown.
 
-**Where** `.mise.toml` `rust-toolchain.toml` `.github/workflows/release.yml`
+**Where** `.mise.toml` `rust-toolchain.toml` `.github/workflows/release.yml` `Cargo.lock` `pnpm-lock.yaml`
 
 **Tests** `.repo/lint` `.github/workflows/ci.yml`
 

@@ -108,7 +108,7 @@ the sessions begun, and each rate priced at its month's prices
 (`ModelPrice::cost_by_type`, the same arithmetic as `cost`). An unpriced
 model's cost is `null`, a gap like `--export`'s empty cell. remuda runs it and
 draws what it says, so the page and the panel never price a token two ways
-([../decisions.md](../decisions.md#0006-spend-is-attributed-from-what-remuda-recorded)).
+([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
 
 `--by-hour` splits each row by the stretch the store kept instead: an hour, or
 the UTC day of a bucket past hourly retention, with `from` and `until` in ms

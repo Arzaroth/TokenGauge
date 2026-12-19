@@ -289,7 +289,7 @@ test reads a real keychain.
 
 ## A provider holds several credentials, and TokenGauge only reads them
 
-Decision 0003 in `brain/decisions.md` is the design, and
+[DEC-0003](brain/decisions/DEC-0003-credentials-under-a-provider.md) is the design, and
 `brain/architecture/credentials.md` holds the store and snapshot contracts with
 [remuda](https://github.com/Arzaroth/remuda), which keeps every captured login
 under `[credentials] store` and reads TokenGauge's snapshot back.
@@ -880,9 +880,10 @@ is the procedure.
   `brain/features/index.md` and the features table in `brain/BRAIN.md`. New
   cross-cutting subsystem -> add or update a `brain/architecture/*.md` and its
   index rows.
-- Capture the WHY in `brain/decisions.md` (a decision with real alternatives gets
-  the next `NNNN` number; ADRs 0001-0005 live there) and new or renamed terms in
-  `brain/glossary.md`, with an `Avoid:` list, as they happen.
+- Capture the WHY as a record in `brain/decisions/` (`mise run decision new <slug>`,
+  with `--adr` for a decision with real alternatives; the former ADRs keep their
+  numbers there) and new or renamed terms in `brain/glossary.md`, with an
+  `Avoid:` list, as they happen.
 - A new rule a future change could break, with the incident that taught it, goes
   in the matching section of this file; the brain doc links to it rather than
   repeating the incident.

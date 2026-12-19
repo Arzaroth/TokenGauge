@@ -107,7 +107,8 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 ## 5. Commit, tag, push
 
 ```bash
-git commit -am "[master] chore(release): x.y.z" -m "<body>" || exit 1
+git commit -am "[master] chore(release): x.y.z" -m "<body>" \
+  -m "Decision: DEC-20261219-52fbd1" || exit 1
 BASE_REF=origin/master mise run gate || exit 1
 git tag -a vx.y.z -m vx.y.z || exit 1
 git push origin master --follow-tags
@@ -122,7 +123,13 @@ and verify its target before continuing. Never move a published tag.
 The body is two or three short paragraphs of prose on what the release is
 about - the theme, not a copy of the changelog - plus any note for the next
 release (e.g. that the fixture's `update.latest` will need bumping). End with
-the Co-Authored-By trailer. Look at `git log -1 --format=%B v<last>` for the tone.
+the Co-Authored-By trailer under the `Decision:` line. Look at
+`git log -1 --format=%B v<last>` for the tone.
+
+The `Decision:` line is what lets the gate's decision check pass: it names
+[the release bump record](../../../brain/decisions/DEC-20261219-52fbd1-release-bump-files.md),
+which lists every file in the table above. A file that starts carrying the
+version joins the table and that record in the same branch.
 
 ## 6. Watch
 

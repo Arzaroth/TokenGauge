@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Reviewed finding fingerprints in the root Betterleaks ignore file"
+condition = "AND"
+paths = ['''^\.betterleaksignore$''']
+regexTarget = "line"
+regexes = ['''(?m)^[a-f0-9]{40}:.+:[a-zA-Z0-9_-]+:[0-9]+\r?$''']

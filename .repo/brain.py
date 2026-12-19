@@ -604,7 +604,7 @@ def validate(files, mapping, aliases=()):
         for pattern in patterns:
             if not isinstance(pattern, str) or not pattern:
                 errors.append(f"{doc}: invalid pattern {pattern!r}")
-            elif not fnmatch.filter(files, pattern):
+            elif not any(fnmatch.fnmatchcase(name, pattern) for name in files):
                 errors.append(f"{doc}: no files match {pattern}")
     return errors
 

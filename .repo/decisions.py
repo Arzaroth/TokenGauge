@@ -107,6 +107,15 @@ def create(slug, adr=False):
     raise ValueError("Could not allocate a unique decision ID")
 
 
+def read_fields(path, text):
+    fields = {}
+    for key, value in re.findall(r"^\*\*([A-Za-z]+)\*\*[ \t]+(.+)$", text, re.MULTILINE):
+        require(key not in fields, f"{path}: duplicate {key}")
+        require(key not in {"path", "text", "title", "covers"}, f"{path}: reserved field {key}")
+        fields[key] = value.strip()
+    return fields
+
+
 def parse(path):
     text = path.read_text(encoding="utf-8")
     title = re.fullmatch(rf"# ({ID}) (\S.*)", text.split("\n", 1)[0])
@@ -117,10 +126,7 @@ def parse(path):
     if re.fullmatch(DATED_ID, title[1]):
         stamp = title[1].split("-")[1]
         datetime.date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:]))
-    fields = {}
-    for key, value in re.findall(r"^\*\*([A-Za-z]+)\*\*[ \t]+(.+)$", text, re.MULTILINE):
-        require(key not in fields, f"{path}: duplicate {key}")
-        fields[key] = value.strip()
+    fields = read_fields(path, text)
     required = list(FIELDS)
     if fields.get("Kind") == "ADR":
         required += ["Alternatives", "Consequences"]
@@ -142,7 +148,9 @@ def registry(files=None):
     files = workspace() if files is None else files
     records = {}
     require(ROOT.resolve() == Path.cwd() / ROOT, f"Unsafe {ROOT}")
-    for path in sorted(ROOT.rglob("*.md")):
+    prefix = ROOT.as_posix() + "/"
+    for name in sorted(f for f in files if f.startswith(prefix) and f.endswith(".md")):
+        path = Path(name)
         require(path.parent == ROOT, f"Keep decision files directly in {ROOT}")
         require(not path.is_symlink() and path.is_file(), f"Unsafe {path}")
         if path == GUIDE:
@@ -261,10 +269,10 @@ def text(path):
 
 def stale_guidance(files):
     problems = []
-    skipped = managed() | {str(LEGACY), str(MANIFEST)}
+    skipped = managed() | {LEGACY.as_posix(), MANIFEST.as_posix()}
     for name in sorted(files - skipped):
         p = Path(name)
-        if name.startswith(f"{ROOT}/") or p.name.upper().startswith("CHANGELOG"):
+        if name.startswith(f"{ROOT.as_posix()}/") or p.name.upper().startswith("CHANGELOG"):
             continue
         content = text(p)
         if content is None:
@@ -273,12 +281,24 @@ def stale_guidance(files):
             targets = set(link_targets(name, line))
             if "DEC-NNNN" in line:
                 problems.append(f"{name}:{number} uses a DEC-NNNN placeholder")
-            if str(RETIRED_INDEX) in line or str(RETIRED_INDEX) in targets:
+            if RETIRED_INDEX.as_posix() in line or RETIRED_INDEX.as_posix() in targets:
                 problems.append(f"{name}:{number} cites the retired {RETIRED_INDEX}")
-            if str(LEGACY) in line or str(LEGACY) in targets:
+            if LEGACY.as_posix() in line or LEGACY.as_posix() in targets:
                 if not (LEGACY.is_file() and re.search(r"(?<!\w)[0-9]{4}(?!\w)", line)):
                     problems.append(f"{name}:{number} sends readers to {LEGACY}")
     return problems
+
+
+def retired_paths(fields, deleted):
+    retired = set()
+    for field in ("Where", "Tests"):
+        for name, _ in references(fields.get(field, "")):
+            if wildcard(name):
+                pattern = compile_pattern(name)
+                retired.update(path for path in deleted if pattern.fullmatch(path))
+            elif name in deleted:
+                retired.add(name)
+    return retired
 
 
 def check_range(records, ref):
@@ -289,36 +309,53 @@ def check_range(records, ref):
     require(git("rev-parse", "--is-shallow-repository").strip() == "false", "Fetch full history")
     base = git("merge-base", "--", ref, "HEAD").strip()
     changed = paths("diff", "--name-only", "-z", "--no-renames", base, "HEAD")
-    previous = paths("ls-tree", "-r", "--name-only", "-z", base, "--", str(ROOT))
-    lost = previous - {str(row["path"]) for row in records.values()} - {str(GUIDE), str(RETIRED_INDEX)}
+    previous = paths("ls-tree", "-r", "--name-only", "-z", base, "--", ROOT.as_posix())
+    retained = {row["path"].as_posix() for row in records.values()}
+    lost = previous - retained - {GUIDE.as_posix(), RETIRED_INDEX.as_posix()}
     require(not lost, f"Keep historical decisions and supersede them: {sorted(lost)}")
     legacy = ""
-    if git("ls-tree", "--name-only", base, "--", str(LEGACY)).strip():
-        legacy = git("show", f"{base}:{LEGACY}")
+    if git("ls-tree", "--name-only", base, "--", LEGACY.as_posix()).strip():
+        legacy = git("show", f"{base}:{LEGACY.as_posix()}")
     numbers = set(LEGACY_NUMBER.findall(legacy))
     if legacy and not LEGACY.is_file():
         missing = sorted(n for n in numbers if f"DEC-{n}" not in records)
         require(not missing, f"Migrate {LEGACY} entries before removing it: {missing}")
-    target = paths("ls-tree", "-r", "--name-only", "-z", ref, "--", str(ROOT))
+    target = paths("ls-tree", "-r", "--name-only", "-z", ref, "--", ROOT.as_posix())
+    deleted = paths("diff", "--diff-filter=D", "--no-renames", "--name-only", "-z", base, "HEAD")
+    updated = set()
+    coverage = {}
     for key, row in records.items():
-        name = str(row["path"])
-        if name in previous:
-            if name in changed:
-                old_title = git("show", f"{base}:{name}").splitlines()[0]
-                require(old_title.startswith(f"# {key} "), f"Keep the original ID of {name}")
+        name = row["path"].as_posix()
+        coverage[key] = set(row["covers"])
+        active = row["Status"] == "active"
+        if deleted and active:
+            coverage[key].update(retired_paths(row, deleted))
+        if name not in changed:
             continue
+        if name in previous:
+            old = git("show", f"{base}:{name}")
+            require(old.startswith(f"# {key} "), f"Keep the original ID of {name}")
+            if not active or old == git("show", f"HEAD:{name}"):
+                continue
+            updated.add(key)
+            if deleted:
+                fields = read_fields(name, old)
+                if fields.get("Status") == "active":
+                    coverage[key].update(retired_paths(fields, deleted))
+            continue
+        if active:
+            updated.add(key)
         require(
             re.fullmatch(DATED_ID, key) or key[4:] in numbers,
             f"{name}: use mise run decision new <slug>",
         )
         require(
-            not any(p.startswith(f"{ROOT}/{key}-") and p != name for p in target),
+            not any(p.startswith(f"{ROOT.as_posix()}/{key}-") and p != name for p in target),
             f"Duplicate decision {key} on target branch",
         )
     pending = {name for name in changed if needs_decision(name)}
-    for row in records.values():
-        if row["Status"] == "active" and str(row["path"]) in changed:
-            pending -= row["covers"]
+    for key in updated:
+        pending -= coverage[key]
     entries = iter(git("log", "-z", "--format=%H%x00%b", f"{base}..HEAD").split("\0"))
     for commit, body in zip(entries, entries):
         if not pending or "Decision" not in body:
@@ -329,7 +366,7 @@ def check_range(records, ref):
             if match:
                 row = records.get(match[1])
                 require(row, f"Unknown decision {match[1]}")
-                covered |= row["covers"]
+                covered |= coverage[match[1]]
             reason = re.fullmatch(r"Decision-unchanged: (.+?) \| (\S.*)", line)
             if reason and reason[2].strip().lower() not in {"todo", "n/a", "unknown", "-"}:
                 covered.add(reason[1])

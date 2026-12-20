@@ -2084,6 +2084,56 @@ mod tests {
     }
 
     #[test]
+    fn openbot_and_rollouts_have_independent_history() {
+        let mut store = FleetStore::new();
+        let me = device("a");
+        let from = hour("2026-08-01T00");
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let now = late.start();
+        let archived = event("codex", "gpt-5", early, 100, Some(1));
+        let current = event("codex", "gpt-5", late, 40, Some(2));
+        let mut background = event("codex", "gpt-5", early, 7, Some(3));
+        background.session = Some(format!("openbot:{}", "a".repeat(64)));
+        let mixed = [current.clone(), background.clone()];
+        store.upsert_local(&me, from, &[archived.clone(), current.clone()], 1);
+        store.upsert_local(&me, from, &mixed, 2);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        store.backfill_local(&me, from, &mixed, now);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        assert!(
+            store.devices["a"]
+                .days
+                .iter()
+                .all(|day| day.date != early.utc_date())
+        );
+        let prior = store.synthetic_events("a", from, &mixed);
+        assert_eq!(prior.iter().map(|e| e.tokens.total()).sum::<u64>(), 100);
+        store.merge_local(&me, from, &mixed, 3);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        let mut store: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        store.upsert_local(&me, from, &[archived.clone(), current.clone()], 4);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        store.upsert_local(&me, from, std::slice::from_ref(&background), 5);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        let wire = store.contribution("a", now, &["codex".into()], 35).unwrap();
+        assert_eq!(
+            wire.buckets.iter().map(|b| b.tokens.total()).sum::<u64>(),
+            147
+        );
+        assert!(!serde_json::to_string(&wire).unwrap().contains("openbot"));
+        assert_eq!(wire.buckets.len(), 2);
+        let mut peer = FleetStore::new();
+        peer.absorb(&wire);
+        assert_eq!(peer.left_out("b", &mixed, now).count(), 1);
+        let later = hour("2026-11-01T00").start();
+        store.compact(later, 35);
+        store.backfill_local(&me, from, &[archived, current], later);
+        assert_eq!(tokens_for(&store, "a"), 147);
+    }
+
+    #[test]
     fn a_backfill_replaces_only_what_the_transcripts_still_hold() {
         let mut store = FleetStore::new();
         store.upsert_local(

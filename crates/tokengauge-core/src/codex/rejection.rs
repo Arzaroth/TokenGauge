@@ -133,27 +133,59 @@ fn invalidate(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64>
     Ok(next)
 }
 
+const RESET_PENDING: &[u8] = b"tokengauge-codex-401-reset-v1:1";
+const RESET_IDLE: &[u8] = b"tokengauge-codex-401-reset-v1:0";
+
+fn reset_marker(path: &Path) -> io::Result<Option<(File, bool)>> {
+    let mut file = match private_file(path, File::options().write(true)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    let mut bytes = [0; RESET_PENDING.len()];
+    if file.metadata()?.len() != bytes.len() as u64 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    file.read_exact(&mut bytes)?;
+    let pending = match bytes.as_slice() {
+        RESET_PENDING => true,
+        RESET_IDLE => false,
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    file.seek_relative(-1)?;
+    Ok(Some((file, pending)))
+}
+
+fn request_reset(path: &Path) -> io::Result<()> {
+    let reset = path.with_extension("reset");
+    if fs::symlink_metadata(&reset).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        let mut temp = tempfile::NamedTempFile::new_in(reset.parent().unwrap_or(Path::new(".")))?;
+        temp.write_all(RESET_PENDING)?;
+        match temp.persist_noclobber(&reset) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e.error),
+        }
+    }
+    let (mut file, _) = reset_marker(&reset)?.ok_or(io::ErrorKind::NotFound)?;
+    file.write_all(b"1")
+}
+
 // A timed-out writer cannot update the locked counter. Leave a reset for
 // the lock holder or its successor, even when there is no evidence yet.
 fn defer_reset(path: &Path) {
-    let _ = private_file(
-        &path.with_extension("reset"),
-        File::options().write(true).create(true),
-    );
-    discard_evidence(path);
+    let _ = request_reset(path);
+    if Evidence::read(path).is_some() {
+        discard_evidence(path);
+    }
 }
 
 fn consume_reset(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64> {
-    let reset = path.with_extension("reset");
-    match fs::symlink_metadata(&reset) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(generation),
-        Err(e) => Err(e),
-        Ok(_) => {
-            let next = invalidate(path, guard, generation)?;
-            fs::remove_file(reset)?;
-            Ok(next)
-        }
-    }
+    let Some((mut file, true)) = reset_marker(&path.with_extension("reset"))? else {
+        return Ok(generation);
+    };
+    let next = invalidate(path, guard, generation)?;
+    file.write_all(b"0")?;
+    Ok(next)
 }
 
 pub(super) struct Observation<'a> {
@@ -194,9 +226,14 @@ impl<'a> Observation<'a> {
             last_at_start: None,
         };
         let path = &observation.path;
-        let Ok((mut guard, mut generation)) = lock(path) else {
-            defer_reset(path);
-            return Some(observation);
+        let (mut guard, mut generation) = match lock(path) {
+            Ok(locked) => locked,
+            Err(error) => {
+                if error.kind() == io::ErrorKind::WouldBlock {
+                    defer_reset(path);
+                }
+                return Some(observation);
+            }
         };
         if let Some(prior) = Evidence::read(path) {
             if current_digest(auth).as_ref() == Some(&prior.access_token_sha256) {

@@ -432,7 +432,10 @@ fn a_lock_timeout_cancels_pending_rejections() {
         }
         assert!(!login.evidence.exists());
         let marker = login.evidence.with_extension("reset");
-        assert_eq!(fs::metadata(&marker).unwrap().len(), 0);
+        assert_eq!(
+            fs::read(&marker).unwrap(),
+            b"tokengauge-codex-401-reset-v1:1"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -445,7 +448,10 @@ fn a_lock_timeout_cancels_pending_rejections() {
         let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
         delayed.finish(&cred, Some(reqwest::StatusCode::UNAUTHORIZED), START + 2);
         assert!(!login.evidence.exists());
-        assert!(!marker.exists());
+        assert_eq!(
+            fs::read(&marker).unwrap(),
+            b"tokengauge-codex-401-reset-v1:0"
+        );
         login.reject(START + 3);
         login.interval(START + 3, START + 3);
     }

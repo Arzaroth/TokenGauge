@@ -1,0 +1,25 @@
+# DEC-20261220-f59900 Codex live usage rejections
+
+**Kind** ADR
+
+**Status** active
+
+**Who** The maintainer requested unattended recovery. The TokenGauge and Remuda task brief defines the v1 file and timing. Codex chose the publication lock, read limits and failure handling.
+
+**When** 2026-12-20
+
+**What** TokenGauge writes `tokengauge-codex-401.json` beside the configured snapshot on a live Codex OAuth usage HTTP 401. Version 1 carries the lowercase SHA-256 of the precise access token sent and the first and last response times in UTC milliseconds. A different token, backwards clock or gap over 30 minutes starts a new interval. A missing login or any other live outcome invalidates it. Remuda alone decides whether to recover the login.
+
+**Why** A server can reject an access token before its declared expiry. A stale snapshot may survive the failure, or there may be no previous quota. Neither case tells a consumer which token the server rejected or when.
+
+**Where** `crates/tokengauge-core/src/codex.rs#usage_for` `crates/tokengauge-core/src/codex/rejection.rs#Observation` `crates/tokengauge-core/src/providers.rs#fetch_with_cache` `crates/tokengauge-core/src/fetch.rs#fetch_all_providers` `crates/tokengauge-core/src/statefiles.rs#codex_rejection_path` `crates/tokengauge-core/Cargo.toml` `Cargo.lock` `brain/impact.json`
+
+**Tests** `crates/tokengauge-core/src/codex/rejection_tests.rs#live_responses_match_the_shared_fixture_even_through_stale_fallback` `crates/tokengauge-core/src/codex/rejection_tests.rs#a_delayed_response_cannot_restore_a_reset_or_replace_a_new_login` `crates/tokengauge-core/tests/fixtures/tokengauge-codex-401.json` `crates/tokengauge-core/tests/state_files.rs`
+
+**Evidence** The maintainer reported a live usage rejection while the access token still had days to run. The reason for rejection is unknown. The loopback tests reproduce the observable status independently of its cause. See [credentials](../architecture/credentials.md).
+
+**Revisit** Coordinate any format, token source or time-boundary change with Remuda.
+
+**Alternatives** Parsing an error message loses the endpoint and credential source. Putting the digest in a payload exposes it to renderers. Retrying OAuth would give TokenGauge a second recovery path alongside Remuda.
+
+**Consequences** A single response sets both timestamps equal. Remuda requires distinct ordered observations spanning its configured active_after interval and a last response at most 30 minutes old. Atomic replacement keeps the file private (0600 on Unix). A separate writer lock carries only a reset counter. A request spanning a reset cannot restore evidence. Lock waits stop after 100 ms. Reads of previous evidence and the publication check of the live login stop at 1 KiB and 1 MiB respectively. Failures discard evidence where possible without changing usage results. The snapshot, fleet data, API and ordinary expiry flow remain unchanged.

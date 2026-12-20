@@ -1,9 +1,10 @@
 # Credentials
 
 Where a provider's token comes from, how a provider holds several credentials,
-and the two contracts with [remuda](https://github.com/Arzaroth/remuda): the
-**store contract** (what TokenGauge reads) and the **snapshot contract** (what
-remuda reads back). The decision and its rejected alternatives are
+and the contracts with [remuda](https://github.com/Arzaroth/remuda). TokenGauge
+reads the credential store. Remuda can read the usage snapshot and the separate
+[Codex rejection file](#live-codex-usage-rejections). The original store and
+snapshot decision and its rejected alternatives are
 [DEC-0003](../decisions/DEC-0003-credentials-under-a-provider.md);
 the user view is [../features/several-plans.md](../features/several-plans.md).
 Regression rules live in `GUIDE.md` ("A credential is where the tool put it"
@@ -33,6 +34,35 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   **live** `auth.json` under `auth.json.lock` (remuda takes the same lock). It
   runs inside a margin before the token's `exp`, so a refresh that fails serves
   the token it has until that `exp` (`still_alive`).
+
+## Live Codex usage rejections
+
+A configured fetch observes the HTTP response from the live OAuth usage
+request before error formatting and stale fallback. A 401 can therefore be
+recorded even on the first fetch or when the previous quota stays visible.
+The sibling `tokengauge-codex-401.json` has four fields in
+[version 1](../../crates/tokengauge-core/tests/fixtures/tokengauge-codex-401.json).
+
+- `version` is the integer 1.
+- `accessTokenSha256` is lowercase hex SHA-256 of the access token bytes
+  supplied to the request. The fixture uses ASCII `synthetic-access`.
+- `firstRejectedAtMs` and `lastRejectedAtMs` are Unix UTC milliseconds at
+  response time. They start equal. Another 401 for that same live token
+  advances the last time. A gap over 30 minutes or a backwards clock starts
+  a fresh interval.
+
+TokenGauge checks the live token again before publishing. A login change,
+missing login, successful response or other live outcome invalidates prior
+evidence. Stored fetches leave it alone. PAT, API key and refresh responses
+cannot establish it. An overlapping request that spans a reset cannot bring
+the old interval back. Snapshot rewrites and peer merges never publish it.
+
+Remuda checks that the current token matches and requires
+`first < last <= now`, a last response at most 30 minutes old and a span of at
+least `[refresh] active_after`. Missing or unsupported evidence gives no
+reason for early recovery. Remuda owns that action. The existing Codex
+expiry rules still use the access token. See
+[DEC-20261220-f59900](../decisions/DEC-20261220-f59900-codex-live-usage-rejections.md).
 
 ## The credential store contract
 
@@ -200,6 +230,7 @@ test config turns the store off (`CredentialsConfig::off()`, or
 
 ## Sources
 
+- [Codex usage requests](../../crates/tokengauge-core/src/codex.rs) (`fetch_live`, `usage_for`), [evidence publication](../../crates/tokengauge-core/src/codex/rejection.rs) (`Observation`) and [loopback and filesystem tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
 - [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, store walk, permission checks)
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META[].store`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)

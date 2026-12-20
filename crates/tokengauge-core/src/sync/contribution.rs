@@ -109,13 +109,13 @@ pub struct Bucket {
     /// Spend only remuda's proxy saw; transcripts' when absent.
     #[serde(rename = "src", default = "cli", skip_serializing_if = "is_cli")]
     pub source: Source,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(rename = "bg", default, skip_serializing_if = "std::ops::Not::not")]
     pub openbot: bool,
     #[serde(flatten)]
     pub tokens: TokenCounts,
 }
 
-pub(super) const OPENBOT_INPUT: &str = "codex:openbot";
+pub(super) const OPENBOT_INPUT: &str = "codex:bg";
 
 impl UsageEvent {
     pub(super) fn input_key(&self) -> &'static str {
@@ -464,6 +464,9 @@ pub fn content_hash(contribution: &Contribution) -> u64 {
         if bucket.sessions > 0 {
             feed(&mut buf, b"s");
             feed(&mut buf, &bucket.sessions.to_le_bytes());
+        }
+        if bucket.openbot {
+            feed(&mut buf, b"bg");
         }
         if bucket.source == Source::Proxy {
             feed(&mut buf, b"src");

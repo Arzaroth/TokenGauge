@@ -902,7 +902,7 @@ impl FleetStore {
             |name: &str| syncable(name) && providers.iter().any(|p| p.eq_ignore_ascii_case(name));
 
         let mut excluded_days = BTreeSet::new();
-        let mut buckets: Vec<Bucket> = slice
+        let buckets: Vec<Bucket> = slice
             .buckets
             .iter()
             .filter(|bucket| {
@@ -914,35 +914,19 @@ impl FleetStore {
                 }
             })
             .cloned()
-            .map(|mut bucket| {
-                bucket.openbot = false;
-                bucket
+            .collect();
+        let prints = slice
+            .session_prints
+            .iter()
+            .filter(|(input, _)| taking_part(wire_provider(input)))
+            .filter_map(|(input, hours)| {
+                let retained: BTreeMap<_, _> = hours
+                    .range(floor..)
+                    .map(|(hour, prints)| (*hour, prints.clone()))
+                    .collect();
+                (!retained.is_empty()).then(|| (input.clone(), retained))
             })
             .collect();
-        buckets.dedup_by(|next, previous| {
-            if sort_key(next, previous).is_eq() && next.granularity == previous.granularity {
-                previous.tokens.add(&next.tokens);
-                previous.sessions += next.sessions;
-                true
-            } else {
-                false
-            }
-        });
-        let mut prints = Prints::new();
-        for (input, hours) in &slice.session_prints {
-            let provider = wire_provider(input);
-            if taking_part(provider) {
-                for (hour, sessions) in hours.range(floor..) {
-                    prints
-                        .entry(provider.to_string())
-                        .or_default()
-                        .entry(*hour)
-                        .or_default()
-                        .0
-                        .extend(&sessions.0);
-                }
-            }
-        }
 
         let covers_from = slice.covers_from.unwrap_or(floor).max(floor);
         let floor_date = covers_from.utc_date();
@@ -1040,12 +1024,11 @@ impl FleetStore {
         aged: Hour,
     ) -> Option<String> {
         let (provider, hour, session) = group;
-        let peer_provider = wire_provider(provider);
         let first = self
             .devices
             .iter()
             .find(|(id, slice)| {
-                id.as_str() != local_id && slice.print(peer_provider, hour, session) == Some(print)
+                id.as_str() != local_id && slice.print(provider, hour, session) == Some(print)
             })
             .map(|(id, _)| id.as_str());
         if let Some(first) = first {
@@ -1617,7 +1600,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
-        openbot: bucket.openbot,
+        openbot: provider == "codex" && bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
         session: None,
@@ -2134,7 +2117,9 @@ mod tests {
             147
         );
         assert!(!serde_json::to_string(&wire).unwrap().contains("openbot"));
-        assert_eq!(wire.buckets.len(), 2);
+        assert_eq!(wire.buckets.len(), 3);
+        assert_eq!(wire.buckets.iter().filter(|b| b.openbot).count(), 1);
+        assert!(wire.buckets.iter().all(|b| b.provider == "codex"));
         let mut peer = FleetStore::new();
         peer.absorb(&wire);
         assert_eq!(peer.left_out("b", &mixed, now).count(), 1);

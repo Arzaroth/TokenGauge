@@ -102,10 +102,11 @@ pub(super) fn read(
     }
     jsonl::merge_firsts(firsts, starts);
     events.extend(pending);
-    if modified
-        .elapsed()
-        .is_ok_and(|age| age > Duration::from_secs(900))
-    {
+    let incomplete = match modified.elapsed() {
+        Ok(age) => age > Duration::from_secs(900),
+        Err(skew) => skew.duration() > Duration::from_secs(60),
+    };
+    if incomplete {
         return Err(io::ErrorKind::TimedOut.into());
     }
     Ok(())

@@ -7,7 +7,7 @@ import re
 import sqlite3
 import tempfile
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 SIDE_SESSION = re.compile(
@@ -43,10 +43,12 @@ def records(db):
             continue
         tokens = json.loads(raw)
         counts = [tokens[key] for key in COUNTERS]
+        timestamp = datetime.fromisoformat(at.replace("Z", "+00:00"))
         if (not all(type(n) is int and 0 <= n < 2**32 for n in counts)
                 or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", model)
-                or datetime.fromisoformat(at.replace("Z", "+00:00")).tzinfo is None):
+                or timestamp.tzinfo is None):
             raise ValueError("invalid background usage")
+        at = timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         fresh, output, cached, written = counts
         yield dict(session=digest(session), id=digest(agent, record), at=at, model=model,
                    input=fresh, output=output, read=cached, write=written)
@@ -79,5 +81,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         export(args.openbot_data, args.output)
-    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as error:
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, OverflowError, AttributeError) as error:
         parser.exit(1, f"OpenBot export failed ({type(error).__name__}). Check the database, accounts and output directory.\n")

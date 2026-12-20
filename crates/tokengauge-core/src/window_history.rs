@@ -234,7 +234,78 @@ impl Trail {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Backfill {
+    provider: String,
+    account_digest: String,
+    window: String,
+    resets_at: DateTime<Utc>,
+    plan: Plan,
+}
+
+impl Backfill {
+    fn matches(
+        &self,
+        provider: &str,
+        digest: Option<&str>,
+        window: &str,
+        reset: DateTime<Utc>,
+        opened: i64,
+        seen: i64,
+    ) -> bool {
+        self.provider == provider
+            && !self.account_digest.is_empty()
+            && Some(self.account_digest.as_str()) == digest
+            && self.window == window
+            && self.resets_at == reset
+            && !self.plan.name.trim().is_empty()
+            && (opened..=seen).contains(&self.plan.at)
+    }
+}
+
 impl WindowHistory {
+    fn backfill(&mut self, cache: &Path) {
+        let Ok(bytes) = fs::read(cache.with_file_name("tokengauge-window-plans.json")) else {
+            return;
+        };
+        let Ok(rows) = serde_json::from_slice::<Vec<Backfill>>(&bytes) else {
+            return;
+        };
+        for row in rows {
+            for c in &mut self.closed {
+                if row.matches(
+                    &c.provider,
+                    c.account_digest.as_deref(),
+                    &c.window,
+                    c.resets_at,
+                    c.opened_at.timestamp_millis(),
+                    c.seen_at.timestamp_millis(),
+                ) {
+                    add_plans(&mut c.plans, [row.plan.clone()]);
+                }
+            }
+            for t in &mut self.trails {
+                let Some(&(seen, _)) = t.samples.last() else {
+                    continue;
+                };
+                let opened = t.opened_at.unwrap_or_else(|| {
+                    t.resets_at - chrono::Duration::minutes(i64::from(t.window_minutes))
+                });
+                if row.matches(
+                    &t.provider,
+                    t.account_digest.as_deref(),
+                    &t.window,
+                    t.resets_at,
+                    opened.timestamp_millis(),
+                    seen,
+                ) {
+                    add_plans(&mut t.plans, [row.plan.clone()]);
+                }
+            }
+        }
+    }
+
     /// `None` when the file is there but could not be read: it may hold
     /// trails, and writing over it would lose them.
     pub fn read(path: &Path) -> Option<WindowHistory> {
@@ -438,6 +509,7 @@ pub fn record(
     let readable = read.is_some();
     let mut history = read.unwrap_or_default();
     let before = history.clone();
+    history.backfill(cache_file);
     let mut seen = Vec::new();
     for_each_reading(
         payloads,

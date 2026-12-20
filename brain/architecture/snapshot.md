@@ -34,8 +34,9 @@ own:
 never checked on read.
 
 The live Codex fetch replaces its evidence atomically (0600 on Unix).
-The writer rechecks the login after replacement and invalidates a record
-that raced a change. File modification times stay in memory.
+The writer invalidates the record if the token or [login file metadata](credentials.md#live-codex-usage-rejections)
+differ across the replacement. A switch back with identical values can go
+undetected. File metadata stays in memory.
 The file stays outside the snapshot, revision notifications, logs, renderers
 and fleet sync. Failure to publish leaves the usage result unchanged.
 An empty evidence file means the writer invalidated a record it could

@@ -52,18 +52,22 @@ The sibling `tokengauge-codex-401.json` has four fields in
   a fresh interval.
 
 TokenGauge checks the live token immediately before and after the atomic
-replacement while holding the writer lock. It also compares the login
-file's modification times when available. A change during replacement
-invalidates the record even if the original token has already returned.
-A login change, missing login, successful response or other live outcome
+replacement while holding the writer lock. It compares the login file's
+modification time when available. On Unix it also checks the device, inode
+and status change time. Elsewhere it checks creation time when available.
+Any difference ends the interval, even if a rewrite kept the original token.
+A switch away and back can escape detection if the token and all observed
+metadata match at both checks.
+
+A detected login change, missing login, successful response or other live outcome
 invalidates prior evidence. Stored fetches leave it alone. PAT, API key and refresh responses
 cannot establish it. A late PAT or key response leaves a newer OAuth login
 alone. When two 401s finish out of order, the writer checks the last timestamp
 it saw at the start of its fetch so a delayed result cannot roll back a newer
 observation. A writer that times out while recording another OAuth 401
 skips that observation. Only evidence for the same live token survives.
-A different token ends the interval even if the request times out while
-taking the lock at the start, at completion or both.
+A writer that times out at the start, at completion or both signals a
+reset if it finds evidence for a different token.
 
 Writers prepare a private, versioned marker before publishing evidence.
 They can then signal a reset on lock timeout even when the directory no

@@ -772,3 +772,47 @@ fn returning_before_a_contended_reply_cannot_revive_old_evidence() {
     login.reject(START + 900_000);
     login.interval(START + 900_000, START + 900_000);
 }
+
+#[test]
+fn first_publication_rechecks_the_login_across_the_atomic_replace() {
+    for (second, return_early) in [(ACCESS, false), ("temporary", false), ("temporary", true)] {
+        let login = Login::new();
+        let initial_time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let set_time = |time| {
+            File::options()
+                .write(true)
+                .open(&login.auth)
+                .unwrap()
+                .set_modified(time)
+                .unwrap()
+        };
+        set_time(initial_time);
+        let pending = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+        let digest = inferfolio::credentials::digest(ACCESS.as_bytes());
+        pending
+            .update(true, Some(&digest), Some(START), |temp| {
+                assert!(!login.evidence.exists());
+                if second != ACCESS {
+                    login.sign_in(second);
+                    set_time(initial_time);
+                }
+                login.reject(START + 1);
+                if return_early {
+                    login.sign_in(ACCESS);
+                    set_time(initial_time + Duration::from_secs(2));
+                }
+                temp.persist(&login.evidence)?;
+                Ok(())
+            })
+            .unwrap();
+        if second == ACCESS {
+            login.interval(START, START);
+        } else {
+            assert!(!login.evidence.exists());
+            login.sign_in(ACCESS);
+        }
+        let next = START + 900_000;
+        login.reject(next);
+        login.interval(if second == ACCESS { START } else { next }, next);
+    }
+}

@@ -1209,6 +1209,7 @@ fn a_peers_limit_windows_reach_the_fleet_view_and_only_ours_reach_the_folder() {
     let reset = chrono::DateTime::from_timestamp(now.timestamp() + 2 * 86_400, 0).unwrap();
     let ms = |hours_ago: i64| (now - Duration::hours(hours_ago)).timestamp_millis();
     let trail = |credential: Option<&str>, samples: &[(i64, u8)]| Trail {
+        plans: Vec::new(),
         provider: "claude".into(),
         credential: credential.map(str::to_owned),
         account_digest: Some("acct".into()),

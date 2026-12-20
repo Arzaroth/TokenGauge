@@ -49,10 +49,35 @@ pub struct WindowHistory {
     pub closed: Vec<ClosedWindow>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub at: i64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+}
+
+fn add_plans(plans: &mut Vec<Plan>, extra: impl IntoIterator<Item = Plan>) {
+    plans.extend(extra);
+    plans.sort_by_key(|p| p.at);
+    plans.dedup();
+    let mut compact: Vec<Plan> = Vec::new();
+    for plan in plans.drain(..) {
+        let same = |p: &Plan| p.name == plan.name && p.weight == plan.weight;
+        match compact.as_mut_slice() {
+            [.., prev, last] if same(prev) && same(last) => *last = plan,
+            _ => compact.push(plan),
+        }
+    }
+    *plans = compact;
+}
+
 /// How full a window instance got before it reset, early or when due.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedWindow {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<Plan>,
     pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<String>,
@@ -75,6 +100,8 @@ pub struct ClosedWindow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Trail {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<Plan>,
     pub provider: String,
     /// The store name, as on the payload; absent for a live login no stored
     /// credential matches.
@@ -185,10 +212,13 @@ impl Trail {
         }
     }
 
-    fn observe(&mut self, reading: &Reading) {
+    fn observe(&mut self, reading: &Reading, plan: Option<Plan>) {
         let ms = reading.at.timestamp_millis();
         if self.samples.last().is_some_and(|(at, _)| *at >= ms) {
             return;
+        }
+        if let Some(plan) = plan {
+            add_plans(&mut self.plans, [plan]);
         }
         self.resets_at = reading.resets_at;
         self.window_minutes = reading.minutes;
@@ -223,6 +253,7 @@ impl WindowHistory {
         credential: (Option<&str>, Option<&str>),
         window: &str,
         reading: &Reading,
+        plan: Option<Plan>,
     ) -> usize {
         let (name, account) = credential;
         let found = self.trails.iter().position(|t| {
@@ -248,7 +279,7 @@ impl WindowHistory {
                 self.trails.len() - 1
             }
         };
-        self.trails[index].observe(reading);
+        self.trails[index].observe(reading, plan);
         index
     }
 
@@ -281,6 +312,12 @@ impl Trail {
     ) -> Option<ClosedWindow> {
         let &(ms, used) = samples.last()?;
         (self.window_minutes >= CLOSED_MIN_MINUTES).then(|| ClosedWindow {
+            plans: self
+                .plans
+                .iter()
+                .filter(|p| p.at <= ms && opened_at.is_none_or(|t| p.at > t.timestamp_millis()))
+                .cloned()
+                .collect(),
             provider: self.provider.clone(),
             credential: self.credential.clone(),
             account_digest: self.account_digest.clone(),
@@ -303,6 +340,7 @@ impl Trail {
         reading: &Reading,
     ) -> Trail {
         Trail {
+            plans: Vec::new(),
             provider: provider.to_owned(),
             credential: name.map(str::to_owned),
             account_digest: account.map(str::to_owned),
@@ -401,12 +439,16 @@ pub fn record(
     let mut history = read.unwrap_or_default();
     let before = history.clone();
     let mut seen = Vec::new();
-    for_each_reading(payloads, now, |provider, credential, name, _, reading| {
-        seen.push(history.observe(provider, credential, name, &reading));
-    });
+    for_each_reading(
+        payloads,
+        now,
+        |provider, credential, name, _, reading, plan| {
+            seen.push(history.observe(provider, credential, name, &reading, plan));
+        },
+    );
     let view = history.with_fleet(peers, now);
     let mut seen = seen.into_iter();
-    for_each_reading(payloads, now, |_, (_, account), _, window, reading| {
+    for_each_reading(payloads, now, |_, (_, account), _, window, reading, _| {
         let Some(index) = seen.next() else {
             return;
         };
@@ -437,7 +479,14 @@ pub fn record(
 fn for_each_reading(
     payloads: &mut [ProviderPayload],
     now: DateTime<Utc>,
-    mut each: impl FnMut(&str, (Option<&str>, Option<&str>), &str, &mut UsageWindow, Reading),
+    mut each: impl FnMut(
+        &str,
+        (Option<&str>, Option<&str>),
+        &str,
+        &mut UsageWindow,
+        Reading,
+        Option<Plan>,
+    ),
 ) {
     for payload in payloads.iter_mut().filter(|p| !p.stale) {
         let provider = payload.provider.clone();
@@ -451,6 +500,16 @@ fn for_each_reading(
             .as_deref()
             .and_then(|iso| DateTime::parse_from_rfc3339(iso).ok())
             .map_or(now, |at| at.with_timezone(&Utc).min(now));
+        let plan = usage
+            .login_method
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && matches!(provider.as_str(), "codex" | "claude"))
+            .map(|name| Plan {
+                at: at.timestamp_millis(),
+                name: name.to_owned(),
+                weight: payload.credential.plan_weight,
+            });
         for (name, window) in windows_mut(usage) {
             if let Some(reading) = Reading::of(window, at) {
                 each(
@@ -459,6 +518,7 @@ fn for_each_reading(
                     &name,
                     window,
                     reading,
+                    plan.clone(),
                 );
             }
         }
@@ -527,6 +587,7 @@ impl Trail {
     /// samples is a refill neither saw. What came before the opening ended,
     /// and is handed back as closed.
     fn merge(&mut self, peer: &Trail) -> Vec<ClosedWindow> {
+        add_plans(&mut self.plans, peer.plans.iter().cloned());
         let mut ended = Vec::new();
         let mut opened = self.opened_at.max(peer.opened_at);
         if let Some(at) = opened.filter(|at| Some(*at) != self.opened_at) {
@@ -560,6 +621,9 @@ impl Trail {
             samples.drain(..samples.len() - MAX_SAMPLES);
         }
         self.samples = samples;
+        if let Some(at) = opened {
+            self.plans.retain(|p| p.at > at.timestamp_millis());
+        }
         self.opened_at = opened;
         ended
     }
@@ -629,6 +693,7 @@ impl WindowHistory {
                 && near(c.opened_at, record.opened_at, record.window_minutes)
         };
         if let Some(kept) = self.closed.iter_mut().find(|c| same(c)) {
+            add_plans(&mut kept.plans, record.plans);
             if record.seen_at > kept.seen_at {
                 kept.used = record.used;
                 kept.seen_at = record.seen_at;
@@ -1366,6 +1431,7 @@ mod tests {
         samples: &[(i64, u8)],
     ) -> Trail {
         Trail {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: name.map(str::to_owned),
             account_digest: Some(account.to_owned()),
@@ -1445,6 +1511,7 @@ mod tests {
         let mut codex = trail_of(Some("work"), "c", reset, &[(h(1), 5)]);
         codex.provider = "codex".into();
         let recent = ClosedWindow {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: Some("work".into()),
             account_digest: Some("a".into()),
@@ -1557,6 +1624,7 @@ mod tests {
         let start = reset - Duration::days(7);
         let seen = |hours: i64| DateTime::from_timestamp_millis(h(hours)).unwrap();
         let before_refill = ClosedWindow {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
             account_digest: Some("a".into()),
@@ -1662,6 +1730,7 @@ mod tests {
             closed: Vec::new(),
         };
         let last_week = ClosedWindow {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
             account_digest: Some("a".into()),
@@ -1725,6 +1794,7 @@ mod tests {
         let mut refilled = trail_of(None, "a", reset, &[(h(80), 2)]);
         refilled.opened_at = DateTime::from_timestamp_millis(h(75));
         let theirs = ClosedWindow {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
             account_digest: Some("a".into()),
@@ -1749,6 +1819,7 @@ mod tests {
     fn a_closed_week_loses_its_samples_after_eight_weeks_and_keeps_its_figure() {
         let now = Utc::now();
         let record = |days: i64| ClosedWindow {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: Some("work".into()),
             account_digest: Some("a".into()),

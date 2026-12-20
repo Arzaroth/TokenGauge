@@ -676,7 +676,7 @@ fn restored_permissions_do_not_revive_a_reset_interval() {
 fn delayed_cleanup_can_only_empty_the_pre_reset_file() {
     let login = Login::new();
     login.reject(START);
-    let stale = rejection::signal_reset(&login.evidence).unwrap();
+    let stale = rejection::signal_reset(&login.evidence, None).unwrap();
     login.reject(START + 1);
     login.interval(START + 1, START + 1);
     stale.set_len(0).unwrap();

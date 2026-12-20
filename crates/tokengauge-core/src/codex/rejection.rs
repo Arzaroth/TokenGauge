@@ -115,17 +115,32 @@ fn lock(path: &Path) -> io::Result<(File, u64)> {
     Ok((file, generation))
 }
 
-fn evidence_for_reset(path: &Path) -> Option<File> {
-    let file = private_file(path, File::options().write(true)).ok()?;
-    Evidence::decode(&file)?;
-    Some(file)
+fn evidence_for_reset(path: &Path) -> Option<(File, Evidence)> {
+    let file = private_file(path, File::options().write(true))
+        .or_else(|_| private_file(path, &mut File::options()))
+        .ok()?;
+    let evidence = Evidence::decode(&file)?;
+    Some((file, evidence))
+}
+
+fn invalidate_handle(file: File) -> io::Result<()> {
+    let result = file.set_len(0);
+    #[cfg(unix)]
+    if result.is_err() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = file.metadata()?;
+        if meta.nlink() == 1 && meta.mode() & 0o7777 == 0o400 {
+            file.set_permissions(fs::Permissions::from_mode(0o000))?;
+        }
+    }
+    result
 }
 
 fn discard_evidence(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => evidence_for_reset(path).ok_or(e)?.set_len(0),
+        Err(e) => invalidate_handle(evidence_for_reset(path).ok_or(e)?.0),
     }
 }
 
@@ -178,17 +193,24 @@ fn reset_marker(path: &Path) -> io::Result<(File, bool)> {
 }
 
 // Outside the lock only the file opened before signalling belongs to this reset.
-pub(super) fn signal_reset(path: &Path) -> Option<File> {
+pub(super) fn signal_reset(path: &Path, preserve: Option<&str>) -> Option<File> {
     let prior = evidence_for_reset(path);
+    if let Some(token) = preserve
+        && prior
+            .as_ref()
+            .is_none_or(|(_, e)| e.access_token_sha256 == token)
+    {
+        return None;
+    }
     if let Ok((mut marker, _)) = reset_marker(path) {
         let _ = marker.write_all(b"1");
     }
-    prior
+    prior.map(|(file, _)| file)
 }
 
-fn defer_reset(path: &Path) {
-    if let Some(file) = signal_reset(path) {
-        let _ = file.set_len(0);
+fn defer_reset(path: &Path, preserve: Option<&str>) {
+    if let Some(file) = signal_reset(path, preserve) {
+        let _ = invalidate_handle(file);
     }
 }
 
@@ -240,8 +262,14 @@ impl<'a> Observation<'a> {
             last_at_start: None,
         };
         let path = &observation.path;
-        let Ok((mut guard, mut generation)) = lock(path) else {
-            return Some(observation);
+        let (mut guard, mut generation) = match lock(path) {
+            Ok(locked) => locked,
+            Err(error) => {
+                if error.kind() == io::ErrorKind::WouldBlock {
+                    defer_reset(path, current_digest(auth).as_deref());
+                }
+                return Some(observation);
+            }
         };
         if let Some(prior) = Evidence::read(path) {
             if current_digest(auth).as_ref() == Some(&prior.access_token_sha256) {
@@ -268,18 +296,22 @@ impl<'a> Observation<'a> {
             .filter(|c| c.source == "oauth" && !c.tokens.access_token.trim().is_empty())
             .map(|c| digest(c.tokens.access_token.as_bytes()));
         if let Err(error) = self.update(cred.is_some(), sent.as_deref(), rejected)
-            && !(error.kind() == io::ErrorKind::WouldBlock && sent.is_some() && rejected.is_some())
             && (cred.is_none() || sent == current_digest(self.auth))
         {
-            defer_reset(&self.path);
+            let preserve = sent
+                .as_deref()
+                .filter(|_| error.kind() == io::ErrorKind::WouldBlock && rejected.is_some());
+            defer_reset(&self.path, preserve);
         }
     }
 
     fn update(&self, requested: bool, sent: Option<&str>, rejected: Option<i64>) -> io::Result<()> {
         let (mut guard, generation) = lock(&self.path)?;
         let current = current_digest(self.auth);
-        let prior =
-            Evidence::read(&self.path).filter(|e| Some(&e.access_token_sha256) == current.as_ref());
+        let stored = Evidence::read(&self.path);
+        let prior = stored
+            .as_ref()
+            .filter(|e| Some(&e.access_token_sha256) == current.as_ref());
         if requested && sent != current.as_deref() {
             if prior.is_none() {
                 discard_evidence(&self.path)?;
@@ -291,9 +323,12 @@ impl<'a> Observation<'a> {
             return Ok(());
         };
         if Some(generation) != self.generation {
+            if stored.is_some() && prior.is_none() {
+                invalidate(&self.path, &mut guard, generation)?;
+            }
             return Ok(());
         }
-        if let Some(e) = &prior
+        if let Some(e) = prior
             && at < e.last_rejected_at_ms
             && Some(e.last_rejected_at_ms) != self.last_at_start
         {

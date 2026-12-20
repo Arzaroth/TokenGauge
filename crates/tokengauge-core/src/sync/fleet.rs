@@ -2069,6 +2069,44 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_openbot_publication_repairs_an_older_receivers_cache() {
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let mut background = event("codex", "gpt-5", early, 7, Some(1));
+        background.openbot = true;
+        background.session = Some("openbot:private".into());
+        let ordinary = event("codex", "gpt-5", late, 40, Some(2));
+        let mut publisher = FleetStore::new();
+        publisher.upsert_local(&device("old"), early, std::slice::from_ref(&background), 1);
+        let fresh = publisher
+            .contribution("old", late.start(), &["codex".into()], 35)
+            .unwrap();
+        let mut legacy = serde_json::to_value(&fresh).unwrap();
+        legacy["buckets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("bg")
+            .unwrap();
+        let mut receiver = FleetStore::new();
+        receiver.absorb(&serde_json::from_value(legacy).unwrap());
+        let mut receiver: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&receiver).unwrap()).unwrap();
+        assert!(!receiver.devices["old"].buckets[0].openbot);
+        let narrow = publisher
+            .contribution("old", late.start(), &["codex".into()], 7)
+            .unwrap();
+        receiver.absorb(&narrow);
+        assert!(!receiver.devices["old"].buckets[0].openbot);
+        receiver.absorb(&fresh);
+        assert!(receiver.devices["old"].buckets[0].openbot);
+        let me = device("new");
+        receiver.upsert_local(&me, early, std::slice::from_ref(&ordinary), 2);
+        receiver.adopt("old", "new", 3).unwrap();
+        receiver.backfill_local(&me, early, &[ordinary, background], late.start());
+        assert_eq!(tokens_for(&receiver, "new"), 47);
+    }
+
+    #[test]
     fn adopted_openbot_history_is_replaced_on_restore() {
         let early = hour("2026-08-03T08");
         let late = hour("2026-08-25T14");

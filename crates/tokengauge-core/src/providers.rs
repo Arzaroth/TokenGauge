@@ -92,7 +92,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: true,
-        fetch: |timeout, _| codex::fetch(timeout),
+        fetch: codex::fetch,
         store: Some(StoreReader {
             live: codex::live_login,
             live_is_cheap: true,

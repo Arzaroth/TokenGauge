@@ -5,6 +5,8 @@
 //! refreshing at once would revoke one and log the user out - hence the
 //! cross-process `try_lock` + double-check before refreshing.
 
+mod rejection;
+
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -96,7 +98,7 @@ pub(crate) fn auth_path() -> PathBuf {
 fn read_auth(path: &Path) -> Result<AuthFile> {
     let data =
         std::fs::read_to_string(path).map_err(|_| anyhow!("Codex not logged in - run `codex`"))?;
-    serde_json::from_str(&data).context("auth.json was invalid")
+    serde_json::from_str(&data).map_err(|_| anyhow!("auth.json was invalid"))
 }
 
 /// When a JWT access token says it dies. `None` for an opaque or malformed
@@ -385,7 +387,8 @@ fn ensure_access_token(
     // JSON so the write-back merge base is fixed *before* the network refresh.
     let raw =
         std::fs::read_to_string(path).map_err(|_| anyhow!("Codex not logged in - run `codex`"))?;
-    let mut fresh: AuthFile = serde_json::from_str(&raw).context("auth.json was invalid")?;
+    let mut fresh: AuthFile =
+        serde_json::from_str(&raw).map_err(|_| anyhow!("auth.json was invalid"))?;
     let Some(fresh_tokens) = fresh.tokens.take() else {
         return non_oauth_credential(endpoints.whoami, fresh, timeout);
     };
@@ -399,7 +402,7 @@ fn ensure_access_token(
     let Some(refresh_token) = fresh_tokens.refresh_token.clone().filter(|t| !t.is_empty()) else {
         return Ok(oauth(fresh_tokens)); // nothing to refresh with
     };
-    let root: Value = serde_json::from_str(&raw).context("auth.json was invalid")?;
+    let root: Value = serde_json::from_str(&raw).map_err(|_| anyhow!("auth.json was invalid"))?;
 
     let client = http_client(timeout)?;
     let new = match refresh(endpoints.refresh, &client, &fresh_tokens, &refresh_token) {
@@ -551,6 +554,7 @@ fn fetch_stored_at(
             timeout,
             now,
             "remuda refreshes stored credentials (`remuda refresh`)",
+            |_, _| {},
         ),
         Some(state) => {
             let plan = plan_of(&tokens);
@@ -1024,24 +1028,35 @@ fn plan_weight(plan_type: Option<&str>) -> Option<f64> {
 // Network
 // ---------------------------------------------------------------------------
 
-pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
-    fetch_live(&auth_path(), timeout, &ENDPOINTS, &Utc::now)
+pub(crate) fn fetch(timeout: Duration, cache_file: Option<&Path>) -> Result<Vec<ProviderPayload>> {
+    fetch_live(&auth_path(), cache_file, timeout, &ENDPOINTS, &Utc::now)
 }
 
 fn fetch_live(
     path: &Path,
+    cache_file: Option<&Path>,
     timeout: Duration,
     endpoints: &Endpoints<'_>,
     clock: &dyn Fn() -> DateTime<Utc>,
 ) -> Result<Vec<ProviderPayload>> {
     let now = clock();
-    let cred = ensure_access_token(path, timeout, endpoints, clock)?;
+    let observation = cache_file.and_then(|cache| rejection::Observation::begin(cache, path));
+    let cred = ensure_access_token(path, timeout, endpoints, clock).inspect_err(|_| {
+        if let Some(obs) = &observation {
+            obs.clear();
+        }
+    })?;
     Ok(vec![usage_for(
         endpoints.usage,
         cred,
         timeout,
         now,
         "run `codex` to log in",
+        |cred, status| {
+            if let Some(obs) = observation {
+                obs.finish(cred, status, clock().timestamp_millis());
+            }
+        },
     )?])
 }
 
@@ -1052,8 +1067,27 @@ fn usage_for(
     timeout: Duration,
     now: DateTime<Utc>,
     unauthorized_hint: &str,
+    observe: impl FnOnce(&Credential, Option<reqwest::StatusCode>),
 ) -> Result<ProviderPayload> {
-    let tokens = &cred.tokens;
+    let response = request_usage(url, timeout, &cred.tokens);
+    let status = response
+        .as_ref()
+        .ok()
+        .filter(|resp| resp.url().as_str() == url)
+        .map(reqwest::blocking::Response::status);
+    observe(&cred, status);
+    let resp = response?;
+    check_status(resp.status(), "Codex", unauthorized_hint)?;
+
+    let body: UsageResponse = resp.json().context("Codex usage JSON was invalid")?;
+    to_payload(body, now, cred.source, cred.plan_hint)
+}
+
+fn request_usage(
+    url: &str,
+    timeout: Duration,
+    tokens: &Tokens,
+) -> Result<reqwest::blocking::Response> {
     let client = http_client(timeout)?;
     let mut req = client
         .get(url)
@@ -1063,12 +1097,7 @@ fn usage_for(
     if let Some(account) = tokens.account_id.as_deref().filter(|a| !a.is_empty()) {
         req = req.header("chatgpt-account-id", account);
     }
-    let resp = req.send().context("Codex usage request failed")?;
-
-    check_status(resp.status(), "Codex", unauthorized_hint)?;
-
-    let body: UsageResponse = resp.json().context("Codex usage JSON was invalid")?;
-    to_payload(body, now, cred.source, cred.plan_hint)
+    req.send().context("Codex usage request failed")
 }
 
 #[cfg(test)]

@@ -682,3 +682,35 @@ fn delayed_cleanup_can_only_empty_the_pre_reset_file() {
     stale.set_len(0).unwrap();
     login.interval(START + 1, START + 1);
 }
+
+#[test]
+fn a_contended_401_does_not_cancel_another_writers_rejection() {
+    for timeout_at_start in [true, false] {
+        let login = Login::new();
+        login.reject(START);
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        if timeout_at_start {
+            lock.lock().unwrap();
+        }
+        assert!(
+            mock(
+                401,
+                |_| {
+                    if !timeout_at_start {
+                        lock.lock().unwrap();
+                    }
+                },
+                |url| login.fetch(url, &|| at(START + 1)),
+            )
+            .is_err()
+        );
+        drop(lock);
+        login.interval(START, START);
+        login.reject(START + 2);
+        login.interval(START, START + 2);
+    }
+}

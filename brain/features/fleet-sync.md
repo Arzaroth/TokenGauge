@@ -45,12 +45,13 @@ with no frontend code:
   are per provider. Spend is split by login only where remuda recorded who spent
   it ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)),
   which each bucket carries through sync and `--usage-json` reports.
-- `tokens_by_device` (`Bars`, month-to-date to match `tokens_by_model`): a row per
-  device, total tokens as the bar, cost and relative age in the suffix.
+- `tokens_by_device` shows each device’s month-to-date total as a bar.
+  The suffix shows cost except for the Local provider. Remote devices also
+  show the age of their last publication. Devices with incomplete coverage
+  show `partial` in place of any age, including on the current machine.
   If any device has cache reads, the value shows total tokens followed by
   tokens excluding reads. The tooltip also gives the exact cache count.
-  Appears as soon as sync is on, even with one device
-  ("waiting for another device"). Presence is the indicator.
+  The section appears as soon as sync is on, even with one device.
 - **Error-first**: the COST section ends with a `Sync` row (device count, a
   headline badge, the detail as suffix and tooltip, from `SyncNote`) that leads
   with a transport failure, an unreadable peer (foreign `key_id`, future schema)
@@ -58,8 +59,8 @@ with no frontend code:
   is worse than one visibly missing. A transcript directory or file that exists
   but cannot be read is reported there too, and that read is merged into this
   device's record rather than replacing it
-  ([../architecture/sync.md](../architecture/sync.md#the-fleet-store-is-the-durable-record)). A device whose `coversFromHour` starts after
-  the period gets a dim `partial` suffix in place of its age in `tokens_by_device`.
+  ([../architecture/sync.md](../architecture/sync.md#the-fleet-store-is-the-durable-record)). A device has partial coverage when
+  its `coversFromHour` falls after the start of the period.
 - A transport failure never blanks totals; it ages them: `warn` past three pull
   intervals, `critical` past 24 hours. Session and burn rows get their own `warn`
   when a contributing device is stale, but keep it in, so the number does not
@@ -77,7 +78,7 @@ excluded providers. Other providers lack per-call events for sync.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/sync/report.rs`](../../crates/tokengauge-core/src/sync/report.rs), [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`tokens_by_device`, the Sync row)
+- [`crates/tokengauge-core/src/sync/report.rs`](../../crates/tokengauge-core/src/sync/report.rs), [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`device_rows`, the Sync row and the `local_usage_keeps_sync_failures_and_device_qualifications_without_spend` and `device_cache_reads_do_not_change_totals_or_freshness` tests)
 - [`crates/tokengauge-core/src/sync/run.rs`](../../crates/tokengauge-core/src/sync/run.rs) (`refresh`, `gaps_error`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`TranscriptRead`)
 - [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs), [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs)
 - [`crates/tokengauge-core/src/sync/config.rs`](../../crates/tokengauge-core/src/sync/config.rs) (`[sync]`, `[sync.providers]`, `[sync.dir]`, `[sync.s3]`)

@@ -634,3 +634,51 @@ fn a_link_to_a_recognizable_reset_marker_is_never_consumed() {
         assert!(!login.evidence.exists());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn restored_permissions_do_not_revive_a_reset_interval() {
+    use std::os::unix::fs::PermissionsExt;
+    for contended in [false, true] {
+        let login = Login::new();
+        login.reject(START);
+        login.reject(START + 900_000);
+        let delayed = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        if contended {
+            lock.lock().unwrap();
+        } else {
+            fs::set_permissions(&login.evidence, fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        let dir = login.cache.parent().unwrap();
+        let original = fs::metadata(dir).unwrap().permissions();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = login.reply(200, START + 900_001);
+        fs::set_permissions(dir, original).unwrap();
+        drop(lock);
+        assert!(result.is_ok());
+        let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
+        delayed.finish(
+            &cred,
+            Some(reqwest::StatusCode::UNAUTHORIZED),
+            START + 900_002,
+        );
+        login.reject(START + 900_003);
+        login.interval(START + 900_003, START + 900_003);
+    }
+}
+
+#[test]
+fn delayed_cleanup_can_only_empty_the_pre_reset_file() {
+    let login = Login::new();
+    login.reject(START);
+    let stale = rejection::signal_reset(&login.evidence).unwrap();
+    login.reject(START + 1);
+    login.interval(START + 1, START + 1);
+    stale.set_len(0).unwrap();
+    login.interval(START + 1, START + 1);
+}

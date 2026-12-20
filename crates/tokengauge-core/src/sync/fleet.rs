@@ -370,6 +370,8 @@ pub struct DeviceCost {
     pub device_id: String,
     pub label: String,
     pub tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
     pub usd: f64,
     pub updated_at_ms: i64,
     /// The device's coverage starts inside the period, so its share understates
@@ -1296,7 +1298,7 @@ impl FleetStore {
             .devices
             .iter()
             .map(|(id, slice)| {
-                let mut tokens = 0u64;
+                let mut tokens = TokenCounts::default();
                 let mut usd = 0.0;
                 for bucket in &slice.buckets {
                     if !bucket.provider.eq_ignore_ascii_case(provider) {
@@ -1315,7 +1317,7 @@ impl FleetStore {
                     if date < from || date > to {
                         continue;
                     }
-                    tokens += bucket.tokens.total();
+                    tokens.add(&bucket.tokens);
                     if let Some(price) = prices.for_provider(&bucket.provider, &bucket.model) {
                         usd += price.cost(&bucket.tokens);
                     }
@@ -1326,7 +1328,8 @@ impl FleetStore {
                 DeviceCost {
                     device_id: id.clone(),
                     label: slice.device.display().to_string(),
-                    tokens,
+                    tokens: tokens.total(),
+                    cache_read_tokens: Some(tokens.cache_read),
                     usd,
                     updated_at_ms: slice.updated_at_ms,
                     partial,

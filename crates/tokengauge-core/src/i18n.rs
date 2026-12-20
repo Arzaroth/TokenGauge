@@ -272,6 +272,14 @@ const FRENCH: &[(&str, &str)] = &[
     ("Last published  {when}", "Dernière publication  {when}"),
     ("Tokens  {count}", "Tokens  {count}"),
     (
+        "Total / excluding cache reads",
+        "Total / hors lectures du cache",
+    ),
+    (
+        "Excluding cache reads  {count}",
+        "Hors lectures du cache  {count}",
+    ),
+    (
         "Joined the fleet part-way through the month, so its share is only what it has covered",
         "A rejoint la flotte en cours de mois : sa part se limite à ce qu’elle couvre",
     ),

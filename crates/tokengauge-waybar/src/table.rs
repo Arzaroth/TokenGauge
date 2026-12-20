@@ -289,6 +289,7 @@ mod tests {
                     device_id: (*id).into(),
                     label: (*id).into(),
                     tokens: 0,
+                    cache_read_tokens: None,
                     usd: 0.0,
                     updated_at_ms: 0,
                     partial: false,

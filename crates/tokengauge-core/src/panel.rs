@@ -399,7 +399,11 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let devices = device_rows(cost, local);
+        let split = cost
+            .by_device
+            .iter()
+            .any(|d| d.cache_read_tokens.is_some_and(|n| n > 0 && n <= d.tokens));
+        let devices = device_rows(cost, local, split);
         if !devices.is_empty() {
             out.push(Section {
                 id: "tokens_by_device",
@@ -407,7 +411,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
                 kind: SectionKind::Bars,
                 rows: devices,
                 group: None,
-                note: None,
+                note: split.then(|| tr("Total / excluding cache reads").into()),
             });
         }
     }
@@ -421,13 +425,22 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
 
 /// Present exactly when this provider is fleet-merged, which is what makes a
 /// mixed per-provider setup readable without inventing a marker for it.
-fn device_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
+fn device_rows(cost: &CostInfo, local: bool, split: bool) -> Vec<PanelRow> {
     let max = cost.by_device.first().map(|d| d.tokens).unwrap_or(0);
     let now_ms = crate::now_ms();
     cost.by_device
         .iter()
         .map(|device| {
-            let mut r = PanelRow::new(device.label.clone(), format_tokens(device.tokens));
+            let mut value = format_tokens(device.tokens);
+            if split {
+                let other = device
+                    .cache_read_tokens
+                    .and_then(|read| device.tokens.checked_sub(read))
+                    .map(format_tokens)
+                    .unwrap_or_else(|| "-".into());
+                value = format!("{value} / {other}");
+            }
+            let mut r = PanelRow::new(device.label.clone(), value);
             // A `Bars` row draws label, bar, value and suffix - never a badge,
             // and on waybar and GNOME never a tooltip either. A marker put
             // anywhere else is invisible on every surface, so it rides here.
@@ -467,6 +480,15 @@ fn device_tooltip(device: &DeviceCost, now_ms: i64) -> String {
         when = ago(device.updated_at_ms, now_ms)
     ));
     lines.push(tf!("Tokens  {count}", count = exact_tokens(device.tokens)));
+    if let Some(read) = device.cache_read_tokens
+        && let Some(other) = device.tokens.checked_sub(read)
+    {
+        lines.push(tf!("Cache read   {count}", count = exact_tokens(read)));
+        lines.push(tf!(
+            "Excluding cache reads  {count}",
+            count = exact_tokens(other)
+        ));
+    }
     if device.partial {
         lines.push(
             tr("Joined the fleet part-way through the month, so its share is only what it has covered")
@@ -1946,6 +1968,7 @@ mod tests {
                     device_id: "aaaa".into(),
                     label: "desktop".into(),
                     tokens: 900_000_000,
+                    cache_read_tokens: None,
                     usd: 700.0,
                     updated_at_ms: crate::now_ms(),
                     partial: false,
@@ -1955,6 +1978,7 @@ mod tests {
                     device_id: "bbbb".into(),
                     label: "laptop".into(),
                     tokens: 500_000_000,
+                    cache_read_tokens: None,
                     usd: 350.91,
                     updated_at_ms: crate::now_ms() - 7_200_000,
                     partial: true,
@@ -2910,6 +2934,7 @@ mod tests {
                 device_id: "aaaa".into(),
                 label: "desktop".into(),
                 tokens: 600,
+                cache_read_tokens: None,
                 usd: 1.2,
                 updated_at_ms: crate::now_ms(),
                 partial: false,
@@ -2919,6 +2944,7 @@ mod tests {
                 device_id: "bbbb".into(),
                 label: "laptop".into(),
                 tokens: 400,
+                cache_read_tokens: None,
                 usd: 0.8,
                 updated_at_ms: crate::now_ms(),
                 partial: true,

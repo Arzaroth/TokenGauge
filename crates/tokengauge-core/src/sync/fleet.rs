@@ -2075,6 +2075,43 @@ mod tests {
     }
 
     #[test]
+    fn compacted_openbot_history_needs_a_full_day_on_each_receiver() {
+        let start = hour("2026-08-03T00");
+        let at = hour("2026-08-03T18");
+        let now = hour("2026-09-22T18").start();
+        let mut call = event("codex", "gpt-5", at, 7, Some(1));
+        call.openbot = true;
+        let mut source = FleetStore::new();
+        source.upsert_local(&device("old"), start, &[call], 1);
+        let publish = |days| {
+            source
+                .contribution("old", now, &["codex".into()], days)
+                .unwrap()
+        };
+        let mut legacy = publish(51);
+        legacy.buckets[0].openbot = false;
+        let mut receiver = FleetStore::new();
+        receiver.absorb(&legacy);
+        receiver.compact(now, 35);
+        assert_eq!(
+            receiver.devices["old"].buckets[0].hour,
+            Hour::midday(at.utc_date())
+        );
+        let mut offline: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&receiver).unwrap()).unwrap();
+        let repair = publish(51);
+        assert_eq!(repair.covers_from, start);
+        receiver.absorb(&repair);
+        offline.absorb(&publish(35));
+        assert!(!offline.devices["old"].buckets[0].openbot);
+        offline.absorb(&repair);
+        for store in [&receiver, &offline] {
+            assert_eq!(tokens_for(store, "old"), 7);
+            assert!(store.devices["old"].buckets[0].openbot);
+        }
+    }
+
+    #[test]
     fn a_fresh_openbot_publication_repairs_an_older_receivers_cache() {
         let early = hour("2026-08-03T08");
         let late = hour("2026-08-25T14");
@@ -2630,6 +2667,44 @@ mod tests {
         assert_eq!(outcome.held, ["local"]);
         assert_eq!(outcome.events.len(), 1);
         assert_eq!(outcome.events[0].provider, "local");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_local_and_openbot_gaps_leave_ordinary_calls_live() {
+        let root = crate::statefiles::tests::cache_test_dir("local-openbot-gap");
+        let config = crate::TokenGaugeConfig {
+            cache_file: root.join("cache.json"),
+            ..Default::default()
+        };
+        let at = Hour::containing(Utc::now());
+        let ordinary = event("codex", "gpt-5", at, 40, Some(1));
+        let local = event("local", "gpt", at, 20, Some(2));
+        let mut background = event("codex", "gpt-5", at, 7, Some(3));
+        background.openbot = true;
+        let events = [ordinary, local, background];
+        let outcome = crate::sync::refresh_scoped(
+            &config,
+            &events,
+            at.utc_date().pred_opt().unwrap(),
+            &[root.join("pi"), root.join("openbot.jsonl")],
+            crate::cost::GapScope::LocalAndOpenBot,
+        );
+        assert!(!events[0].held_by(&outcome.held));
+        assert!(events[1].held_by(&outcome.held));
+        assert!(events[2].held_by(&outcome.held));
+        assert_eq!(
+            outcome.events.iter().map(|e| e.tokens.total()).sum::<u64>(),
+            27
+        );
+        let all = crate::sync::refresh(
+            &config,
+            &events,
+            at.utc_date().pred_opt().unwrap(),
+            &[root.join("sessions")],
+        );
+        assert!(events.iter().all(|e| e.held_by(&all.held)));
+        assert_eq!(all.events.iter().map(|e| e.tokens.total()).sum::<u64>(), 67);
         std::fs::remove_dir_all(root).unwrap();
     }
 

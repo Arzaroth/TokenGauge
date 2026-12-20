@@ -1325,6 +1325,80 @@ mod tests {
     }
 
     #[test]
+    fn openbot_gaps_preserve_live_codex_pricing_and_saved_usage() {
+        use crate::cost::pricing::{PriceTable, ServiceTier};
+        use std::{fs, time::SystemTime};
+
+        let price = serde_json::from_str(
+            r#"{"input_cost_per_token":1e-6,"output_cost_per_token":1e-6,"input_cost_per_token_priority":2.5e-6}"#,
+        ).unwrap();
+        let prices = PriceTable::from_models([("gpt-5", price)]);
+        let now = sync::Hour::containing(chrono::Utc::now()).start();
+        let today = now.with_timezone(&Local).date_naive();
+        for enabled in [true, false] {
+            let root = crate::statefiles::tests::cache_test_dir("openbot-rating");
+            let mut config = TokenGaugeConfig {
+                cache_file: root.join("cache.json"),
+                ..Default::default()
+            };
+            config.sync.enabled = enabled;
+            config.sync.dir.path = root.join("fleet");
+            if enabled {
+                sync::store_key(&config.cache_file, &sync::FleetKey::generate(), false).unwrap();
+            }
+            let path = root.join("openbot.jsonl");
+            let roots = cost::Roots {
+                openbot: Some(path.clone()),
+                ..Default::default()
+            };
+            let line = serde_json::json!({
+                "session":"a".repeat(64), "id":"b".repeat(64), "at":now,
+                "model":"gpt-5", "input":0, "output":7, "read":0, "write":0
+            });
+            let mut ordinary = background_call(today);
+            ordinary.openbot = false;
+            ordinary.session = Some("rollout".into());
+            ordinary.at = now;
+            ordinary.one_request = true;
+            ordinary.service_tier = ServiceTier::Priority;
+            ordinary.tokens = cost::TokenCounts {
+                input: 1_000_000,
+                ..Default::default()
+            };
+            fs::write(&path, line.to_string()).unwrap();
+            let read = || {
+                let mut read = cost::read_checked(&roots, today);
+                read.events.push(ordinary.clone());
+                let (_, status) = merge_usage(&config, &mut read);
+                let result = cost::build_report(&read.events, &prices, today);
+                let cost = &result.costs["codex"];
+                assert_eq!(cost.today_tokens, 1_000_007);
+                assert!(
+                    (cost.today_usd - 2.500007).abs() < 1e-9,
+                    "sync {enabled}, got {}",
+                    cost.today_usd
+                );
+                status.error
+            };
+            assert!(read().is_none());
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(901))
+                .unwrap();
+            assert!(read().is_some());
+            fs::remove_file(&path).unwrap();
+            assert!(read().is_some());
+            fs::write(&path, "{").unwrap();
+            assert!(read().is_some());
+            fs::write(&path, line.to_string()).unwrap();
+            assert!(read().is_none());
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
     fn background_usage_at_month_start_preserves_the_previous_week() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
         let prices = cost::pricing::PriceTable::vendored();

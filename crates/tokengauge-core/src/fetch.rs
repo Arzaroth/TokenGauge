@@ -1323,6 +1323,45 @@ mod tests {
     }
 
     #[test]
+    fn background_usage_at_month_start_preserves_the_previous_week() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let prices = cost::pricing::PriceTable::vendored();
+        let ordinary = |date, tokens| {
+            let mut call = background_call(date);
+            call.openbot = false;
+            call.tokens.output = tokens;
+            call
+        };
+        let last_month = today - chrono::Days::new(3);
+        let previous_only = cost::build_report(&[background_call(last_month)], &prices, today);
+        assert!(missing_providers(&previous_only, &["codex"]).contains("codex"));
+        let november = ordinary(last_month, 40);
+        let december = ordinary(today, 100);
+        let background = background_call(today);
+        let mut report =
+            cost::build_report(&[november.clone(), background.clone()], &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        let fallback = cost::build_report(&[november.clone(), december.clone()], &prices, today)
+            .costs
+            .remove("codex")
+            .unwrap();
+        report.include_fallback("codex".into(), fallback);
+        let combined = &report.costs["codex"];
+        assert_eq!(combined.monthly_tokens, 107);
+        assert_eq!(
+            combined
+                .weekly_history
+                .iter()
+                .map(|d| d.tokens)
+                .sum::<u64>(),
+            147
+        );
+        let mixed = cost::build_report(&[november, background, december], &prices, today);
+        assert!(missing_providers(&mixed, &["codex"]).is_empty());
+        assert!((combined.weekly_usd - mixed.costs["codex"].weekly_usd).abs() < 1e-10);
+    }
+
+    #[test]
     fn background_usage_alone_keeps_the_codex_fallback() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
         let event = background_call(today);

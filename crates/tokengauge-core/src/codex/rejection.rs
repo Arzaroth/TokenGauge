@@ -240,14 +240,8 @@ impl<'a> Observation<'a> {
             last_at_start: None,
         };
         let path = &observation.path;
-        let (mut guard, mut generation) = match lock(path) {
-            Ok(locked) => locked,
-            Err(error) => {
-                if error.kind() == io::ErrorKind::WouldBlock {
-                    defer_reset(path);
-                }
-                return Some(observation);
-            }
+        let Ok((mut guard, mut generation)) = lock(path) else {
+            return Some(observation);
         };
         if let Some(prior) = Evidence::read(path) {
             if current_digest(auth).as_ref() == Some(&prior.access_token_sha256) {
@@ -273,9 +267,8 @@ impl<'a> Observation<'a> {
         let sent = cred
             .filter(|c| c.source == "oauth" && !c.tokens.access_token.trim().is_empty())
             .map(|c| digest(c.tokens.access_token.as_bytes()));
-        if self
-            .update(cred.is_some(), sent.as_deref(), rejected)
-            .is_err()
+        if let Err(error) = self.update(cred.is_some(), sent.as_deref(), rejected)
+            && !(error.kind() == io::ErrorKind::WouldBlock && sent.is_some() && rejected.is_some())
             && (cred.is_none() || sent == current_digest(self.auth))
         {
             defer_reset(&self.path);

@@ -816,3 +816,30 @@ fn first_publication_rechecks_the_login_across_the_atomic_replace() {
         login.interval(if second == ACCESS { START } else { next }, next);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_login_with_its_original_timestamp_ends_the_interval() {
+    let login = Login::new();
+    let original = File::open(&login.auth).unwrap();
+    let modified = original.metadata().unwrap().modified().unwrap();
+    let restored = tempfile::NamedTempFile::new_in(login.auth.parent().unwrap()).unwrap();
+    fs::copy(&login.auth, restored.path()).unwrap();
+    restored.as_file().set_modified(modified).unwrap();
+    let pending = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+    let digest = inferfolio::credentials::digest(ACCESS.as_bytes());
+    pending
+        .update(true, Some(&digest), Some(START), |temp| {
+            login.sign_in("temporary");
+            login.reject(START + 1);
+            restored.persist(&login.auth)?;
+            assert_eq!(fs::metadata(&login.auth)?.modified()?, modified);
+            temp.persist(&login.evidence)?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(!login.evidence.exists());
+    let next = START + 900_000;
+    login.reject(next);
+    login.interval(next, next);
+}

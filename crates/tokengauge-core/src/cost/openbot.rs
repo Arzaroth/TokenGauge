@@ -223,6 +223,26 @@ mod tests {
         }
         assert!(export.status().unwrap().success());
         assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        let change_time = |at: &str| {
+            db.execute(
+                "UPDATE agent_usage_records SET occurred_at=? WHERE record_id='private-1'",
+                [at],
+            )
+            .unwrap();
+        };
+        change_time("2026-12-10T13:30:00+01:30");
+        assert!(export.status().unwrap().success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        change_time("20261210T120000Z");
+        let _ = export.output().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        let normalized = read_checked(&roots, since());
+        assert!(normalized.gaps.is_empty());
+        assert_eq!(normalized.events.len(), 3);
+        change_time("2026-12-10T12:00:00");
+        assert!(!export.output().unwrap().status.success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        change_time("2026-12-10T12:00:00Z");
         fs::write(
             &registry,
             r#"{"version":1,"accounts":[{"provider":"codex"}]}"#,
@@ -259,15 +279,20 @@ mod tests {
         let result = read();
         assert_eq!(result.events.len(), 1);
         assert!(!result.events[0].starts_session);
-        fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(SystemTime::now() - Duration::from_secs(901))
-            .unwrap();
-        let stale = read();
-        assert_eq!(stale.gaps, std::slice::from_ref(&path));
-        assert_eq!(stale.events.len(), 1);
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        let now = SystemTime::now();
+        file.set_modified(now + Duration::from_secs(30)).unwrap();
+        assert!(read().gaps.is_empty());
+        for modified in [
+            now - Duration::from_secs(901),
+            now + Duration::from_secs(86_400),
+        ] {
+            file.set_modified(modified).unwrap();
+            let incomplete = read();
+            assert_eq!(incomplete.gaps, std::slice::from_ref(&path));
+            assert_eq!(incomplete.events.len(), 1);
+        }
+        drop(file);
         for bad in [
             "{".to_owned(),
             line.to_string().replace("gpt-5.5", "bad name"),

@@ -1517,6 +1517,50 @@ mod tests {
     }
 
     #[test]
+    fn device_totals_keep_their_coverage_in_narrow_panes() {
+        in_english(|| {
+            let mut row = provider_with_sync_note();
+            let desktop = &mut row.cost.as_mut().unwrap().by_device[0];
+            desktop.tokens = 900_000_000;
+            desktop.cache_read_tokens = Some(880_000_000);
+            desktop.usd = 48.0;
+            desktop.partial = true;
+            let devices = section(&row, "tokens_by_device");
+            for width in [40, 80] {
+                let height = section_height(&devices, width);
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal
+                    .draw(|frame| {
+                        render_sections(frame, frame.area(), std::slice::from_ref(&devices))
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let lines: Vec<String> = (0..height)
+                    .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+                    .collect();
+                for text in [
+                    "desktop",
+                    "900.0M / 20.0M",
+                    "$48.00 · partial",
+                    "laptop",
+                    &devices.rows[1].suffix,
+                ] {
+                    assert!(
+                        lines.iter().any(|line| line.contains(text)),
+                        "missing {text}: {lines:?}"
+                    );
+                }
+                assert_eq!(
+                    lines
+                        .iter()
+                        .any(|l| l.contains("desktop") && l.contains("partial")),
+                    width == 80
+                );
+            }
+        });
+    }
+
+    #[test]
     fn a_merged_total_is_shown_broken_down_by_machine() {
         let row = provider_with_sync_note();
         let devices = section(&row, "tokens_by_device");

@@ -405,3 +405,97 @@ fn returning_to_a_previous_token_does_not_resume_its_old_interval() {
     login.reject(START + GAP);
     login.interval(START + GAP, START + GAP);
 }
+
+#[test]
+fn a_lock_timeout_cancels_pending_rejections() {
+    for timeout_at_start in [false, true] {
+        let login = Login::new();
+        login.reject(START);
+        let delayed = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        if timeout_at_start {
+            lock.lock().unwrap();
+            assert!(login.reply(200, START + 1).is_ok());
+        } else {
+            assert!(
+                mock(
+                    200,
+                    |_| lock.lock().unwrap(),
+                    |url| login.fetch(url, &|| at(START + 1))
+                )
+                .is_ok()
+            );
+        }
+        assert!(!login.evidence.exists());
+        let marker = login.evidence.with_extension("reset");
+        assert_eq!(fs::metadata(&marker).unwrap().len(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&marker).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        drop(lock);
+        let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
+        delayed.finish(&cred, Some(reqwest::StatusCode::UNAUTHORIZED), START + 2);
+        assert!(!login.evidence.exists());
+        assert!(!marker.exists());
+        login.reject(START + 3);
+        login.interval(START + 3, START + 3);
+    }
+}
+
+#[test]
+fn an_old_non_oauth_result_preserves_new_oauth_evidence() {
+    for key in ["personalAccessToken", "OPENAI_API_KEY"] {
+        let login = Login::new();
+        fs::write(&login.auth, json!({key: "synthetic-other"}).to_string()).unwrap();
+        assert!(
+            mock(
+                401,
+                |_| {
+                    login.sign_in(ACCESS);
+                    login.reject(START + 1);
+                },
+                |url| login.fetch(url, &|| at(START + 2))
+            )
+            .is_err()
+        );
+        login.interval(START + 1, START + 1);
+    }
+}
+
+#[test]
+fn overlapping_rejections_keep_the_latest_response_time() {
+    let login = Login::new();
+    login.reject(START);
+    let earlier = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+    let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
+    login.reject(START + 600_002);
+    earlier.finish(
+        &cred,
+        Some(reqwest::StatusCode::UNAUTHORIZED),
+        START + 600_001,
+    );
+    login.interval(START, START + 600_002);
+    login.reject(START + 600_000);
+    login.interval(START + 600_000, START + 600_000);
+}
+
+#[test]
+fn reserved_snapshot_names_are_checked_before_touching_state() {
+    let login = Login::new();
+    for suffix in ["JSON", "Lock", "reset"] {
+        let cache = login
+            .cache
+            .with_file_name(format!("TokenGauge-Codex-401.{suffix}"));
+        assert!(rejection::Observation::begin(&cache, &login.auth).is_none());
+        assert!(!cache.parent().unwrap().exists());
+    }
+}

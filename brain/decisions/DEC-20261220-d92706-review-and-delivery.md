@@ -10,11 +10,11 @@
 
 **When** 2026-12-20
 
-**What** Require a ready PR on the GitHub mirror before integrating on Forgejo. Use hosted OCR alone, with an initial review and at most one delta. Verify the publisher report, current baseline and CI. Count automated attempts, including failures, separately from fixes. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
+**What** Require a ready PR on the GitHub mirror before integrating on Forgejo. Use hosted OCR alone, with an initial review and at most one delta. Verify the publisher report, current baseline and CI. Deliver version bumps through the same PR process and tag the verified integration. Count automated attempts, including failures, separately from fixes. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
 
 **Why** Direct delivery can bypass the reviewer. Limiting repairs can leave a confirmed blocker in the final change. Checking corrective commits directly avoids another model pass.
 
-**Where** `AGENTS.md`
+**Where** `AGENTS.md`, `.claude/skills/release/SKILL.md`
 
 **Tests** `mise-tasks/gate` checks the committed change against its base. The delivery agent must separately verify review history, the corrective diff and required checks.
 

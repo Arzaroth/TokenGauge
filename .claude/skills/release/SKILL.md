@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a TokenGauge release, the whole shebang - docs sweep (CHANGELOG, README, THIRD-PARTY.md, GUIDE.md, brain/), version bump across the four crates, three frontend manifests and the panel fixture, full local gate, [master] chore(release) commit, annotated vX.Y.Z tag, push, then watch the Release workflow until the GitHub release has its assets. Use when the user says "cut a release", "release 0.36.0", "ship a version", or "the whole release shebang" in this repository.
+description: Cut a TokenGauge release, the whole shebang - docs sweep (CHANGELOG, README, THIRD-PARTY.md, GUIDE.md, brain/), version bump across the four crates, three frontend manifests and the panel fixture, full local gate, [<branch>] chore(release) commit, annotated vX.Y.Z tag, push, then watch the Release workflow until the GitHub release has its assets. Use when the user says "cut a release", "release 0.36.0", "ship a version", or "the whole release shebang" in this repository.
 ---
 
 # Cutting a TokenGauge release
@@ -10,20 +10,7 @@ knowing every file the version lives in and what CI does with the tag.
 
 ## 1. Pre-flight
 
-- **Never switch branches in, or release from, the main checkout** - the user
-  works in it live. Find it and the master worktree by absolute path, since
-  `wt switch` cannot move the agent's shell:
-
-  ```bash
-  MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-  git -C "$MAIN" branch --show-current   # master here: stop and ask
-  wt switch master                       # creates $MAIN.worktrees/master if absent
-  cd "$MAIN.worktrees/master" && git branch --show-current   # must print master
-  git pull --ff-only
-  ```
-
-  Note whether this run created the worktree; step "Done when" depends on it.
-  Every later command runs from `$MAIN.worktrees/master`.
+- Leave the main checkout untouched. Use a clean Worktrunk release branch based on the latest `origin/master`.
 - Tree clean, up to date with `origin/master`. Every PR meant for this release
   is merged (`gh pr list -R Arzaroth/TokenGauge`). Always pass
   `-R Arzaroth/TokenGauge`: `gh` otherwise resolves to the `upstream` fork.
@@ -46,7 +33,7 @@ knowing every file the version lives in and what CI does with the tag.
   there; a dropped one comes out.
 - **`GUIDE.md` / `brain/`**: run the `brain` skill's audit scoped to what the
   release touched.
-- Commit anything here as its own layer, `[master] docs(release): ...`, before
+- Commit anything here as its own layer, `[<branch>] docs(release): ...`, before
   the bump.
 
 ## 3. Bump
@@ -107,17 +94,24 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 ## 5. Commit, tag, push
 
 ```bash
-git commit -am "[master] chore(release): x.y.z" -m "<body>" \
+git commit -am "[$(git branch --show-current)] chore(release): x.y.z" -m "<body>" \
   -m "Decision: DEC-20261219-52fbd1" || exit 1
 BASE_REF=origin/master mise run gate || exit 1
-git tag -a vx.y.z -m vx.y.z || exit 1
-git push origin master --follow-tags
+```
+
+Use babysit-pr to push the release branch to origin and open a ready PR
+on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
+Integrate under AGENTS.md and verify the resulting master on both hosts.
+Check the integrated version and changelog and set `integrated_sha` to that exact commit.
+
+```bash
+git tag -a vx.y.z "${integrated_sha:?verify the merged release commit first}" -m vx.y.z || exit 1
+git push origin vx.y.z
 ```
 
 If the gate fails, leave the release commit untagged and unpushed. Fix the
 failure, commit any correction as a new layer, and rerun the gate on the
-clean tree. For a transient failure, retry the same commit. Resume at the
-tag command only after the gate passes. If the tag already exists, stop
+clean tree. For a transient failure, retry the same commit. Resume with PR delivery after the gate passes. If the tag already exists, stop
 and verify its target before continuing. Never move a published tag.
 
 The body is two or three short paragraphs of prose on what the release is
@@ -150,7 +144,7 @@ gh run watch -R Arzaroth/TokenGauge <id> --exit-status
 gh release view vx.y.z -R Arzaroth/TokenGauge --json assets --jq '.assets[].name'
 ```
 
-If a build job fails after the tag is out: fix on master in a new commit, then
+If a build job fails after the tag is out: fix through a PR in a new commit, then
 re-run the workflow with `workflow_dispatch` and `tag=vx.y.z` only if the fix is
 in CI config; if code changed, cut the next patch instead of moving a published
 tag.
@@ -165,5 +159,5 @@ The tag is on origin, the GitHub release exists with all its assets (the
 `packaging/tokengauge.asc` is committed),
 and its body opens with the changelog section (GitHub's generated "What's
 Changed" follows it; that is expected). Report the version, the release URL
-and the one-line theme. Remove the master worktree only if this run
+and the one-line theme. Remove the release worktree only if this run
 created it.

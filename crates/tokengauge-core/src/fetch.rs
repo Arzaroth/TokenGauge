@@ -517,37 +517,45 @@ fn native_costs(
         sync::backfill(config, today);
     }
 
-    let cost::TranscriptRead {
-        mut events,
-        since,
-        gaps,
-        local_incomplete,
-        local_only_gaps,
-        ccusage_overlap,
-        ..
-    } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
-    let outcome = sync::refresh_scoped(config, &events, since, &gaps, local_only_gaps);
-    outcome.left_out.drop_from(&mut events);
-    events.retain(|event| !outcome.held.contains(&event.provider));
-    events.extend(outcome.events);
-
-    let (mut report, prices) = cost::rate_with_prices(&events, &config.cache_file, timeout, today);
+    let mut read =
+        cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
+    let (store, status) = merge_usage(config, &mut read);
+    let (mut report, prices) =
+        cost::rate_with_prices(&read.events, &config.cache_file, timeout, today);
     // Only a fleet gets a per-device split: the presence of `by_device` is what
     // tells a reader the figures above cover more than this machine.
     if config.sync.enabled {
         attach_fleet(
             &mut report,
-            &outcome.store,
+            &store,
             &prices,
             today,
             &sync::local_device_id(config),
-            sync::note(&outcome.status, config.refresh_secs, now_ms()),
+            sync::note(&status, config.refresh_secs, now_ms()),
         );
     }
-    report.local_incomplete = local_incomplete;
-    report.ccusage_overlap = ccusage_overlap;
-    report.sync = outcome.status;
+    report.local_incomplete = read.local_incomplete;
+    report.ccusage_overlap = read.ccusage_overlap;
+    report.sync = status;
     report
+}
+
+fn merge_usage(
+    config: &TokenGaugeConfig,
+    read: &mut cost::TranscriptRead,
+) -> (sync::FleetStore, sync::SyncStatus) {
+    let outcome = sync::refresh_scoped(
+        config,
+        &read.events,
+        read.since,
+        &read.gaps,
+        read.local_only_gaps,
+    );
+    outcome.left_out.drop_from(&mut read.events);
+    read.events
+        .retain(|event| !outcome.held.contains(&event.provider));
+    read.events.extend(outcome.events);
+    (outcome.store, outcome.status)
 }
 
 /// Attach the fleet view to a rated report: who spent what this month, and what

@@ -21,7 +21,7 @@ own:
 | `tokengauge-refreshing` | the refresh sentinel (a fetch is in flight) |
 | `tokengauge-codex-401.json` | [Live Codex OAuth rejections](credentials.md#live-codex-usage-rejections) for Remuda, private to this machine |
 | `tokengauge-codex-401.lock` | Serializes evidence updates and counts resets across writers |
-| `tokengauge-codex-401.reset` | Empty marker for a reset that could not take the lock |
+| `tokengauge-codex-401.reset` | Private v1 flag for a pending reset, kept idle after consumption |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
 | `tokengauge-window-history.json` | each window's trail since it opened ([../features/window-history.md](../features/window-history.md)); written with the snapshot, without a revision bump |
 | `tokengauge-prices.json`, `tokengauge-prices-missed.json` | the fetched price table and the unpriced set ([cost.md](cost.md)) |
@@ -40,6 +40,8 @@ An empty evidence file means the writer invalidated a record it could
 not delete. Readers treat it as missing.
 If the configured snapshot name matches any of the three reserved names,
 ignoring ASCII case, the fetch skips rejection tracking to protect the snapshot.
+The first writer creates the reset file only if absent. An unrelated file at that
+path stays untouched, even when the writer times out again.
 
 ## `cache_is_stale()` is the single fetch-or-serve decision
 

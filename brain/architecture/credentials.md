@@ -57,11 +57,23 @@ evidence. Stored fetches leave it alone. PAT, API key and refresh responses
 cannot establish it. A late PAT or key response leaves a newer OAuth login
 alone. When two 401s finish out of order, the writer checks the last timestamp
 it saw at the start of its fetch so a delayed result cannot roll back a newer
-observation. A lock timeout leaves an empty reset marker. The writer holding
-the lock or its successor advances the reset counter before accepting another
-interval. If the directory prevents deletion but the private file remains
-writable, the writer validates and empties the v1 record through the same
-open file handle. Snapshot rewrites and peer merges never publish evidence.
+observation. A writer that times out while recording another OAuth 401
+skips that observation and leaves the existing interval intact.
+
+Writers prepare a private, versioned marker before publishing evidence.
+They can then signal a reset on lock timeout even when the directory no
+longer permits creation. The next lock holder advances the reset counter
+and sets the marker back to idle before accepting another interval. TokenGauge never
+deletes the marker. It changes only the final byte through the same file
+handle that passed the privacy, size and format checks. An unrecognized file
+at that path prevents publication and leaves ordinary usage available.
+
+If the directory prevents deletion but the evidence file remains writable,
+the writer validates and empties the v1 record through the same open handle.
+A writer without the lock can empty only the record it opened before
+signalling. If neither operation is possible, an existing record can remain
+readable. A pending reset prevents its reuse when permissions recover.
+Snapshot rewrites and peer merges never publish evidence.
 
 Remuda checks that the current token matches and requires
 `first < last <= now`, a last response at most 30 minutes old and a span of at

@@ -105,7 +105,8 @@ fn lock(path: &Path) -> io::Result<(File, u64)> {
         8 => file.read_exact(&mut bytes)?,
         _ => return Err(io::ErrorKind::InvalidData.into()),
     }
-    Ok((file, u64::from_le_bytes(bytes)))
+    let generation = consume_reset(path, &mut file, u64::from_le_bytes(bytes))?;
+    Ok((file, generation))
 }
 
 fn invalidate(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64> {
@@ -116,17 +117,49 @@ fn invalidate(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64>
     Ok(next)
 }
 
+// A timed-out writer cannot update the locked counter. Leave a reset for
+// the lock holder or its successor, even when there is no evidence yet.
+fn defer_reset(path: &Path) {
+    let _ = private_file(&path.with_extension("reset"), true);
+    let _ = fs::remove_file(path);
+}
+
+fn consume_reset(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64> {
+    let reset = path.with_extension("reset");
+    match fs::symlink_metadata(&reset) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(generation),
+        Err(e) => Err(e),
+        Ok(_) => {
+            let next = invalidate(path, guard, generation)?;
+            fs::remove_file(reset)?;
+            Ok(next)
+        }
+    }
+}
+
 pub(super) struct Observation<'a> {
     path: PathBuf,
     auth: &'a Path,
-    generation: u64,
+    generation: Option<u64>,
+    last_at_start: Option<i64>,
 }
 
 impl<'a> Observation<'a> {
     pub(super) fn begin(cache: &Path, auth: &'a Path) -> Option<Self> {
         let dir = cache.parent()?;
         let path = crate::statefiles::codex_rejection_path(cache);
-        if cache == path || cache == path.with_extension("lock") {
+        let name = cache.file_name()?;
+        if [
+            &path,
+            &path.with_extension("lock"),
+            &path.with_extension("reset"),
+        ]
+        .iter()
+        .any(|reserved| {
+            reserved
+                .file_name()
+                .is_some_and(|file| file.eq_ignore_ascii_case(name))
+        }) {
             return None;
         }
         if !dir.as_os_str().is_empty() {
@@ -135,21 +168,26 @@ impl<'a> Observation<'a> {
                 return None;
             }
         }
-        let (mut guard, mut generation) = lock(&path)
-            .inspect_err(|_| {
-                let _ = fs::remove_file(&path);
-            })
-            .ok()?;
-        if let Some(prior) = Evidence::read(&path)
-            && current_digest(auth).as_ref() != Some(&prior.access_token_sha256)
-        {
-            generation = invalidate(&path, &mut guard, generation).ok()?;
-        }
-        Some(Self {
+        let mut observation = Self {
             path,
             auth,
-            generation,
-        })
+            generation: None,
+            last_at_start: None,
+        };
+        let path = &observation.path;
+        let Ok((mut guard, mut generation)) = lock(path) else {
+            defer_reset(path);
+            return Some(observation);
+        };
+        if let Some(prior) = Evidence::read(path) {
+            if current_digest(auth).as_ref() == Some(&prior.access_token_sha256) {
+                observation.last_at_start = Some(prior.last_rejected_at_ms);
+            } else {
+                generation = invalidate(path, &mut guard, generation).ok()?;
+            }
+        }
+        observation.generation = Some(generation);
+        Some(observation)
     }
 
     pub(super) fn clear(&self) {
@@ -157,24 +195,29 @@ impl<'a> Observation<'a> {
     }
 
     pub(super) fn finish(&self, cred: &Credential, status: Option<reqwest::StatusCode>, at: i64) {
-        let sent = (cred.source == "oauth" && !cred.tokens.access_token.trim().is_empty())
-            .then(|| digest(cred.tokens.access_token.as_bytes()));
         let rejected = (status == Some(reqwest::StatusCode::UNAUTHORIZED) && at > 0).then_some(at);
-        self.record(sent, rejected);
+        self.record(Some(cred), rejected);
     }
 
-    fn record(&self, sent: Option<String>, rejected: Option<i64>) {
-        if self.update(sent, rejected).is_err() {
-            let _ = fs::remove_file(&self.path);
+    fn record(&self, cred: Option<&Credential>, rejected: Option<i64>) {
+        let sent = cred
+            .filter(|c| c.source == "oauth" && !c.tokens.access_token.trim().is_empty())
+            .map(|c| digest(c.tokens.access_token.as_bytes()));
+        if self
+            .update(cred.is_some(), sent.as_deref(), rejected)
+            .is_err()
+            && (cred.is_none() || sent == current_digest(self.auth))
+        {
+            defer_reset(&self.path);
         }
     }
 
-    fn update(&self, sent: Option<String>, rejected: Option<i64>) -> io::Result<()> {
+    fn update(&self, requested: bool, sent: Option<&str>, rejected: Option<i64>) -> io::Result<()> {
         let (mut guard, generation) = lock(&self.path)?;
         let current = current_digest(self.auth);
         let prior =
             Evidence::read(&self.path).filter(|e| Some(&e.access_token_sha256) == current.as_ref());
-        if sent.is_some() && sent != current {
+        if requested && sent != current.as_deref() {
             if prior.is_none() {
                 let _ = fs::remove_file(&self.path);
             }
@@ -184,7 +227,13 @@ impl<'a> Observation<'a> {
             invalidate(&self.path, &mut guard, generation)?;
             return Ok(());
         };
-        if generation != self.generation {
+        if Some(generation) != self.generation {
+            return Ok(());
+        }
+        if let Some(e) = &prior
+            && at < e.last_rejected_at_ms
+            && Some(e.last_rejected_at_ms) != self.last_at_start
+        {
             return Ok(());
         }
         let first = prior
@@ -197,18 +246,22 @@ impl<'a> Observation<'a> {
             .map_or(at, |e| e.first_rejected_at_ms);
         let evidence = Evidence {
             version: 1,
-            access_token_sha256,
+            access_token_sha256: access_token_sha256.to_owned(),
             first_rejected_at_ms: first,
             last_rejected_at_ms: at,
         };
         let mut temp =
             tempfile::NamedTempFile::new_in(self.path.parent().unwrap_or(Path::new(".")))?;
         serde_json::to_writer(&mut temp, &evidence)?;
+        if consume_reset(&self.path, &mut guard, generation)? != generation {
+            return Ok(());
+        }
         if current_digest(self.auth).as_ref() != Some(&evidence.access_token_sha256) {
             let _ = fs::remove_file(&self.path);
             return Ok(());
         }
         temp.persist(&self.path)?;
+        consume_reset(&self.path, &mut guard, generation)?;
         Ok(())
     }
 }

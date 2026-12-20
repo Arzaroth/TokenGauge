@@ -499,3 +499,54 @@ fn reserved_snapshot_names_are_checked_before_touching_state() {
         assert!(!cache.parent().unwrap().exists());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_directory_cannot_keep_a_rejection_interval_through_success() {
+    use std::os::unix::fs::PermissionsExt;
+    let login = Login::new();
+    login.reject(START);
+    login.reject(START + 900_000);
+    let dir = login.cache.parent().unwrap();
+    let permissions = fs::metadata(dir).unwrap().permissions();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = login.reply(200, START + 900_001);
+    fs::set_permissions(dir, permissions).unwrap();
+    assert!(result.is_ok());
+    if let Ok(bytes) = fs::read(&login.evidence) {
+        assert!(bytes.is_empty());
+    }
+    login.reject(START + 900_002);
+    login.interval(START + 900_002, START + 900_002);
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_unlink_does_not_truncate_other_files() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    for kind in ["symlink", "hardlink", "unknown"] {
+        let login = Login::new();
+        login.reject(START);
+        let target = login.auth.with_file_name("other");
+        fs::rename(&login.evidence, &target).unwrap();
+        let original = fs::read(&target).unwrap();
+        match kind {
+            "symlink" => symlink(&target, &login.evidence).unwrap(),
+            "hardlink" => fs::hard_link(&target, &login.evidence).unwrap(),
+            _ => {
+                fs::write(&login.evidence, b"unrelated").unwrap();
+                fs::set_permissions(&login.evidence, fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+        let dir = login.cache.parent().unwrap();
+        let permissions = fs::metadata(dir).unwrap().permissions();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = login.reply(200, START + 1);
+        fs::set_permissions(dir, permissions).unwrap();
+        assert!(result.is_ok());
+        assert_eq!(fs::read(&target).unwrap(), original);
+        if kind == "unknown" && login.evidence.exists() {
+            assert_eq!(fs::read(&login.evidence).unwrap(), b"unrelated");
+        }
+    }
+}

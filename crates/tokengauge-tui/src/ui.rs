@@ -680,12 +680,12 @@ fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
         None => inner,
     };
 
-    let rows = section_rows(section);
-    if rows.is_empty() {
-        return;
-    }
+    frame.render_widget(bar_rows(section, inner.width), inner);
+}
 
-    let name_cap = ((inner.width as usize).saturating_sub(20) / 2).clamp(8, 24);
+fn bar_rows(section: &Section, width: u16) -> Paragraph<'static> {
+    let rows = section_rows(section);
+    let name_cap = ((width as usize).saturating_sub(20) / 2).clamp(8, 24);
     let name_w = rows
         .iter()
         .map(|r| truncate(&r.label, name_cap).chars().count())
@@ -704,7 +704,7 @@ fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
         .unwrap_or(0);
 
     let pad = "  ";
-    let bar_room = (inner.width as usize)
+    let bar_room = (width as usize)
         .saturating_sub(pad.len() + name_w + 2 + value_w + 2 + suffix_w)
         .max(4);
 
@@ -747,7 +747,7 @@ fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
             Line::from(spans)
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
+    Paragraph::new(lines)
 }
 
 /// Label, value, tinted badge and dim suffix on one line, no bar. The cost

@@ -59,7 +59,7 @@ with no frontend code:
   but cannot be read is reported there too, and that read is merged into this
   device's record rather than replacing it
   ([../architecture/sync.md](../architecture/sync.md#the-fleet-store-is-the-durable-record)). A device whose `coversFromHour` starts after
-  the period gets a dim `partial` badge in `tokens_by_device`.
+  the period gets a dim `partial` suffix in place of its age in `tokens_by_device`.
 - A transport failure never blanks totals; it ages them: `warn` past three pull
   intervals, `critical` past 24 hours. Session and burn rows get their own `warn`
   when a contributing device is stale, but keep it in, so the number does not

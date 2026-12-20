@@ -65,7 +65,9 @@ keeps the standard terminal launch path.
 - **TUI.** Draws `tokens_by_day` as a bar chart and keeps its sidebar, gauges and
   keybindings, but every string is the spec's. Carries the sync setup screen
   (`S`, `sync_view.rs`) and history (`H`, `history_view.rs`). On Windows it also
-  carries the updater.
+  carries the updater. Narrow device rows put values and coverage below
+  the bar. The [renderer and its regression test](../../crates/tokengauge-tui/src/ui.rs)
+  use the same paragraph for sizing and drawing.
 - **Plasma.** `Service.qml` owns the subprocess and imports no plasmoid module, so
   the test harness can instantiate it; `main.qml` (a `PlasmoidItem`) re-exposes
   it. Keep data work on `Service.qml`'s side. Watches the revision through

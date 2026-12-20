@@ -244,9 +244,18 @@ outside the collector.
 
 The file carries hashed identifiers, timestamps, model names and token
 counts. Ordinary chats and routines still come from transcripts. An export
-failure leaves the previous file intact. Missing, invalid or more than
-15-minute-old exports mark the read incomplete. Unset the variable to
-stop importing background usage.
+failure leaves the previous file intact. Run `--doctor` to check the export
+separately from ordinary transcripts. A missing or invalid file, one older
+than 15 minutes, or one dated more than a minute ahead of the collector
+marks the read incomplete.
+
+TokenGauge keeps separate history for the two inputs. Unsetting the
+variable stops new imports and leaves previously recorded usage in history.
+Keep a backup before downgrading to a version that predates this distinction.
+If only background calls are available in `auto` mode, TokenGauge still
+asks ccusage for ordinary usage. A combined estimate has no per-device
+breakdown because ccusage cannot attribute its totals to individual devices.
+Use the native reader with both transcript directories for fleet accounting.
 
 ## Mouse + keyboard
 

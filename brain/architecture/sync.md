@@ -90,6 +90,15 @@ maintained on every fetch whether or not sync is on (the gate is in
   that lands inside a rolled-up day moves to the next day. A day no transcript
   mentions is unknown, not zero, and may hold rotated-away or adopted history,
   so `synthetic_events` counts the local buckets the read does not cover.
+- Codex transcripts and OpenBot exports have independent replacement
+  boundaries, keys and session prints. The local bucket's optional `openbot`
+  flag survives daily rollups. A read of just one input cannot replace the
+  other. A day partially reconstructed from the two inputs gets no new
+  whole-day fingerprint. The [contribution](../../crates/tokengauge-core/src/sync/fleet.rs)
+  folds both into Codex buckets and session prints before sharing them.
+  See [bucket keys](../../crates/tokengauge-core/src/sync/contribution.rs)
+  and the `openbot_and_rollouts_have_independent_history` regression in
+  [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - **One writer at a time.** Every writer loads the whole store and saves it
   back, so `refresh`, `backfill`, `forget` and `adopt` hold
   `tokengauge-fleet.lock` (`store::lock`) from load to save. The lock blocks

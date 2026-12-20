@@ -29,7 +29,14 @@ uses the standard write rate. The reader runs after remuda attribution to avoid
 assigning the collector's login to an OpenBot call. The [doctor check](../features/doctor.md)
 subtracts background tokens only when comparing with ccusage. A missing or malformed
 export adds a gap and contributes no partial rows. A valid export older than
-15 minutes contributes its rows and a gap. See
+15 minutes or dated more than a minute ahead contributes its rows and a gap.
+The exporter converts timezone-aware timestamps to UTC RFC 3339 before
+replacement. The reader marks background events explicitly, independent of
+the session name. In auto mode, a background-only Codex result still allows
+the [ccusage fallback](../../crates/tokengauge-core/src/fetch.rs).
+The [combination](../../crates/tokengauge-core/src/cost/openbot.rs) adds the
+two inputs by day and model, keeps ccusage's session estimate and omits the
+device split when the fallback has no attribution. See
 [DEC-20261220-2ef0f1](../decisions/DEC-20261220-2ef0f1-openbot-usage.md).
 
 The live read, diagnostics and history backfill apply `TranscriptRead::with_local`.

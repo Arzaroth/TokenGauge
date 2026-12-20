@@ -1271,10 +1271,8 @@ mod tests {
         assert!(missing_providers(&report, &["local", "codex"]).is_empty());
     }
 
-    #[test]
-    fn background_usage_alone_keeps_the_codex_fallback() {
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
-        let event = crate::cost::UsageEvent {
+    fn background_call(today: chrono::NaiveDate) -> crate::cost::UsageEvent {
+        crate::cost::UsageEvent {
             provider: "codex",
             model: "gpt-5".into(),
             date: today,
@@ -1291,7 +1289,13 @@ mod tests {
             starts_session: true,
             login: None,
             source: crate::cost::Source::Cli,
-        };
+        }
+    }
+
+    #[test]
+    fn background_usage_alone_keeps_the_codex_fallback() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let event = background_call(today);
         let mut ordinary = event.clone();
         ordinary.openbot = false;
         ordinary.session = Some("openbot:ordinary-rollout".into());

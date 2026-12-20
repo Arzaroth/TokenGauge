@@ -1272,6 +1272,55 @@ mod tests {
     }
 
     #[test]
+    fn background_usage_alone_keeps_the_codex_fallback() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let event = crate::cost::UsageEvent {
+            provider: "codex",
+            model: "gpt-5".into(),
+            date: today,
+            at: today.and_hms_opt(12, 0, 0).unwrap().and_utc(),
+            tokens: crate::cost::TokenCounts {
+                output: 7,
+                ..Default::default()
+            },
+            key: Some(1),
+            one_request: false,
+            service_tier: Default::default(),
+            session: Some(format!("openbot:{}", "a".repeat(64))),
+            starts_session: true,
+            login: None,
+            source: crate::cost::Source::Cli,
+        };
+        let mut ordinary = event.clone();
+        ordinary.session = Some("rollout".into());
+        ordinary.tokens.output = 100;
+        let prices = cost::pricing::PriceTable::vendored();
+        let mixed = cost::build_report(&[event.clone(), ordinary.clone()], &prices, today);
+        assert!(missing_providers(&mixed, &["codex"]).is_empty());
+        let mut report = cost::build_report(&[event], &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        let mut fallback = cost::build_report(&[ordinary], &prices, today)
+            .costs
+            .remove("codex")
+            .unwrap();
+        fallback.session_usd = 1.25;
+        report.include_fallback("codex".into(), fallback);
+        let combined = &report.costs["codex"];
+        assert_eq!(combined.monthly_tokens, 107);
+        assert_eq!(combined.today_tokens, 107);
+        assert_eq!(combined.today_models[0].output_tokens, 107);
+        assert_eq!(combined.monthly_models.len(), 1);
+        assert_eq!(combined.monthly_models[0].tokens, 107);
+        assert_eq!(
+            combined.weekly_history.last().unwrap().by_model[0].tokens,
+            107
+        );
+        assert!((combined.monthly_usd - mixed.costs["codex"].monthly_usd).abs() < 1e-10);
+        assert_eq!(combined.session_usd, 1.25);
+        assert!(!report.recent.contains_key("codex"));
+    }
+
+    #[test]
     fn auto_asks_ccusage_only_about_providers_the_readers_missed() {
         let mut report = NativeCostReport {
             events: 100,

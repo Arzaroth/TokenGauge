@@ -267,6 +267,7 @@ mod tests {
         fs::write(&path, data.repeat(2)).unwrap();
         let read = read_checked(&roots, since());
         assert!(read.gaps.is_empty());
+        assert_eq!(read.openbot_complete, Some(true));
         assert_eq!(read.events.len(), 3);
         assert_eq!(read.openbot_month_tokens(since()), 0);
         assert_eq!(
@@ -342,6 +343,7 @@ mod tests {
         previous["id"] = "c".repeat(64).into();
         previous["at"] = "2026-11-28T00:00:00Z".into();
         fs::write(&path, format!("{previous}\n{line}\n")).unwrap();
+        assert!(roots.all().is_empty());
         let result = read();
         assert_eq!(result.events.len(), 1);
         assert!(!result.events[0].starts_session);
@@ -357,6 +359,7 @@ mod tests {
             let incomplete = read();
             assert_eq!(incomplete.gaps, std::slice::from_ref(&path));
             assert_eq!(incomplete.events.len(), 1);
+            assert_eq!(incomplete.openbot_complete, Some(false));
         }
         drop(file);
         for bad in [
@@ -366,6 +369,7 @@ mod tests {
             fs::write(&path, format!("{line}\n{bad}")).unwrap();
             let partial = read();
             assert!(partial.events.is_empty());
+            assert_eq!(partial.openbot_complete, Some(false));
             assert_eq!(partial.gaps, std::slice::from_ref(&path));
         }
         fs::remove_dir_all(dir).unwrap();

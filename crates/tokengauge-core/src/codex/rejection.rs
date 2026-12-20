@@ -75,8 +75,10 @@ fn current_digest(path: &Path) -> Option<String> {
     current_login(path).map(|login| login.digest)
 }
 
+#[derive(PartialEq)]
 struct LiveLogin {
     digest: String,
+    modified: Option<std::time::SystemTime>,
 }
 
 fn current_login(path: &Path) -> Option<LiveLogin> {
@@ -88,13 +90,15 @@ fn current_login(path: &Path) -> Option<LiveLogin> {
         options.custom_flags(libc::O_NONBLOCK);
     }
     let file = options.open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
         return None;
     }
     let auth: AuthFile = read_json(file, 1024 * 1024)?;
     let token = auth.tokens?.access_token;
     (!token.trim().is_empty()).then(|| LiveLogin {
         digest: digest(token.as_bytes()),
+        modified: metadata.modified().ok(),
     })
 }
 
@@ -372,11 +376,16 @@ impl<'a> Observation<'a> {
         if consume_reset(&self.path, &mut guard, generation)? != generation {
             return Ok(());
         }
-        if current_digest(self.auth).as_ref() != Some(&evidence.access_token_sha256) {
-            discard_evidence(&self.path)?;
+        let before = current_login(self.auth);
+        if before.as_ref().map(|login| &login.digest) != Some(&evidence.access_token_sha256) {
+            invalidate(&self.path, &mut guard, generation)?;
             return Ok(());
         }
         persist(temp)?;
+        if current_login(self.auth) != before {
+            invalidate(&self.path, &mut guard, generation)?;
+            return Ok(());
+        }
         consume_reset(&self.path, &mut guard, generation)?;
         Ok(())
     }

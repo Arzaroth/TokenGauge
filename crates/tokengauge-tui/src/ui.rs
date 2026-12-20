@@ -477,6 +477,9 @@ fn section_height(section: &Section, width: u16) -> u16 {
         SectionKind::Meters => header_height(section, width) + rows + 1,
         SectionKind::Rows => header_height(section, width) + rows,
         // The title rides a top border rather than taking a line of its own.
+        SectionKind::Bars if section.id == UNCAPPED_ID => {
+            1 + note_height(section, width) + bar_rows(section, width).line_count(width) as u16
+        }
         SectionKind::Bars => 1 + note_height(section, width) + rows,
     }
 }
@@ -658,8 +661,6 @@ fn render_meters(frame: &mut Frame, area: Rect, section: &Section) {
     }
 }
 
-/// One line per row with the share bar between the name and the value. Tokens
-/// by model and tokens by device both land here.
 fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
     let block = section_block(&section.title);
     let inner = block.inner(area);
@@ -704,50 +705,63 @@ fn bar_rows(section: &Section, width: u16) -> Paragraph<'static> {
         .unwrap_or(0);
 
     let pad = "  ";
-    let bar_room = (width as usize)
-        .saturating_sub(pad.len() + name_w + 2 + value_w + 2 + suffix_w)
-        .max(4);
+    let fixed = pad.len() + name_w + 2 + value_w + 2 + suffix_w;
+    let stacked = section.id == UNCAPPED_ID && fixed + 4 > usize::from(width);
+    let reserved = if stacked {
+        pad.len() + name_w + 1
+    } else {
+        fixed
+    };
+    let bar_room = usize::from(width).saturating_sub(reserved).max(4);
 
-    let lines: Vec<Line<'static>> = rows
-        .iter()
-        .map(|row| {
-            let filled =
-                (row.fraction.unwrap_or(0.0).clamp(0.0, 1.0) * bar_room as f64).round() as usize;
-            let filled = filled.min(bar_room);
-            let name_style = if row.emphasized {
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(dim())
-            };
-            let mut spans = vec![
-                Span::raw(pad),
-                Span::styled(
-                    format!("{:<name_w$}", truncate(&row.label, name_w)),
-                    name_style,
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    format!("{}{}", "█".repeat(filled), "░".repeat(bar_room - filled)),
-                    Style::default().fg(green()),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    format!("{:>value_w$}", row.value),
-                    Style::default().fg(green()).add_modifier(Modifier::BOLD),
-                ),
-            ];
-            if !row.suffix.is_empty() {
-                spans.push(Span::styled(
-                    format!("  {}", row.suffix),
-                    Style::default().fg(dim()),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    Paragraph::new(lines)
+    let mut lines = Vec::new();
+    for row in rows {
+        let filled =
+            (row.fraction.unwrap_or(0.0).clamp(0.0, 1.0) * bar_room as f64).round() as usize;
+        let filled = filled.min(bar_room);
+        let name_style = if row.emphasized {
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(dim())
+        };
+        let mut spans = vec![
+            Span::raw(pad),
+            Span::styled(
+                format!("{:<name_w$}", truncate(&row.label, name_w)),
+                name_style,
+            ),
+            Span::raw(" "),
+            Span::styled(
+                format!("{}{}", "█".repeat(filled), "░".repeat(bar_room - filled)),
+                Style::default().fg(green()),
+            ),
+        ];
+        if stacked {
+            lines.push(Line::from(spans));
+            spans = vec![Span::raw(pad)];
+        } else {
+            spans.push(Span::raw(" "));
+        }
+        spans.push(Span::styled(
+            format!("{:>value_w$}", row.value),
+            Style::default().fg(green()).add_modifier(Modifier::BOLD),
+        ));
+        if !row.suffix.is_empty() {
+            spans.push(Span::styled(
+                format!("  {}", row.suffix),
+                Style::default().fg(dim()),
+            ));
+        }
+        lines.push(Line::from(spans));
+    }
+    let paragraph = Paragraph::new(lines);
+    if stacked {
+        paragraph.wrap(Wrap { trim: false })
+    } else {
+        paragraph
+    }
 }
 
 /// Label, value, tinted badge and dim suffix on one line, no bar. The cost

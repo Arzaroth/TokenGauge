@@ -1204,6 +1204,20 @@ mod tests {
     }
 
     #[test]
+    fn background_usage_stays_out_of_transcript_drift() {
+        let mut d = diagnostics(&[("codex", 230)], &[]);
+        d.openbot_tokens = 230;
+        assert!(d.worst_token_drift().is_none());
+        d.native.insert("codex".into(), (330, 1.0));
+        assert_eq!(d.worst_token_drift(), Some(("codex".into(), 1.0)));
+        d.ccusage
+            .as_mut()
+            .unwrap()
+            .insert("codex".into(), (100, 1.0));
+        assert_eq!(d.worst_token_drift(), Some(("codex".into(), 0.0)));
+    }
+
+    #[test]
     fn drift_is_measured_where_both_sources_report() {
         let d = diagnostics(
             &[("claude", 100), ("codex", 50)],

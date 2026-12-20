@@ -201,6 +201,15 @@ mod tests {
         let read = read_checked(&roots, since());
         assert!(read.gaps.is_empty());
         assert_eq!(read.events.len(), 3);
+        assert_eq!(read.openbot_month_tokens(since()), 0);
+        assert_eq!(
+            read.openbot_month_tokens(since() + chrono::Days::new(15)),
+            230
+        );
+        assert_eq!(
+            read.openbot_month_tokens(since() + chrono::Days::new(31)),
+            0
+        );
         assert_eq!(
             read.events.iter().map(|e| e.tokens.total()).sum::<u64>(),
             242

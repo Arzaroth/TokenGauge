@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-20
+
 ### Added
 
 - TokenGauge records repeated HTTP 401 responses for the active Codex OAuth

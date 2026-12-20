@@ -623,6 +623,12 @@ token has expired shows as expired rather than as an error: remuda's timer
 refreshes it. Adding a credential or switching with `remuda use` refreshes the
 panel straight away.
 
+If the Codex usage endpoint rejects the active OAuth login with HTTP 401,
+TokenGauge records a token fingerprint and response times in a private
+`tokengauge-codex-401.json` file beside the snapshot. Compatible Remuda
+versions can use repeated rejections to detect a problem before the token
+expires. Only Remuda handles recovery. The file stays on this machine.
+
 While `remuda serve` is running (by hand, or as remuda's
 `remuda-serve.service`), the GNOME, Plasma and Omarchy panels show a button
 that opens its page, and the TUI and the Omarchy panel open it with `m`. Waybar

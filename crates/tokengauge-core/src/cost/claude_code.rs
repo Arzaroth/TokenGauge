@@ -219,6 +219,7 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
         date,
         at,
         key,
+        openbot: false,
         one_request: true,
         service_tier: Default::default(),
         session: (!record.session_id.is_empty()).then(|| record.session_id.clone()),

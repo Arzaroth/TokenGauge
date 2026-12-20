@@ -1221,7 +1221,7 @@ impl FleetStore {
                     hour,
                     provider: event.provider.to_string(),
                     model: event.model.clone(),
-                    openbot: event.is_openbot(),
+                    openbot: event.openbot,
                     granularity: Granularity::Hour,
                     login: event.login.clone(),
                     sessions: u64::from(event.starts_session),
@@ -1617,6 +1617,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
+        openbot: bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
         session: None,
@@ -1999,6 +2000,7 @@ mod tests {
                 ..Default::default()
             },
             key,
+            openbot: false,
             one_request: false,
             service_tier: Default::default(),
             session: None,
@@ -2094,6 +2096,7 @@ mod tests {
         let archived = event("codex", "gpt-5", early, 100, Some(1));
         let current = event("codex", "gpt-5", late, 40, Some(2));
         let mut background = event("codex", "gpt-5", early, 7, Some(3));
+        background.openbot = true;
         background.session = Some(format!("openbot:{}", "a".repeat(64)));
         let mixed = [current.clone(), background.clone()];
         store.upsert_local(&me, from, &[archived.clone(), current.clone()], 1);

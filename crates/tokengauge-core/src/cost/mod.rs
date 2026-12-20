@@ -65,6 +65,7 @@ pub struct UsageEvent {
     /// re-reading the transcripts. `None` where a record carried no identifier
     /// to build one from.
     pub key: Option<u64>,
+    pub openbot: bool,
     /// The tokens are one API request - a Claude message, a Codex response -
     /// so whether its prompt ran past a long-context tier can be told. A turn
     /// of several requests, or a peer's hourly bucket, cannot, and is rated at
@@ -677,10 +678,8 @@ pub fn build_report(
         recent,
         unpriced,
         events: events.len(),
-        codex_background_only: events.iter().any(UsageEvent::is_openbot)
-            && !events
-                .iter()
-                .any(|e| e.provider == "codex" && !e.is_openbot()),
+        codex_background_only: events.iter().any(|e| e.openbot)
+            && !events.iter().any(|e| e.provider == "codex" && !e.openbot),
         local_incomplete: false,
         ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),
@@ -839,6 +838,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request,
             service_tier: Default::default(),
             session: None,
@@ -872,6 +872,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request: true,
             service_tier,
             session: None,
@@ -955,6 +956,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request: false,
             service_tier: Default::default(),
             session: None,

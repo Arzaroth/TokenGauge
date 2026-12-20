@@ -72,7 +72,7 @@ impl BucketKey {
             model: event.model.clone(),
             login: event.login.clone(),
             source: event.source,
-            openbot: event.is_openbot(),
+            openbot: event.openbot,
         }
     }
 
@@ -119,7 +119,7 @@ pub(super) const OPENBOT_INPUT: &str = "codex:openbot";
 
 impl UsageEvent {
     pub(super) fn input_key(&self) -> &'static str {
-        if self.is_openbot() {
+        if self.openbot {
             OPENBOT_INPUT
         } else {
             self.provider

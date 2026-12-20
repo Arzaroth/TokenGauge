@@ -1284,6 +1284,7 @@ mod tests {
                 ..Default::default()
             },
             key: Some(1),
+            openbot: true,
             one_request: false,
             service_tier: Default::default(),
             session: Some(format!("openbot:{}", "a".repeat(64))),
@@ -1292,6 +1293,7 @@ mod tests {
             source: crate::cost::Source::Cli,
         };
         let mut ordinary = event.clone();
+        ordinary.openbot = false;
         ordinary.session = Some("rollout".into());
         ordinary.tokens.output = 100;
         let prices = cost::pricing::PriceTable::vendored();

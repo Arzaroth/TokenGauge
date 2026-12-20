@@ -100,6 +100,7 @@ impl Scan {
             date,
             tokens,
             key: Some(key),
+            openbot: false,
             one_request: true,
             service_tier: ServiceTier::Standard,
             session: Some(session.to_owned()),

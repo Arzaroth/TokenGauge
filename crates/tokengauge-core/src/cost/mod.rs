@@ -247,6 +247,7 @@ pub struct TranscriptRead {
     /// events are missing, not zero, so a read with any is not authoritative
     /// for anything.
     pub gaps: Vec<PathBuf>,
+    pub openbot_complete: Option<bool>,
     pub local_incomplete: bool,
     pub local_only_gaps: bool,
     pub ccusage_overlap: HashSet<&'static str>,
@@ -435,7 +436,6 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
-        out.extend(self.openbot.iter().filter(|path| path.is_file()).cloned());
         out
     }
 }
@@ -493,11 +493,13 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
     }
-    if let Some(path) = &roots.openbot
-        && openbot::read(path, since, &mut firsts, &mut events).is_err()
-    {
-        gaps.push(path.clone());
-    }
+    let openbot_complete = roots.openbot.as_ref().map(|path| {
+        let complete = openbot::read(path, since, &mut firsts, &mut events).is_ok();
+        if !complete {
+            gaps.push(path.clone());
+        }
+        complete
+    });
     mark_starts(&mut events, &firsts, since);
     gaps.sort();
     gaps.dedup();
@@ -505,6 +507,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         events,
         since,
         gaps,
+        openbot_complete,
         local_incomplete,
         ..Default::default()
     }

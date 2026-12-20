@@ -524,6 +524,7 @@ fn native_costs(
         local_incomplete,
         local_only_gaps,
         ccusage_overlap,
+        ..
     } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
     let outcome = sync::refresh_scoped(config, &events, since, &gaps, local_only_gaps);
     outcome.left_out.drop_from(&mut events);
@@ -636,6 +637,7 @@ pub struct CostDiagnostics {
     /// different price data.
     pub native: HashMap<String, (u64, f64)>,
     pub openbot_tokens: u64,
+    pub openbot_complete: Option<bool>,
     pub ccusage_overlap: HashSet<&'static str>,
     pub ccusage: Option<HashMap<String, (u64, f64)>>,
 }
@@ -730,6 +732,7 @@ pub fn diagnose_costs(config: &TokenGaugeConfig, compare: bool) -> CostDiagnosti
         price_source,
         native: month_totals(&report.costs),
         openbot_tokens: read.openbot_month_tokens(today),
+        openbot_complete: read.openbot_complete,
         ccusage_overlap: read.ccusage_overlap,
         ccusage: (compare && config.providers.enabled_providers() != ["local"])
             .then(|| month_totals(&fetch_ccusage_costs(timeout))),

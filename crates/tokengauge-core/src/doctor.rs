@@ -256,6 +256,19 @@ pub fn doctor_lines(
                     .join(", ")
             },
         });
+        if cfg.cost_source != crate::CostSource::Ccusage
+            && let Some(complete) = d.openbot_complete
+        {
+            record(DoctorCheck {
+                label: "OpenBot background usage export".into(),
+                ok: complete,
+                detail: if complete {
+                    format!("{} Codex tokens this month", d.openbot_tokens)
+                } else {
+                    "check the export path, format, refresh schedule and system clock".into()
+                },
+            });
+        }
         // Which of the four fallbacks the table came from. A machine that has
         // never reached LiteLLM rates everything against the copy compiled in
         // on release day - correct, and invisible from the cost row, where it

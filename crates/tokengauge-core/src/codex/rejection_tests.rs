@@ -639,7 +639,7 @@ fn a_link_to_a_recognizable_reset_marker_is_never_consumed() {
 #[test]
 fn restored_permissions_do_not_revive_a_reset_interval() {
     use std::os::unix::fs::PermissionsExt;
-    for contended in [false, true] {
+    for (contended, read_only) in [(false, true), (true, false), (true, true)] {
         let login = Login::new();
         login.reject(START);
         login.reject(START + 900_000);
@@ -651,16 +651,19 @@ fn restored_permissions_do_not_revive_a_reset_interval() {
             .unwrap();
         if contended {
             lock.lock().unwrap();
-        } else {
+        }
+        if read_only {
             fs::set_permissions(&login.evidence, fs::Permissions::from_mode(0o400)).unwrap();
         }
         let dir = login.cache.parent().unwrap();
         let original = fs::metadata(dir).unwrap().permissions();
         fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
         let result = login.reply(200, START + 900_001);
+        let visible = fs::read(&login.evidence).is_ok_and(|bytes| !bytes.is_empty());
         fs::set_permissions(dir, original).unwrap();
         drop(lock);
         assert!(result.is_ok());
+        assert!(!visible);
         let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
         delayed.finish(
             &cred,
@@ -669,6 +672,10 @@ fn restored_permissions_do_not_revive_a_reset_interval() {
         );
         login.reject(START + 900_003);
         login.interval(START + 900_003, START + 900_003);
+        assert_eq!(
+            fs::metadata(&login.evidence).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }
 
@@ -713,4 +720,55 @@ fn a_contended_401_does_not_cancel_another_writers_rejection() {
         login.reject(START + 2);
         login.interval(START, START + 2);
     }
+}
+
+#[test]
+fn a_contended_token_switch_ends_the_previous_interval() {
+    for unlock_before_response in [false, true] {
+        let login = Login::new();
+        login.reject(START);
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        let pending = rejection::Observation::begin(&login.cache, &login.auth).unwrap();
+        login.sign_in("synthetic-second");
+        if unlock_before_response {
+            lock.unlock().unwrap();
+        }
+        let cred = oauth(read_auth(&login.auth).unwrap().tokens.unwrap());
+        pending.finish(&cred, Some(reqwest::StatusCode::UNAUTHORIZED), START + 1);
+        drop(lock);
+        login.sign_in(ACCESS);
+        login.reject(START + 900_000);
+        login.interval(START + 900_000, START + 900_000);
+    }
+}
+
+#[test]
+fn returning_before_a_contended_reply_cannot_revive_old_evidence() {
+    let login = Login::new();
+    login.reject(START);
+    login.sign_in("synthetic-second");
+    let lock = File::options()
+        .read(true)
+        .write(true)
+        .open(login.evidence.with_extension("lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(
+        mock(
+            401,
+            |_| {
+                lock.unlock().unwrap();
+                login.sign_in(ACCESS);
+            },
+            |url| login.fetch(url, &|| at(START + 1)),
+        )
+        .is_err()
+    );
+    login.reject(START + 900_000);
+    login.interval(START + 900_000, START + 900_000);
 }

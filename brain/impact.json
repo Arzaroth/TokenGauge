@@ -4,7 +4,8 @@
   ],
   "brain/architecture/snapshot.md": [
     "crates/tokengauge-core/src/snapshot.rs",
-    "crates/tokengauge-core/src/codex/rejection.rs"
+    "crates/tokengauge-core/src/codex/rejection.rs",
+    "crates/tokengauge-core/src/window_history.rs"
   ],
   "brain/architecture/credentials.md": [
     "crates/tokengauge-core/src/credentials.rs",
@@ -17,7 +18,8 @@
     "scripts/export-openbot.py"
   ],
   "brain/architecture/sync.md": [
-    "crates/tokengauge-core/src/sync/*.rs"
+    "crates/tokengauge-core/src/sync/*.rs",
+    "crates/tokengauge-core/src/window_history.rs"
   ],
   "brain/architecture/distribution.md": [
     "crates/tokengauge-core/src/project.rs",
@@ -28,5 +30,8 @@
     ".github/workflows/ci.yml",
     ".repo/coverage",
     ".repo/test"
+  ],
+  "brain/features/window-history.md": [
+    "crates/tokengauge-core/src/window_history.rs"
   ]
 }

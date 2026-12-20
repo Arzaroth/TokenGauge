@@ -452,6 +452,9 @@ dropped once a trail's reset has passed), and they are folded with this
 machine's history into `tokengauge-window-fleet.json`, the fleet view, at
 every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 
+- Optional `plans` observations travel with trails and closed windows. The
+  fleet combines them by observation time, keeping each side of a refill
+  separate. A peer with no plan history contributes no plan evidence.
 - A peer trail joins a local trail of the same provider, account and window.
   A login no local trail holds is not taken in: remuda reads trails by name.
 - **Same instance** (reset instants within a twentieth of the window, an hour

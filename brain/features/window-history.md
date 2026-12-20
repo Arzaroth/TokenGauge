@@ -66,6 +66,31 @@ account starts its own trail.
   from the view ([../architecture/sync.md](../architecture/sync.md#window-trails),
   [DEC-0008](../decisions/DEC-0008-window-trails-ride-on-the-fleet-contribution.md)).
 
+## Plan history
+
+Codex and Claude report a plan in `loginMethod`. Each trail and closed
+window can carry `plans`, with the first and last observation of each run
+of the same name and nominal weight. `at` is the fetch time in Unix
+milliseconds. Stale and out-of-order readings cannot change the plan.
+A change alone has no effect on the meter or its reset. Old data may
+lack this field. The plan observations survive sample expiry.
+
+For a missing plan, put an array of dated observations in
+`tokengauge-window-plans.json` beside the snapshot. Each item must match
+the provider, account digest, window and reset, and fall between the
+opening and last reading. Use only evidence for that account.
+
+```json
+[{"provider":"codex","accountDigest":"example","window":"secondary",
+  "resetsAt":"2026-10-12T00:00:00Z",
+  "plan":{"at":1791162000000,"name":"ChatGPT Plus","weight":1}}]
+```
+
+The next snapshot write merges matching observations. Replays are
+idempotent. The input file stays local and can be removed once the
+observations appear in history. Normal fleet rules apply to the resulting
+history. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
+
 ## The burn
 
 At the same write, each window a fresh payload reports with a figure, a
@@ -88,6 +113,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

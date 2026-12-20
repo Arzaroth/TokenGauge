@@ -90,3 +90,163 @@ pub(super) fn read(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::SystemTime;
+
+    use super::*;
+    use crate::cost::{Roots, read_checked};
+    use crate::statefiles::tests::cache_test_dir;
+
+    fn since() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_ephemeral_codex_calls_supplement_rollouts() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let dir = cache_test_dir("openbot-export");
+        let output = dir.join("private");
+        fs::create_dir(&output).unwrap();
+        let db = rusqlite::Connection::open(dir.join("openbot.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE agent_usage_records (
+            agent_id TEXT, record_id TEXT, session_id TEXT, occurred_at TEXT,
+            provider TEXT, model TEXT, tokens_json TEXT, prompt TEXT,
+            PRIMARY KEY(agent_id, record_id))",
+        )
+        .unwrap();
+        let id = "11111111-2222-4333-8444-555555555555";
+        for (index, (prefix, provider)) in [
+            ("finish-check:", "codex"),
+            ("workflow:", "codex"),
+            ("", "codex"),
+            ("routine:", "codex"),
+            ("new-kind:", "codex"),
+            ("workflow:", "claude"),
+            ("finish-check:invalid", "codex"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            db.execute(
+                "INSERT INTO agent_usage_records VALUES ('private-agent', ?, ?,
+                 '2026-12-10T12:00:00Z', ?, 'gpt-5.5', ?, 'private-prompt')",
+                rusqlite::params![
+                    format!("private-{index}"),
+                    format!("{prefix}{id}"),
+                    provider,
+                    r#"{"uncachedInput":10,"output":2,"cachedInput":100,"cacheCreation":3}"#
+                ],
+            )
+            .unwrap();
+        }
+        let mut export = Command::new("python3");
+        export
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/export-openbot.py"
+            ))
+            .arg("--default-codex-only")
+            .arg(&dir)
+            .arg(&output);
+        let path = output.join("openbot.jsonl");
+        let registry = dir.join("openbot-provider-accounts-v1.json");
+        fs::write(
+            &registry,
+            r#"{"version":1,"accounts":[{"provider":"claude"}]}"#,
+        )
+        .unwrap();
+        assert!(export.status().unwrap().success());
+        let data = fs::read_to_string(&path).unwrap();
+        assert_eq!(data.lines().count(), 2);
+        assert!(!data.contains("private") && !data.contains(id));
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        let sessions = dir.join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        fs::write(sessions.join("regular.jsonl"),
+            r#"{"timestamp":"2026-12-10T12:00:00Z","model":"gpt-5.5","usage":{"input_tokens":10,"output_tokens":2}}"#).unwrap();
+        let mut roots = Roots {
+            codex: vec![sessions],
+            ..Default::default()
+        };
+        assert_eq!(read_checked(&roots, since()).events.len(), 1);
+        roots.openbot = Some(path.clone());
+        fs::write(&path, data.repeat(2)).unwrap();
+        let read = read_checked(&roots, since());
+        assert!(read.gaps.is_empty());
+        assert_eq!(read.events.len(), 3);
+        assert_eq!(
+            read.events.iter().map(|e| e.tokens.total()).sum::<u64>(),
+            242
+        );
+        for event in &read.events[1..] {
+            assert_eq!(event.provider, "codex");
+            assert!(event.login.is_none() && event.starts_session);
+            assert_eq!(event.tokens.cache_read, 100);
+            assert_eq!(event.tokens.cache_creation(), 3);
+        }
+        assert!(export.status().unwrap().success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        fs::write(
+            &registry,
+            r#"{"version":1,"accounts":[{"provider":"codex"}]}"#,
+        )
+        .unwrap();
+        assert!(!export.output().unwrap().status.success());
+        fs::remove_file(registry).unwrap();
+        db.execute("UPDATE agent_usage_records SET tokens_json='{}'", [])
+            .unwrap();
+        assert!(!export.output().unwrap().status.success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn incomplete_exports_cannot_replace_fleet_history() {
+        let dir = cache_test_dir("openbot-gaps");
+        let path = dir.join("openbot.jsonl");
+        let roots = Roots {
+            openbot: Some(path.clone()),
+            ..Default::default()
+        };
+        let read = || read_checked(&roots, since());
+        assert_eq!(read().gaps, std::slice::from_ref(&path));
+        let line = serde_json::json!({
+            "session": "a".repeat(64), "id": "b".repeat(64),
+            "at": "2026-12-08T12:00:00Z", "model": "gpt-5.5",
+            "input": 1, "output": 1, "read": 0, "write": 0,
+        });
+        let mut previous = line.clone();
+        previous["id"] = "c".repeat(64).into();
+        previous["at"] = "2026-11-28T00:00:00Z".into();
+        fs::write(&path, format!("{previous}\n{line}\n")).unwrap();
+        let result = read();
+        assert_eq!(result.events.len(), 1);
+        assert!(!result.events[0].starts_session);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(901))
+            .unwrap();
+        let stale = read();
+        assert_eq!(stale.gaps, std::slice::from_ref(&path));
+        assert_eq!(stale.events.len(), 1);
+        for bad in [
+            "{".to_owned(),
+            line.to_string().replace("gpt-5.5", "bad name"),
+        ] {
+            fs::write(&path, format!("{line}\n{bad}")).unwrap();
+            let partial = read();
+            assert!(partial.events.is_empty());
+            assert_eq!(partial.gaps, std::slice::from_ref(&path));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

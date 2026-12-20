@@ -2702,6 +2702,34 @@ mod tests {
     }
 
     #[test]
+    fn device_cache_reads_do_not_change_totals_or_freshness() {
+        let mut r = row();
+        let mut usage = cost();
+        usage.by_device[0].cache_read_tokens = Some(880_000_000);
+        r.cost = Some(usage);
+        let spec = panel_spec(&r);
+        let section = spec.iter().find(|s| s.id == "tokens_by_device").unwrap();
+        assert_eq!(
+            section.note.as_deref(),
+            Some("Total / excluding cache reads")
+        );
+        let [desktop, laptop] = &section.rows[..] else {
+            panic!("expected two devices")
+        };
+        assert_eq!(desktop.value, "900.0M / 20.0M");
+        assert!(desktop.tooltip.contains("Cache read   880,000,000"));
+        assert!(
+            desktop
+                .tooltip
+                .contains("Excluding cache reads  20,000,000")
+        );
+        assert_eq!(desktop.fraction, Some(1.0));
+        assert_eq!(laptop.value, "500.0M / -");
+        assert!(laptop.suffix.ends_with("partial"));
+        assert!(!laptop.tooltip.contains("Cache read"));
+    }
+
+    #[test]
     fn the_device_section_reports_shares_and_flags_a_partial_machine() {
         let mut r = row();
         r.cost = Some(cost());

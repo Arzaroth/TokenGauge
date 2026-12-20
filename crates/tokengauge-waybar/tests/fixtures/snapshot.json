@@ -62,7 +62,19 @@
       "today_usd": 3.25,
       "today_tokens": 91000,
       "monthly_usd": 48.0,
-      "monthly_tokens": 2100000
+      "monthly_tokens": 2100000,
+      "by_device": [
+        {
+          "deviceId": "e2e",
+          "label": "desktop",
+          "tokens": 2100000,
+          "cacheReadTokens": 1600000,
+          "usd": 48.0,
+          "updatedAtMs": {{UPDATED_AT_MS}},
+          "partial": false,
+          "isLocal": true
+        }
+      ]
     }
   },
   "meta": {

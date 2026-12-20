@@ -2516,6 +2516,40 @@ mod tests {
     }
 
     #[test]
+    fn device_cache_reads_follow_the_same_filters_as_tokens() {
+        let at = hour("2026-08-04T09");
+        let mut store = FleetStore::new();
+        let mut call = event("codex", "gpt-5.5", at, 4, Some(1));
+        call.tokens.cache_read = 25;
+        call.tokens.cache_write_5m = 3;
+        let mut other = call.clone();
+        other.model = "another".into();
+        other.key = Some(2);
+        store.upsert_local(&device("a"), at, &[call, other], 1);
+        let rows = store.device_totals(
+            "codex",
+            (at.utc_date(), at.utc_date()),
+            FixedOffset::east_opt(0).unwrap(),
+            &PriceTable::default(),
+            "a",
+            Some("gpt-5.5"),
+        );
+        assert_eq!(rows[0].tokens, 32);
+        assert_eq!(rows[0].cache_read_tokens, Some(25));
+        let mut old = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!(
+            old.as_object_mut().unwrap().remove("cacheReadTokens"),
+            Some(25.into())
+        );
+        assert!(
+            serde_json::from_value::<DeviceCost>(old)
+                .unwrap()
+                .cache_read_tokens
+                .is_none()
+        );
+    }
+
+    #[test]
     fn device_totals_rank_and_flag_partial_coverage() {
         let utc = FixedOffset::east_opt(0).expect("offset");
         let mut store = FleetStore::new();

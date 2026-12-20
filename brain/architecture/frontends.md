@@ -80,7 +80,10 @@ keeps the standard terminal launch path.
   exactly as the JSON names it.
 - **Quickshell (Omarchy).** Adapted from omarchy's `omarchy.agents` plugin (MIT
   notice in `NOTICE`); watches the revision with `FileView`. Collapses
-  `good`/`warn` onto the bar foreground. Reads the shell palette as `Commons.Color`
+  `good`/`warn` onto the bar foreground. In Details and History the plan starts
+  below the provider title and wraps across the space under the header actions
+  ([decision](../decisions/DEC-20261219-5739b5-omarchy-plan-header.md)).
+  Reads the shell palette as `Commons.Color`
   (`import qs.Commons as Commons`), never bare `Color`: Qt 6.12 adds a QtQuick
   `Color` type that shadows it whatever the import order, and every bare
   `Color.*` read undefined.
@@ -96,5 +99,5 @@ keeps the standard terminal launch path.
 - [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs)
 - `plasma/org.tokengauge.plasmoid/contents/ui/{main,Service,FullRep,CompactRep,ConfigGeneral}.qml`
 - `gnome/tokengauge@arzaroth.github.io/{extension,panel,widgets,prefs,util}.ts`
-- `omarchy/arzaroth.tokengauge/{Usage,Panel}.qml`, [`omarchy/arzaroth.tokengauge/manifest.json`](../../omarchy/arzaroth.tokengauge/manifest.json)
+- [Omarchy panel](../../omarchy/arzaroth.tokengauge/Panel.qml), [usage](../../omarchy/arzaroth.tokengauge/Usage.qml), [manifest](../../omarchy/arzaroth.tokengauge/manifest.json) and [panel tests](../../tests/qml/views/omarchy.qml)
 - [`crates/tokengauge-core/src/launch.rs`](../../crates/tokengauge-core/src/launch.rs), [`crates/tokengauge-core/src/project.rs`](../../crates/tokengauge-core/src/project.rs) (frontend declarations), [`scripts/build.sh`](../../scripts/build.sh)

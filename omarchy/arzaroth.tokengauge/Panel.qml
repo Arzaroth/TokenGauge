@@ -691,16 +691,18 @@ Ui.Panel {
           }
 
           // ---------- Hero: brand mark · provider · plan ----------
-          PanelHero {
+          Column {
+            id: header
             width: parent.width
+            spacing: Style.space(2)
             HoverHandler { id: headerHover }
-            title: root.settingsOpen ? usage.t("Settings") : root.overview ? usage.t("Overview")
+            readonly property string title: root.settingsOpen ? usage.t("Settings") : root.overview ? usage.t("Overview")
               : root.provider ? String(root.provider.label || root.provider.provider) : "TokenGauge"
-            meta: !root.settingsOpen && !root.overview && root.provider ? String(root.provider.plan_label || "") : ""
-            foreground: root.foreground
-            fontFamily: root.fontFamily
 
-            iconComponent: Component {
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(12)
+
               Row {
                 readonly property bool arrows: !root.settingsOpen && !root.overview && root.providers.length > 1
                 PanelActionButton {
@@ -727,9 +729,20 @@ Ui.Panel {
                   onClicked: root.selectProvider(root.providerIndex + 1)
                 }
               }
-            }
 
-            trailingControl: Component {
+              Text {
+                id: heading
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                textFormat: Text.PlainText
+                text: header.title
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.title
+                font.bold: true
+                elide: Text.ElideRight
+              }
+
               Row {
                 spacing: Style.space(4)
                 PanelActionButton {
@@ -799,6 +812,22 @@ Ui.Panel {
                   onClicked: root.openScreen(root.settingsOpen ? "panel" : "settings")
                 }
               }
+            }
+
+            Text {
+              id: planName
+              x: heading.x
+              width: parent.width - x
+              textFormat: Text.PlainText
+              text: !root.settingsOpen && !root.overview && root.provider
+                ? String(root.provider.plan_label || "").toUpperCase() : ""
+              visible: text !== ""
+              color: Qt.darker(root.foreground, 1.4)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              font.letterSpacing: 1.2
+              wrapMode: Text.Wrap
             }
           }
 

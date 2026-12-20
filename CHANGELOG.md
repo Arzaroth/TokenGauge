@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Omarchy shows the full plan name below the header buttons in Details and
+  History. Long names wrap onto another line.
+
 ## [0.67.1] - 2026-12-19
 
 ### Fixed

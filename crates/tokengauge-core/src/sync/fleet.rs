@@ -2069,6 +2069,45 @@ mod tests {
     }
 
     #[test]
+    fn adopted_openbot_history_is_replaced_on_restore() {
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let mut background = event("codex", "gpt-5", early, 7, Some(1));
+        background.openbot = true;
+        background.session = Some("openbot:private".into());
+        let ordinary = event("codex", "gpt-5", late, 40, Some(2));
+        let mut old = FleetStore::new();
+        old.upsert_local(&device("old"), early, std::slice::from_ref(&background), 1);
+        let wire = old
+            .contribution("old", late.start(), &["codex".into()], 35)
+            .unwrap();
+        let excluded = old
+            .contribution("old", late.start(), &["claude".into()], 35)
+            .unwrap();
+        assert!(excluded.buckets.is_empty() && excluded.session_prints.is_empty());
+        let data = serde_json::to_string(&wire).unwrap();
+        assert!(!data.contains("private"));
+        let mut new = FleetStore::new();
+        new.absorb(&serde_json::from_str(&data).unwrap());
+        let me = device("new");
+        new.upsert_local(&me, early, std::slice::from_ref(&ordinary), 2);
+        new.adopt("old", "new", 3).unwrap();
+        assert_eq!(tokens_for(&new, "new"), 47);
+        let restored = [ordinary, background];
+        for _ in 0..2 {
+            new.backfill_local(&me, early, &restored, late.start());
+            assert_eq!(tokens_for(&new, "new"), 47);
+        }
+        let mut unmarked = wire.clone();
+        unmarked.buckets[0].openbot = false;
+        assert_ne!(
+            crate::sync::content_hash(&wire),
+            crate::sync::content_hash(&unmarked)
+        );
+        assert_eq!(new.devices["new"].session_prints.len(), 1);
+    }
+
+    #[test]
     fn openbot_and_rollouts_have_independent_history() {
         let mut store = FleetStore::new();
         let me = device("a");

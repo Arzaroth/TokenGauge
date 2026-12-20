@@ -1271,6 +1271,36 @@ mod tests {
         assert!(missing_providers(&report, &["local", "codex"]).is_empty());
     }
 
+    #[test]
+    fn peer_background_usage_keeps_the_codex_fallback() {
+        let hour = sync::Hour::parse("2026-12-10T12").unwrap();
+        let device = sync::DeviceRecord {
+            id: "peer".into(),
+            ..Default::default()
+        };
+        let mut publisher = sync::FleetStore::new();
+        let event = background_call(hour.utc_date());
+        publisher.upsert_local(&device, hour, &[event], 1);
+        let contribution = publisher
+            .contribution("peer", hour.start(), &["codex".into()], 35)
+            .unwrap();
+        let mut store = sync::FleetStore::new();
+        store.absorb(&contribution);
+        let events = store.synthetic_events("local", hour, &[]);
+        let today = events[0].date;
+        let prices = cost::pricing::PriceTable::vendored();
+        let mut report = cost::build_report(&events, &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        report.include_fallback(
+            "codex".into(),
+            CostInfo {
+                monthly_tokens: 100,
+                ..Default::default()
+            },
+        );
+        assert_eq!(report.costs["codex"].monthly_tokens, 107);
+    }
+
     fn background_call(today: chrono::NaiveDate) -> crate::cost::UsageEvent {
         crate::cost::UsageEvent {
             provider: "codex",

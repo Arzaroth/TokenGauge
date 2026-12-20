@@ -182,6 +182,50 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
     }
 
+    #[test]
+    fn fallback_merges_folded_daily_models_once() {
+        let cost = |counts: &[u64], prefix: &str| CostInfo {
+            weekly_history: vec![crate::DayCost {
+                date: "2026-12-10".into(),
+                tokens: counts.iter().sum(),
+                usd: counts.iter().sum::<u64>() as f64,
+                by_device: vec![],
+                by_model: DayModelCost::top(
+                    counts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &tokens)| DayModelCost {
+                            model: format!("{prefix}{i}"),
+                            tokens,
+                            usd: tokens as f64,
+                        })
+                        .collect(),
+                ),
+            }],
+            ..Default::default()
+        };
+        let mut report = crate::cost::NativeCostReport {
+            codex_background_only: true,
+            ..Default::default()
+        };
+        report
+            .costs
+            .insert("codex".into(), cost(&[100, 90, 80, 70, 60], "bg"));
+        report.include_fallback("codex".into(), cost(&[100], "cli"));
+        let day = &report.costs["codex"].weekly_history[0];
+        let split = &day.by_model;
+        assert_eq!(
+            split
+                .iter()
+                .filter(|row| row.model == crate::OTHER_MODELS)
+                .count(),
+            1
+        );
+        assert_eq!(split.iter().map(|row| row.tokens).sum::<u64>(), 500);
+        assert_eq!(split.iter().map(|row| row.usd).sum::<f64>(), day.usd);
+        assert_eq!(split.last().unwrap().tokens, 210);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn only_ephemeral_codex_calls_supplement_rollouts() {
@@ -292,7 +336,8 @@ mod tests {
         assert!(export.status().unwrap().success());
         assert_eq!(fs::read_to_string(&path).unwrap(), data);
         change_time("20261210T120000Z");
-        let _ = export.output().unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(export.status().unwrap().success());
         assert_eq!(fs::read_to_string(&path).unwrap(), data);
         let normalized = read_checked(&roots, since());
         assert!(normalized.gaps.is_empty());

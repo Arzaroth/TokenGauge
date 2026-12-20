@@ -31,7 +31,7 @@ else, so a leak has to be written on purpose rather than inherited.
 
 ## The unit is an hourly token bucket
 
-Key `(utc_hour, provider, model, login, source)`, value a `TokenCounts` (the
+Key `(utc_hour, provider, model, login, source, background)`, value a `TokenCounts` (the
 five fields of `cost::TokenCounts`, which is `inferfolio::usage::TokenCounts`)
 and the sessions begun in it. The login (`l`, an account digest), the session
 count (`s`) and the source (`src`, `proxy` for spend only remuda's proxy saw)
@@ -91,13 +91,15 @@ maintained on every fetch whether or not sync is on (the gate is in
   mentions is unknown, not zero, and may hold rotated-away or adopted history,
   so `synthetic_events` counts the local buckets the read does not cover.
 - Codex transcripts and OpenBot exports have independent replacement
-  boundaries, keys and session prints. The local bucket's optional `openbot`
-  flag survives daily rollups. A read of just one input cannot replace the
+  boundaries, keys and session prints. The optional `bg` flag survives
+  publication, adoption and daily rollups. A read of just one input cannot replace the
   other. A day partially reconstructed from the two inputs gets no new
   whole-day fingerprint. The [contribution](../../crates/tokengauge-core/src/sync/fleet.rs)
-  folds both into Codex buckets and session prints before sharing them.
-  See [bucket keys](../../crates/tokengauge-core/src/sync/contribution.rs)
-  and the `openbot_and_rollouts_have_independent_history` regression in
+  keeps both under Codex and separates background session prints under
+  `codex:bg`. The Codex provider filter covers both. Only marked buckets
+  add the flag to the [content hash](../../crates/tokengauge-core/src/sync/contribution.rs).
+  See `adopted_openbot_history_is_replaced_on_restore` and
+  `openbot_and_rollouts_have_independent_history` in
   [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - **One writer at a time.** Every writer loads the whole store and saves it
   back, so `refresh`, `backfill`, `forget` and `adopt` hold

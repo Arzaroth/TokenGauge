@@ -251,7 +251,11 @@ marks the read incomplete.
 
 TokenGauge keeps separate history for the two inputs. Unsetting the
 variable stops new imports and leaves previously recorded usage in history.
-Keep a backup before downgrading to a version that predates this distinction.
+With Codex sync enabled, encrypted fleet data marks background buckets
+separately so peers can restore exports without counting them twice.
+Update the receiving device before using `--sync-adopt`. Older versions
+lose this distinction when rewriting history. Back up before downgrading.
+
 If only background calls are available in `auto` mode, TokenGauge still
 asks ccusage for ordinary usage. A combined estimate has no per-device
 breakdown because ccusage cannot attribute its totals to individual devices.

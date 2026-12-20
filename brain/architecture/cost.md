@@ -33,7 +33,12 @@ export adds a gap and contributes no partial rows. A valid export older than
 The exporter converts timezone-aware timestamps to UTC RFC 3339 before
 replacement. The reader marks background events explicitly, independent of
 the session name. In auto mode, a background-only Codex result still allows
-the [ccusage fallback](../../crates/tokengauge-core/src/fetch.rs).
+the [ccusage fallback](../../crates/tokengauge-core/src/fetch.rs), including
+when all background usage comes from a peer. See
+`peer_background_usage_keeps_the_codex_fallback`. The [daily model
+ranking](../../crates/tokengauge-core/src/payload.rs) keeps any previous
+folded tail last so the two inputs produce one Other row. The regression
+`fallback_merges_folded_daily_models_once` checks both tokens and cost.
 The [combination](../../crates/tokengauge-core/src/cost/openbot.rs) adds the
 two inputs by day and model, keeps ccusage's session estimate and omits the
 device split when the fallback has no attribution. See

@@ -68,6 +68,12 @@ with no frontend code:
 - The `sync` object on `--json` (enabled, transport, per-device id, label,
   hostname, last update, partial, last error) backs `--sync-status`.
 
+With Codex sync enabled, peers can distinguish background usage from
+transcript usage in the encrypted data. Update the receiving device before
+adopting a collector's history. Reimporting the export then replaces its
+own usage once, as tested by `adopted_openbot_history_is_replaced_on_restore`
+in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
+
 ## Who takes part
 
 Claude, Codex, Kimi, Grok and Local have native transcript readers. Enabling

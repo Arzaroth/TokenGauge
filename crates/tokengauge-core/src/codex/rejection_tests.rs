@@ -326,7 +326,7 @@ fn concurrent_writers_and_unavailable_state_do_not_break_usage() {
         .unwrap();
     lock.lock().unwrap();
     assert!(login.reply(200, START + 1).is_ok());
-    assert!(!login.evidence.exists());
+    assert_eq!(fs::metadata(&login.evidence).unwrap().len(), 0);
     drop(lock);
     login.reject(START + 2);
     thread::scope(|scope| {
@@ -366,7 +366,7 @@ fn private_atomic_replacement_never_writes_through_links() {
     fs::remove_file(&lock).unwrap();
     symlink(&target, lock).unwrap();
     assert!(login.reply(200, START).is_ok());
-    assert!(!login.evidence.exists());
+    assert_eq!(fs::metadata(&login.evidence).unwrap().len(), 0);
     assert_eq!(fs::read_to_string(target).unwrap(), FIXTURE);
 }
 
@@ -430,7 +430,7 @@ fn a_lock_timeout_cancels_pending_rejections() {
                 .is_ok()
             );
         }
-        assert!(!login.evidence.exists());
+        assert_eq!(fs::metadata(&login.evidence).unwrap().len(), 0);
         let marker = login.evidence.with_extension("reset");
         assert_eq!(
             fs::read(&marker).unwrap(),

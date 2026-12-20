@@ -52,6 +52,7 @@ fn event(hours_ago: i64, out: u64, key: u64) -> UsageEvent {
             ..Default::default()
         },
         key: Some(key),
+        openbot: false,
         one_request: false,
         service_tier: Default::default(),
         session: None,

@@ -31,7 +31,7 @@ else, so a leak has to be written on purpose rather than inherited.
 
 ## The unit is an hourly token bucket
 
-Key `(utc_hour, provider, model, login, source)`, value a `TokenCounts` (the
+Key `(utc_hour, provider, model, login, source, background)`, value a `TokenCounts` (the
 five fields of `cost::TokenCounts`, which is `inferfolio::usage::TokenCounts`)
 and the sessions begun in it. The login (`l`, an account digest), the session
 count (`s`) and the source (`src`, `proxy` for spend only remuda's proxy saw)
@@ -63,6 +63,12 @@ peer that reads one with them keeps its tokens and drops the split
   never billed at a long-context tier; see [cost.md](cost.md#pricing)).
   `build_report` needs no changes: the peer set is one more reader.
 
+`FleetStore::device_totals` adds the token categories after the provider,
+model, date and duplicate filters. `DeviceCost.cacheReadTokens` is optional in
+the snapshot for older clients. The fleet wire already carries cache reads.
+See [device totals and their tests](../../crates/tokengauge-core/src/sync/fleet.rs)
+and [DEC-20261220-4e5b07](../decisions/DEC-20261220-4e5b07-device-cache-reads.md).
+
 ## The fleet store is the durable record
 
 A contribution cannot be regenerated from transcripts, because
@@ -84,6 +90,23 @@ maintained on every fetch whether or not sync is on (the gate is in
   that lands inside a rolled-up day moves to the next day. A day no transcript
   mentions is unknown, not zero, and may hold rotated-away or adopted history,
   so `synthetic_events` counts the local buckets the read does not cover.
+- Codex transcripts and OpenBot exports have independent replacement
+  boundaries, keys and session prints. The optional `bg` flag survives
+  publication, adoption and daily rollups. A read of just one input cannot replace the
+  other. A day partially reconstructed from the two inputs gets no new
+  whole-day fingerprint. The [contribution](../../crates/tokengauge-core/src/sync/fleet.rs)
+  keeps both under Codex and separates background session prints under
+  `codex:bg`. The Codex provider filter covers both. Only marked buckets
+  add the flag to the [content hash](../../crates/tokengauge-core/src/sync/contribution.rs).
+  Upgrade before the first pull. [Recovery](../features/fleet-sync.md#recovering-background-history)
+  requires a fresh publication with `coversFromHour` at or before midnight
+  UTC on the earliest affected date. `FleetStore::compact` puts a rolled-up
+  day at noon UTC and `FleetStore::absorb` preserves older buckets. Maintain
+  that coverage until every affected receiver has pulled and verified it.
+  See `compacted_openbot_history_needs_a_full_day_on_each_receiver`.
+  See `adopted_openbot_history_is_replaced_on_restore` and
+  `openbot_and_rollouts_have_independent_history` in
+  [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - **One writer at a time.** Every writer loads the whole store and saves it
   back, so `refresh`, `backfill`, `forget` and `adopt` hold
   `tokengauge-fleet.lock` (`store::lock`) from load to save. The lock blocks
@@ -110,9 +133,13 @@ maintained on every fetch whether or not sync is on (the gate is in
   whole read recorded them, or past the hourly window), a read with gaps only
   fills a day the record holds nothing for, so a retry or a rolled-up day
   cannot double it. A missing hour keeps its record, new usage still lands,
-  and the report counts this device
-  from the record (`SyncOutcome.held`: `events` carries its buckets and
-  `native_costs` drops its own read of them, so nothing counts twice). The sync
+  and the report uses stored buckets for inputs in `SyncOutcome.held`.
+  [Refresh](../../crates/tokengauge-core/src/sync/run.rs) and
+  [merge_usage](../../crates/tokengauge-core/src/fetch.rs) apply the same
+  input filter. Gaps confined to Local or OpenBot hold just those inputs,
+  even when both fail together. Other transcript gaps hold all recorded
+  providers. See `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs). The sync
   status carries the error. `sync::backfill` merges a deep read with gaps the
   same way and leaves its marker off, deferring the next attempt an hour
   (`tokengauge-backfill-retry`, `statefiles::backfill_due`), so a lasting gap

@@ -71,7 +71,12 @@ static renderers and older clients.
   a bare `stale` chip reads the same for a network blip and a credential expired
   for weeks.
 - `tokens_by_device` appears only for a fleet-merged provider; presence is the
-  indicator. See [../features/fleet-sync.md](../features/fleet-sync.md).
+  indicator. When any device has cache reads, a section note labels the
+  paired values (total / excluding cache reads). Missing splits use a dash.
+  The tooltip gives exact counts and the bar still scales to the total.
+  The suffix carries the partial warning or remote age. In narrow panes
+  the TUI puts the values and suffix below the bar.
+  See [../features/fleet-sync.md](../features/fleet-sync.md).
 - Rows the spec drops: a window the provider does not report (`used: None`) and a
   `placeholder: true` extra window.
 

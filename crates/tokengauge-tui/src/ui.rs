@@ -477,6 +477,9 @@ fn section_height(section: &Section, width: u16) -> u16 {
         SectionKind::Meters => header_height(section, width) + rows + 1,
         SectionKind::Rows => header_height(section, width) + rows,
         // The title rides a top border rather than taking a line of its own.
+        SectionKind::Bars if section.id == UNCAPPED_ID => {
+            1 + note_height(section, width) + bar_rows(section, width).line_count(width) as u16
+        }
         SectionKind::Bars => 1 + note_height(section, width) + rows,
     }
 }
@@ -658,8 +661,6 @@ fn render_meters(frame: &mut Frame, area: Rect, section: &Section) {
     }
 }
 
-/// One line per row with the share bar between the name and the value. Tokens
-/// by model and tokens by device both land here.
 fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
     let block = section_block(&section.title);
     let inner = block.inner(area);
@@ -680,12 +681,12 @@ fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
         None => inner,
     };
 
-    let rows = section_rows(section);
-    if rows.is_empty() {
-        return;
-    }
+    frame.render_widget(bar_rows(section, inner.width), inner);
+}
 
-    let name_cap = ((inner.width as usize).saturating_sub(20) / 2).clamp(8, 24);
+fn bar_rows(section: &Section, width: u16) -> Paragraph<'static> {
+    let rows = section_rows(section);
+    let name_cap = ((width as usize).saturating_sub(20) / 2).clamp(8, 24);
     let name_w = rows
         .iter()
         .map(|r| truncate(&r.label, name_cap).chars().count())
@@ -704,50 +705,63 @@ fn render_bars(frame: &mut Frame, area: Rect, section: &Section) {
         .unwrap_or(0);
 
     let pad = "  ";
-    let bar_room = (inner.width as usize)
-        .saturating_sub(pad.len() + name_w + 2 + value_w + 2 + suffix_w)
-        .max(4);
+    let fixed = pad.len() + name_w + 2 + value_w + 2 + suffix_w;
+    let stacked = section.id == UNCAPPED_ID && fixed + 4 > usize::from(width);
+    let reserved = if stacked {
+        pad.len() + name_w + 1
+    } else {
+        fixed
+    };
+    let bar_room = usize::from(width).saturating_sub(reserved).max(4);
 
-    let lines: Vec<Line<'static>> = rows
-        .iter()
-        .map(|row| {
-            let filled =
-                (row.fraction.unwrap_or(0.0).clamp(0.0, 1.0) * bar_room as f64).round() as usize;
-            let filled = filled.min(bar_room);
-            let name_style = if row.emphasized {
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(dim())
-            };
-            let mut spans = vec![
-                Span::raw(pad),
-                Span::styled(
-                    format!("{:<name_w$}", truncate(&row.label, name_w)),
-                    name_style,
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    format!("{}{}", "█".repeat(filled), "░".repeat(bar_room - filled)),
-                    Style::default().fg(green()),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    format!("{:>value_w$}", row.value),
-                    Style::default().fg(green()).add_modifier(Modifier::BOLD),
-                ),
-            ];
-            if !row.suffix.is_empty() {
-                spans.push(Span::styled(
-                    format!("  {}", row.suffix),
-                    Style::default().fg(dim()),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
+    let mut lines = Vec::new();
+    for row in rows {
+        let filled =
+            (row.fraction.unwrap_or(0.0).clamp(0.0, 1.0) * bar_room as f64).round() as usize;
+        let filled = filled.min(bar_room);
+        let name_style = if row.emphasized {
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(dim())
+        };
+        let mut spans = vec![
+            Span::raw(pad),
+            Span::styled(
+                format!("{:<name_w$}", truncate(&row.label, name_w)),
+                name_style,
+            ),
+            Span::raw(" "),
+            Span::styled(
+                format!("{}{}", "█".repeat(filled), "░".repeat(bar_room - filled)),
+                Style::default().fg(green()),
+            ),
+        ];
+        if stacked {
+            lines.push(Line::from(spans));
+            spans = vec![Span::raw(pad)];
+        } else {
+            spans.push(Span::raw(" "));
+        }
+        spans.push(Span::styled(
+            format!("{:>value_w$}", row.value),
+            Style::default().fg(green()).add_modifier(Modifier::BOLD),
+        ));
+        if !row.suffix.is_empty() {
+            spans.push(Span::styled(
+                format!("  {}", row.suffix),
+                Style::default().fg(dim()),
+            ));
+        }
+        lines.push(Line::from(spans));
+    }
+    let paragraph = Paragraph::new(lines);
+    if stacked {
+        paragraph.wrap(Wrap { trim: false })
+    } else {
+        paragraph
+    }
 }
 
 /// Label, value, tinted badge and dim suffix on one line, no bar. The cost
@@ -1500,6 +1514,50 @@ mod tests {
         // The cap still applies to the section it was meant for.
         let models = section(&row, "tokens_by_model");
         assert!(section_rows(&models).len() <= BARS_ROW_CAP);
+    }
+
+    #[test]
+    fn device_totals_keep_their_coverage_in_narrow_panes() {
+        in_english(|| {
+            let mut row = provider_with_sync_note();
+            let desktop = &mut row.cost.as_mut().unwrap().by_device[0];
+            desktop.tokens = 900_000_000;
+            desktop.cache_read_tokens = Some(880_000_000);
+            desktop.usd = 48.0;
+            desktop.partial = true;
+            let devices = section(&row, "tokens_by_device");
+            for width in [40, 80] {
+                let height = section_height(&devices, width);
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal
+                    .draw(|frame| {
+                        render_sections(frame, frame.area(), std::slice::from_ref(&devices))
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let lines: Vec<String> = (0..height)
+                    .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+                    .collect();
+                for text in [
+                    "desktop",
+                    "900.0M / 20.0M",
+                    "$48.00 · partial",
+                    "laptop",
+                    &devices.rows[1].suffix,
+                ] {
+                    assert!(
+                        lines.iter().any(|line| line.contains(text)),
+                        "missing {text}: {lines:?}"
+                    );
+                }
+                assert_eq!(
+                    lines
+                        .iter()
+                        .any(|l| l.contains("desktop") && l.contains("partial")),
+                    width == 80
+                );
+            }
+        });
     }
 
     #[test]

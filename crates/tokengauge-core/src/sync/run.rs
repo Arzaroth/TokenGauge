@@ -2,13 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use super::contribution::{Contribution, DeviceRecord, content_hash};
+use super::contribution::{Contribution, DeviceRecord, OPENBOT_INPUT, content_hash};
 use super::fleet::{Adoption, FleetStore, LeftOut, ObjectState, STORE_RETENTION_DAYS};
 use super::hour::Hour;
 use super::report::{DeviceStatus, OverlapNote, SkippedObject, SyncStatus};
 use super::{SCHEMA_VERSION, crypto, store, transport};
 use crate::TokenGaugeConfig;
-use crate::cost::UsageEvent;
+use crate::cost::{GapScope, UsageEvent};
 use crate::window_history::{SharedWindows, WindowHistory};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
@@ -22,7 +22,7 @@ pub struct SyncOutcome {
     /// The merged store, so per-device totals can be taken against the same
     /// price table the report was rated with.
     pub store: FleetStore,
-    /// Providers whose read was not trusted - a transcript root of theirs
+    /// Inputs whose read was not trusted - a transcript root of theirs
     /// could not be read. `events` carries this device's stored record for
     /// them, and the caller drops its own read of them.
     pub held: Vec<&'static str>,
@@ -53,7 +53,7 @@ pub fn refresh(
     since: NaiveDate,
     gaps: &[PathBuf],
 ) -> SyncOutcome {
-    refresh_scoped(config, local_events, since, gaps, false)
+    refresh_scoped(config, local_events, since, gaps, GapScope::All)
 }
 
 pub(crate) fn refresh_scoped(
@@ -61,7 +61,7 @@ pub(crate) fn refresh_scoped(
     local_events: &[UsageEvent],
     since: NaiveDate,
     gaps: &[PathBuf],
-    local_only_gaps: bool,
+    gap_scope: GapScope,
 ) -> SyncOutcome {
     let mut status = SyncStatus {
         enabled: config.sync.enabled,
@@ -120,11 +120,12 @@ pub(crate) fn refresh_scoped(
                 &left_out,
                 now.timestamp_millis(),
             );
-            let mut providers = store.local_providers(&device.id);
-            if local_only_gaps {
-                providers.retain(|p| *p == "local");
+            match gap_scope {
+                GapScope::All => store.local_providers(&device.id),
+                GapScope::Local => vec!["local"],
+                GapScope::OpenBot => vec![OPENBOT_INPUT],
+                GapScope::LocalAndOpenBot => vec!["local", OPENBOT_INPUT],
             }
-            providers
         }
     };
     if let Some(fleet) = &fleet
@@ -168,19 +169,7 @@ pub(crate) fn refresh_scoped(
 
     status.unreadable_providers = store.unreadable_providers(&device.id);
 
-    let healthy;
-    let read: &[UsageEvent] = if held.is_empty() {
-        local_events
-    } else if local_only_gaps {
-        healthy = local_events
-            .iter()
-            .filter(|e| e.provider != "local")
-            .cloned()
-            .collect::<Vec<_>>();
-        &healthy
-    } else {
-        &[]
-    };
+    let read = local_events.iter().filter(|event| !event.held_by(&held));
     SyncOutcome {
         events: store.synthetic_events(&device.id, from, read),
         status,
@@ -817,6 +806,7 @@ mod tests {
                 hour: Hour::containing(Utc::now()),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Hour,
                 login: None,
                 sessions: 0,

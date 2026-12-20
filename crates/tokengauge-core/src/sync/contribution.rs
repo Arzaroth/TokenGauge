@@ -61,6 +61,7 @@ pub struct BucketKey {
     pub model: String,
     pub login: Option<String>,
     pub source: Source,
+    pub openbot: bool,
 }
 
 impl BucketKey {
@@ -71,6 +72,7 @@ impl BucketKey {
             model: event.model.clone(),
             login: event.login.clone(),
             source: event.source,
+            openbot: event.openbot,
         }
     }
 
@@ -81,6 +83,7 @@ impl BucketKey {
             model: bucket.model.clone(),
             login: bucket.login.clone(),
             source: bucket.source,
+            openbot: bucket.openbot,
         }
     }
 }
@@ -106,8 +109,36 @@ pub struct Bucket {
     /// Spend only remuda's proxy saw; transcripts' when absent.
     #[serde(rename = "src", default = "cli", skip_serializing_if = "is_cli")]
     pub source: Source,
+    #[serde(rename = "bg", default, skip_serializing_if = "std::ops::Not::not")]
+    pub openbot: bool,
     #[serde(flatten)]
     pub tokens: TokenCounts,
+}
+
+pub(super) const OPENBOT_INPUT: &str = "codex:bg";
+
+impl UsageEvent {
+    pub(crate) fn held_by(&self, held: &[&str]) -> bool {
+        held.contains(&self.provider) || held.contains(&self.input_key())
+    }
+
+    pub(super) fn input_key(&self) -> &'static str {
+        if self.openbot {
+            OPENBOT_INPUT
+        } else {
+            self.provider
+        }
+    }
+}
+
+impl Bucket {
+    pub(super) fn input_key(&self) -> &str {
+        if self.openbot && self.provider == "codex" {
+            OPENBOT_INPUT
+        } else {
+            &self.provider
+        }
+    }
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -320,7 +351,7 @@ pub fn print_key(event: &UsageEvent) -> Option<PrintKey> {
     event.key?;
     let session = event.session.as_deref()?;
     Some((
-        event.provider,
+        event.input_key(),
         Hour::containing(event.at),
         session_id(session),
     ))
@@ -366,6 +397,7 @@ pub fn bucketize<'a>(events: impl IntoIterator<Item = &'a UsageEvent>) -> Vec<Bu
             login: key.login,
             sessions,
             source: key.source,
+            openbot: key.openbot,
             tokens,
         })
         .collect()
@@ -437,6 +469,9 @@ pub fn content_hash(contribution: &Contribution) -> u64 {
             feed(&mut buf, b"s");
             feed(&mut buf, &bucket.sessions.to_le_bytes());
         }
+        if bucket.openbot {
+            feed(&mut buf, b"bg");
+        }
         if bucket.source == Source::Proxy {
             feed(&mut buf, b"src");
         }
@@ -476,4 +511,5 @@ pub(super) fn sort_key(a: &Bucket, b: &Bucket) -> std::cmp::Ordering {
         .then_with(|| a.model.cmp(&b.model))
         .then_with(|| a.login.cmp(&b.login))
         .then_with(|| a.source.cmp(&b.source))
+        .then_with(|| a.openbot.cmp(&b.openbot))
 }

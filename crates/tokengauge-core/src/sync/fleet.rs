@@ -11,8 +11,8 @@ use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::contribution::{
-    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, Print, PrintKey, PrintSet,
-    Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
+    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT, Print,
+    PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
     merge_adopted, print_key, session_prints, sort_key, syncable,
 };
 use super::hour::Hour;
@@ -370,6 +370,8 @@ pub struct DeviceCost {
     pub device_id: String,
     pub label: String,
     pub tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
     pub usd: f64,
     pub updated_at_ms: i64,
     /// The device's coverage starts inside the period, so its share understates
@@ -846,7 +848,7 @@ impl FleetStore {
             for from in slice.counted_from.values_mut() {
                 *from = (*from).max(floor);
             }
-            type Day = (NaiveDate, String, String, Option<String>, Source);
+            type Day = (NaiveDate, String, String, Option<String>, Source, bool);
             let mut rolled: BTreeMap<Day, (TokenCounts, u64)> = BTreeMap::new();
             let mut kept: Vec<Bucket> = Vec::with_capacity(slice.buckets.len());
             for bucket in slice.buckets.drain(..) {
@@ -861,16 +863,18 @@ impl FleetStore {
                         bucket.model,
                         bucket.login,
                         bucket.source,
+                        bucket.openbot,
                     ))
                     .or_default();
                 day.0.add(&bucket.tokens);
                 day.1 += bucket.sessions;
             }
             kept.extend(rolled.into_iter().map(
-                |((date, provider, model, login, source), (tokens, sessions))| Bucket {
+                |((date, provider, model, login, source, openbot), (tokens, sessions))| Bucket {
                     hour: Hour::midday(date),
                     provider,
                     model,
+                    openbot,
                     granularity: Granularity::Day,
                     login,
                     sessions,
@@ -911,6 +915,19 @@ impl FleetStore {
             })
             .cloned()
             .collect();
+        let prints = slice
+            .session_prints
+            .iter()
+            .filter(|(input, _)| taking_part(wire_provider(input)))
+            .filter_map(|(input, hours)| {
+                let retained: BTreeMap<_, _> = hours
+                    .range(floor..)
+                    .map(|(hour, prints)| (*hour, prints.clone()))
+                    .collect();
+                (!retained.is_empty()).then(|| (input.clone(), retained))
+            })
+            .collect();
+
         let covers_from = slice.covers_from.unwrap_or(floor).max(floor);
         let floor_date = covers_from.utc_date();
 
@@ -930,19 +947,7 @@ impl FleetStore {
                 .collect(),
             adopted: slice.adopted.clone(),
             windows: SharedWindows::default(),
-            session_prints: slice
-                .session_prints
-                .iter()
-                .filter(|(provider, _)| taking_part(provider))
-                .map(|(provider, hours)| {
-                    let hours: BTreeMap<Hour, PrintSet> = hours
-                        .range(floor..)
-                        .map(|(hour, prints)| (*hour, prints.clone()))
-                        .collect();
-                    (provider.clone(), hours)
-                })
-                .filter(|(_, hours)| !hours.is_empty())
-                .collect(),
+            session_prints: prints,
         })
     }
 
@@ -1064,11 +1069,11 @@ impl FleetStore {
     /// start of an hour, and there is no reason to make the local session
     /// figure coarser than it already is. A local bucket the read does not
     /// cover, adopted or rotated away, is counted from here.
-    pub fn synthetic_events(
+    pub fn synthetic_events<'a>(
         &self,
         local_id: &str,
         local_from: Hour,
-        local_events: &[UsageEvent],
+        local_events: impl IntoIterator<Item = &'a UsageEvent>,
     ) -> Vec<UsageEvent> {
         let dropped = self.dropped_days();
         let floors = read_floors(local_from, local_events);
@@ -1079,7 +1084,7 @@ impl FleetStore {
             for bucket in &slice.buckets {
                 if id == local_id
                     && floors
-                        .get(bucket.provider.as_str())
+                        .get(bucket.input_key())
                         .is_some_and(|first| bucket.hour >= *first)
                 {
                     continue;
@@ -1130,7 +1135,13 @@ impl FleetStore {
         let held_days: BTreeSet<(NaiveDate, String, String)> = slice
             .buckets
             .iter()
-            .map(|b| (b.hour.utc_date(), b.provider.clone(), b.model.clone()))
+            .map(|b| {
+                (
+                    b.hour.utc_date(),
+                    b.input_key().to_string(),
+                    b.model.clone(),
+                )
+            })
             .collect();
         for (index, event) in events.iter().enumerate() {
             let hour = Hour::containing(event.at);
@@ -1140,7 +1151,7 @@ impl FleetStore {
             let left = left_out.contains(index);
             let authoritative = slice
                 .counted_from
-                .get(event.provider)
+                .get(event.input_key())
                 .is_some_and(|first| hour >= *first);
             if authoritative {
                 let Some(key) = event.key else {
@@ -1148,7 +1159,7 @@ impl FleetStore {
                 };
                 let keys = slice
                     .counted
-                    .entry(event.provider.to_string())
+                    .entry(event.input_key().to_string())
                     .or_default()
                     .entry(hour)
                     .or_default();
@@ -1171,7 +1182,7 @@ impl FleetStore {
             } else if left
                 || held_days.contains(&(
                     hour.utc_date(),
-                    event.provider.to_string(),
+                    event.input_key().to_string(),
                     event.model.clone(),
                 ))
             {
@@ -1180,7 +1191,7 @@ impl FleetStore {
             match slice.buckets.iter_mut().find(|b| {
                 b.granularity == Granularity::Hour
                     && b.hour == hour
-                    && b.provider == event.provider
+                    && b.input_key() == event.input_key()
                     && b.model == event.model
                     && b.login == event.login
                     && b.source == event.source
@@ -1193,6 +1204,7 @@ impl FleetStore {
                     hour,
                     provider: event.provider.to_string(),
                     model: event.model.clone(),
+                    openbot: event.openbot,
                     granularity: Granularity::Hour,
                     login: event.login.clone(),
                     sessions: u64::from(event.starts_session),
@@ -1228,7 +1240,10 @@ impl FleetStore {
                 slice
                     .buckets
                     .iter()
-                    .filter(|bucket| providers.contains(&bucket.provider.as_str()))
+                    .filter(|bucket| {
+                        providers.contains(&bucket.provider.as_str())
+                            || providers.contains(&bucket.input_key())
+                    })
                     .filter_map(|bucket| bucket_event(bucket, offset))
                     .collect()
             })
@@ -1296,7 +1311,7 @@ impl FleetStore {
             .devices
             .iter()
             .map(|(id, slice)| {
-                let mut tokens = 0u64;
+                let mut tokens = TokenCounts::default();
                 let mut usd = 0.0;
                 for bucket in &slice.buckets {
                     if !bucket.provider.eq_ignore_ascii_case(provider) {
@@ -1315,7 +1330,7 @@ impl FleetStore {
                     if date < from || date > to {
                         continue;
                     }
-                    tokens += bucket.tokens.total();
+                    tokens.add(&bucket.tokens);
                     if let Some(price) = prices.for_provider(&bucket.provider, &bucket.model) {
                         usd += price.cost(&bucket.tokens);
                     }
@@ -1326,7 +1341,8 @@ impl FleetStore {
                 DeviceCost {
                     device_id: id.clone(),
                     label: slice.device.display().to_string(),
-                    tokens,
+                    tokens: tokens.total(),
+                    cache_read_tokens: Some(tokens.cache_read),
                     usd,
                     updated_at_ms: slice.updated_at_ms,
                     partial,
@@ -1587,6 +1603,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
+        openbot: provider == "codex" && bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
         session: None,
@@ -1596,12 +1613,23 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
     })
 }
 
-fn read_floors(floor: Hour, events: &[UsageEvent]) -> BTreeMap<&'static str, Hour> {
+fn wire_provider(input: &str) -> &str {
+    if input == OPENBOT_INPUT {
+        "codex"
+    } else {
+        input
+    }
+}
+
+fn read_floors<'a>(
+    floor: Hour,
+    events: impl IntoIterator<Item = &'a UsageEvent>,
+) -> BTreeMap<&'static str, Hour> {
     let mut floors: BTreeMap<&'static str, Hour> = BTreeMap::new();
     for event in events {
         let at = Hour::containing(event.at).max(floor);
         floors
-            .entry(event.provider)
+            .entry(event.input_key())
             .and_modify(|first| *first = (*first).min(at))
             .or_insert(at);
     }
@@ -1619,7 +1647,7 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         let rolled_up = slice.buckets.iter().any(|bucket| {
             bucket.granularity == Granularity::Day
                 && bucket.hour.utc_date() == date
-                && bucket.provider == *provider
+                && bucket.input_key() == *provider
         });
         if rolled_up && *first > day_start(Some(date)) {
             *first = day_start(date.succ_opt());
@@ -1627,10 +1655,19 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
     }
     let replaced = |bucket: &Bucket| {
         floors
-            .get(bucket.provider.as_str())
+            .get(bucket.input_key())
             .is_some_and(|first| bucket.hour >= *first)
     };
 
+    let retained_codex: BTreeSet<_> = slice
+        .buckets
+        .iter()
+        .filter(|b| {
+            (b.openbot || (b.provider == "codex" && floors.contains_key(OPENBOT_INPUT)))
+                && !replaced(b)
+        })
+        .map(|b| b.hour.utc_date())
+        .collect();
     slice.buckets.retain(|bucket| !replaced(bucket));
     slice.buckets.extend(
         bucketize(left_out.kept(events))
@@ -1649,12 +1686,12 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         let hour = Hour::containing(event.at);
         if let Some(key) = event.key
             && floors
-                .get(event.provider)
+                .get(event.input_key())
                 .is_some_and(|first| hour >= *first)
         {
             slice
                 .counted
-                .entry(event.provider.to_string())
+                .entry(event.input_key().to_string())
                 .or_default()
                 .entry(hour)
                 .or_default()
@@ -1720,7 +1757,7 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         .collect();
     let fresh: Vec<DayDigest> = day_digests(left_out.kept(events))
         .into_iter()
-        .filter(|day| day.date >= floor_date)
+        .filter(|day| day.date >= floor_date && !retained_codex.contains(&day.date))
         .collect();
     slice.days.retain(|day| !read_days.contains(&day.date));
     slice.days.extend(fresh);
@@ -1827,6 +1864,7 @@ mod tests {
             hour: Hour::midday(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()),
             provider: "claude".into(),
             model: "m".into(),
+            openbot: false,
             granularity: Granularity::Day,
             login: None,
             sessions: 0,
@@ -1921,6 +1959,7 @@ mod tests {
             hour: hour("2026-01-31T12"),
             provider: "claude".into(),
             model: "m".into(),
+            openbot: false,
             granularity: Granularity::Day,
             login: None,
             sessions: 0,
@@ -1950,6 +1989,7 @@ mod tests {
                 ..Default::default()
             },
             key,
+            openbot: false,
             one_request: false,
             service_tier: Default::default(),
             session: None,
@@ -2035,6 +2075,181 @@ mod tests {
     }
 
     #[test]
+    fn compacted_openbot_history_needs_a_full_day_on_each_receiver() {
+        let start = hour("2026-08-03T00");
+        let at = hour("2026-08-03T18");
+        let now = hour("2026-09-22T18").start();
+        let mut call = event("codex", "gpt-5", at, 7, Some(1));
+        call.openbot = true;
+        let mut source = FleetStore::new();
+        source.upsert_local(&device("old"), start, &[call], 1);
+        let publish = |days| {
+            source
+                .contribution("old", now, &["codex".into()], days)
+                .unwrap()
+        };
+        let mut legacy = publish(51);
+        legacy.buckets[0].openbot = false;
+        let mut receiver = FleetStore::new();
+        receiver.absorb(&legacy);
+        receiver.compact(now, 35);
+        assert_eq!(
+            receiver.devices["old"].buckets[0].hour,
+            Hour::midday(at.utc_date())
+        );
+        let mut offline: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&receiver).unwrap()).unwrap();
+        let repair = publish(51);
+        assert_eq!(repair.covers_from, start);
+        receiver.absorb(&repair);
+        offline.absorb(&publish(35));
+        assert!(!offline.devices["old"].buckets[0].openbot);
+        offline.absorb(&repair);
+        for store in [&receiver, &offline] {
+            assert_eq!(tokens_for(store, "old"), 7);
+            assert!(store.devices["old"].buckets[0].openbot);
+        }
+    }
+
+    #[test]
+    fn a_fresh_openbot_publication_repairs_an_older_receivers_cache() {
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let mut background = event("codex", "gpt-5", early, 7, Some(1));
+        background.openbot = true;
+        background.session = Some("openbot:private".into());
+        let ordinary = event("codex", "gpt-5", late, 40, Some(2));
+        let mut publisher = FleetStore::new();
+        publisher.upsert_local(&device("old"), early, std::slice::from_ref(&background), 1);
+        let fresh = publisher
+            .contribution("old", late.start(), &["codex".into()], 35)
+            .unwrap();
+        let mut legacy = serde_json::to_value(&fresh).unwrap();
+        legacy["buckets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("bg")
+            .unwrap();
+        let mut receiver = FleetStore::new();
+        receiver.absorb(&serde_json::from_value(legacy).unwrap());
+        let mut receiver: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&receiver).unwrap()).unwrap();
+        assert!(!receiver.devices["old"].buckets[0].openbot);
+        let narrow = publisher
+            .contribution("old", late.start(), &["codex".into()], 7)
+            .unwrap();
+        receiver.absorb(&narrow);
+        assert!(!receiver.devices["old"].buckets[0].openbot);
+        receiver.absorb(&fresh);
+        assert!(receiver.devices["old"].buckets[0].openbot);
+        let me = device("new");
+        receiver.upsert_local(&me, early, std::slice::from_ref(&ordinary), 2);
+        receiver.adopt("old", "new", 3).unwrap();
+        receiver.backfill_local(&me, early, &[ordinary, background], late.start());
+        assert_eq!(tokens_for(&receiver, "new"), 47);
+    }
+
+    #[test]
+    fn adopted_openbot_history_is_replaced_on_restore() {
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let mut background = event("codex", "gpt-5", early, 7, Some(1));
+        background.openbot = true;
+        background.session = Some("openbot:private".into());
+        let ordinary = event("codex", "gpt-5", late, 40, Some(2));
+        let mut old = FleetStore::new();
+        old.upsert_local(&device("old"), early, std::slice::from_ref(&background), 1);
+        let wire = old
+            .contribution("old", late.start(), &["codex".into()], 35)
+            .unwrap();
+        let excluded = old
+            .contribution("old", late.start(), &["claude".into()], 35)
+            .unwrap();
+        assert!(excluded.buckets.is_empty() && excluded.session_prints.is_empty());
+        let data = serde_json::to_string(&wire).unwrap();
+        assert!(!data.contains("private"));
+        let mut new = FleetStore::new();
+        new.absorb(&serde_json::from_str(&data).unwrap());
+        let me = device("new");
+        new.upsert_local(&me, early, std::slice::from_ref(&ordinary), 2);
+        new.adopt("old", "new", 3).unwrap();
+        assert_eq!(tokens_for(&new, "new"), 47);
+        let restored = [ordinary, background];
+        for _ in 0..2 {
+            new.backfill_local(&me, early, &restored, late.start());
+            assert_eq!(tokens_for(&new, "new"), 47);
+        }
+        let mut unmarked = wire.clone();
+        unmarked.buckets[0].openbot = false;
+        assert_ne!(
+            crate::sync::content_hash(&wire),
+            crate::sync::content_hash(&unmarked)
+        );
+        assert_eq!(new.devices["new"].session_prints.len(), 1);
+    }
+
+    #[test]
+    fn openbot_and_rollouts_have_independent_history() {
+        let mut store = FleetStore::new();
+        let me = device("a");
+        let from = hour("2026-08-01T00");
+        let early = hour("2026-08-03T08");
+        let late = hour("2026-08-25T14");
+        let now = late.start();
+        let archived = event("codex", "gpt-5", early, 100, Some(1));
+        let current = event("codex", "gpt-5", late, 40, Some(2));
+        let mut background = event("codex", "gpt-5", early, 7, Some(3));
+        background.openbot = true;
+        background.session = Some(format!("openbot:{}", "a".repeat(64)));
+        let mixed = [current.clone(), background.clone()];
+        store.upsert_local(&me, from, &[archived.clone(), current.clone()], 1);
+        store.upsert_local(&me, from, &mixed, 2);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        store.backfill_local(&me, from, &mixed, now);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        assert!(
+            store.devices["a"]
+                .days
+                .iter()
+                .all(|day| day.date != early.utc_date())
+        );
+        let prior = store.synthetic_events("a", from, &mixed);
+        assert_eq!(prior.iter().map(|e| e.tokens.total()).sum::<u64>(), 100);
+        store.merge_local(&me, from, &mixed, 3);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        let mut store: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        store.upsert_local(&me, from, &[archived.clone(), current.clone()], 4);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        let held = store.held_events("a", &["codex"]);
+        assert_eq!(
+            held.iter()
+                .filter(|e| e.openbot)
+                .map(|e| e.tokens.total())
+                .sum::<u64>(),
+            7
+        );
+        store.upsert_local(&me, from, std::slice::from_ref(&background), 5);
+        assert_eq!(tokens_for(&store, "a"), 147);
+        let wire = store.contribution("a", now, &["codex".into()], 35).unwrap();
+        assert_eq!(
+            wire.buckets.iter().map(|b| b.tokens.total()).sum::<u64>(),
+            147
+        );
+        assert!(!serde_json::to_string(&wire).unwrap().contains("openbot"));
+        assert_eq!(wire.buckets.len(), 3);
+        assert_eq!(wire.buckets.iter().filter(|b| b.openbot).count(), 1);
+        assert!(wire.buckets.iter().all(|b| b.provider == "codex"));
+        let mut peer = FleetStore::new();
+        peer.absorb(&wire);
+        assert_eq!(peer.left_out("b", &mixed, now).count(), 1);
+        let later = hour("2026-11-01T00").start();
+        store.compact(later, 35);
+        store.backfill_local(&me, from, &[archived, current], later);
+        assert_eq!(tokens_for(&store, "a"), 147);
+    }
+
+    #[test]
     fn a_backfill_replaces_only_what_the_transcripts_still_hold() {
         let mut store = FleetStore::new();
         store.upsert_local(
@@ -2097,6 +2312,7 @@ mod tests {
                 hour: Hour::midday("2026-03-10".parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,
@@ -2143,6 +2359,7 @@ mod tests {
                 hour: Hour::midday(date.parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,
@@ -2445,11 +2662,49 @@ mod tests {
             &[cloud, local],
             now.date_naive().pred_opt().unwrap(),
             &[root.join("pi")],
-            true,
+            crate::cost::GapScope::Local,
         );
         assert_eq!(outcome.held, ["local"]);
         assert_eq!(outcome.events.len(), 1);
         assert_eq!(outcome.events[0].provider, "local");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_local_and_openbot_gaps_leave_ordinary_calls_live() {
+        let root = crate::statefiles::tests::cache_test_dir("local-openbot-gap");
+        let config = crate::TokenGaugeConfig {
+            cache_file: root.join("cache.json"),
+            ..Default::default()
+        };
+        let at = Hour::containing(Utc::now());
+        let ordinary = event("codex", "gpt-5", at, 40, Some(1));
+        let local = event("local", "gpt", at, 20, Some(2));
+        let mut background = event("codex", "gpt-5", at, 7, Some(3));
+        background.openbot = true;
+        let events = [ordinary, local, background];
+        let outcome = crate::sync::refresh_scoped(
+            &config,
+            &events,
+            at.utc_date().pred_opt().unwrap(),
+            &[root.join("pi"), root.join("openbot.jsonl")],
+            crate::cost::GapScope::LocalAndOpenBot,
+        );
+        assert!(!events[0].held_by(&outcome.held));
+        assert!(events[1].held_by(&outcome.held));
+        assert!(events[2].held_by(&outcome.held));
+        assert_eq!(
+            outcome.events.iter().map(|e| e.tokens.total()).sum::<u64>(),
+            27
+        );
+        let all = crate::sync::refresh(
+            &config,
+            &events,
+            at.utc_date().pred_opt().unwrap(),
+            &[root.join("sessions")],
+        );
+        assert!(events.iter().all(|e| e.held_by(&all.held)));
+        assert_eq!(all.events.iter().map(|e| e.tokens.total()).sum::<u64>(), 67);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2510,6 +2765,40 @@ mod tests {
         store.prune(now);
         assert_eq!(tokens_for(&store, "a"), 20);
         assert!(store.devices["a"].covers_from.expect("floor") > hour("2020-01-01T00"));
+    }
+
+    #[test]
+    fn device_cache_reads_follow_the_same_filters_as_tokens() {
+        let at = hour("2026-08-04T09");
+        let mut store = FleetStore::new();
+        let mut call = event("codex", "gpt-5.5", at, 4, Some(1));
+        call.tokens.cache_read = 25;
+        call.tokens.cache_write_5m = 3;
+        let mut other = call.clone();
+        other.model = "another".into();
+        other.key = Some(2);
+        store.upsert_local(&device("a"), at, &[call, other], 1);
+        let rows = store.device_totals(
+            "codex",
+            (at.utc_date(), at.utc_date()),
+            FixedOffset::east_opt(0).unwrap(),
+            &PriceTable::default(),
+            "a",
+            Some("gpt-5.5"),
+        );
+        assert_eq!(rows[0].tokens, 32);
+        assert_eq!(rows[0].cache_read_tokens, Some(25));
+        let mut old = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!(
+            old.as_object_mut().unwrap().remove("cacheReadTokens"),
+            Some(25.into())
+        );
+        assert!(
+            serde_json::from_value::<DeviceCost>(old)
+                .unwrap()
+                .cache_read_tokens
+                .is_none()
+        );
     }
 
     #[test]
@@ -3374,6 +3663,7 @@ mod tests {
                 hour: Hour::midday("2026-03-01".parse().expect("date")),
                 provider: "claude".into(),
                 model: "claude-sonnet-4-5".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,

@@ -22,7 +22,17 @@ The report lives in `tokengauge-core`, so it is the same everywhere; the
 launcher, fleet sync). Linux-only checks are omitted elsewhere rather than
 failed. Secrets (S3 keys, tokens) are redacted.
 
+An OpenBot export does not count as a transcript root. In native or auto
+mode the separate export check fails for missing, malformed, stale or
+future-dated files beyond the [clock tolerance](../architecture/cost.md).
+
+The drift check subtracts the month’s OpenBot background tokens from the Codex
+comparison. ccusage only sees the transcripts. Missing ordinary sessions still
+count as drift, and the reported native totals retain all calls.
+
 ## Sources
+
+- [Cost comparison and regression test](../../crates/tokengauge-core/src/fetch.rs) (`worst_token_drift`, `background_usage_stays_out_of_transcript_drift`) and [OpenBot totals](../../crates/tokengauge-core/src/cost/openbot.rs)
 
 - [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-waybar/src/doctor.rs`](../../crates/tokengauge-waybar/src/doctor.rs)
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`provider_auth_status`), [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs)

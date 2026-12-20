@@ -27,6 +27,7 @@ pub mod grok_cli;
 mod jsonl;
 pub mod kimi_cli;
 mod local;
+mod openbot;
 pub mod pricing;
 pub mod remuda;
 
@@ -64,6 +65,7 @@ pub struct UsageEvent {
     /// re-reading the transcripts. `None` where a record carried no identifier
     /// to build one from.
     pub key: Option<u64>,
+    pub openbot: bool,
     /// The tokens are one API request - a Claude message, a Codex response -
     /// so whether its prompt ran past a long-context tier can be told. A turn
     /// of several requests, or a peer's hourly bucket, cannot, and is rated at
@@ -197,6 +199,8 @@ pub struct NativeCostReport {
     /// `--doctor`: an unpriced model must read as a gap, never as $0 spent.
     pub unpriced: Vec<String>,
     pub events: usize,
+    pub codex_background_only: bool,
+    pub codex_ordinary_days: HashSet<NaiveDate>,
     pub local_incomplete: bool,
     pub ccusage_overlap: HashSet<&'static str>,
     /// What the last fleet-sync cycle did, when sync is on.
@@ -234,6 +238,15 @@ pub fn fetch_native(
     )
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub enum GapScope {
+    #[default]
+    All,
+    Local,
+    OpenBot,
+    LocalAndOpenBot,
+}
+
 /// What one read of the transcripts found.
 #[derive(Debug, Default)]
 pub struct TranscriptRead {
@@ -246,8 +259,9 @@ pub struct TranscriptRead {
     /// events are missing, not zero, so a read with any is not authoritative
     /// for anything.
     pub gaps: Vec<PathBuf>,
+    pub openbot_complete: Option<bool>,
     pub local_incomplete: bool,
-    pub local_only_gaps: bool,
+    pub gap_scope: GapScope,
     pub ccusage_overlap: HashSet<&'static str>,
 }
 
@@ -269,8 +283,14 @@ impl TranscriptRead {
                     .iter()
                     .filter_map(|e| crate::ccusage::model_to_provider(&e.model)),
             );
-            self.local_only_gaps = previous == 0 && !self.gaps.is_empty();
-            self.local_incomplete |= self.gaps.len() > previous;
+            if self.gaps.len() > previous {
+                self.local_incomplete = true;
+                self.gap_scope = match self.gap_scope {
+                    GapScope::OpenBot => GapScope::LocalAndOpenBot,
+                    _ if previous == 0 => GapScope::Local,
+                    scope => scope,
+                };
+            }
         } else {
             self.events.retain(|event| event.provider != "local");
             self.local_incomplete = false;
@@ -400,6 +420,7 @@ pub struct Roots {
     pub codex: Vec<PathBuf>,
     pub kimi: Vec<PathBuf>,
     pub grok: Vec<PathBuf>,
+    pub openbot: Option<PathBuf>,
     /// remuda's store, whose ledger and proxy log say which login spent what.
     /// Not a transcript tree, so not in [`Roots::all`].
     pub remuda: Option<PathBuf>,
@@ -413,6 +434,9 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
+            openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
             remuda: None,
         }
     }
@@ -487,6 +511,17 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
     }
+    let mut gap_scope = GapScope::All;
+    let openbot_complete = roots.openbot.as_ref().map(|path| {
+        let complete = openbot::read(path, since, &mut firsts, &mut events).is_ok();
+        if !complete {
+            if gaps.is_empty() {
+                gap_scope = GapScope::OpenBot;
+            }
+            gaps.push(path.clone());
+        }
+        complete
+    });
     mark_starts(&mut events, &firsts, since);
     gaps.sort();
     gaps.dedup();
@@ -494,6 +529,8 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         events,
         since,
         gaps,
+        openbot_complete,
+        gap_scope,
         local_incomplete,
         ..Default::default()
     }
@@ -657,11 +694,28 @@ pub fn build_report(
     for series in recent.values_mut() {
         series.sort_by_key(|e| e.at);
     }
+    let window = window_start(today)..=today;
+    let codex = events
+        .iter()
+        .filter(|e| e.provider == "codex" && window.contains(&e.date));
+    let latest_background = codex.clone().filter(|e| e.openbot).map(|e| e.date).max();
+    let mut codex_ordinary_days = HashSet::new();
+    let codex_background_only = latest_background.is_some_and(|last| {
+        for event in codex.filter(|e| !e.openbot) {
+            if event.date >= month_start {
+                return false;
+            }
+            codex_ordinary_days.insert(event.date);
+        }
+        last >= month_start || codex_ordinary_days.is_empty()
+    });
     NativeCostReport {
         costs,
         recent,
         unpriced,
         events: events.len(),
+        codex_background_only,
+        codex_ordinary_days,
         local_incomplete: false,
         ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),
@@ -820,6 +874,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request,
             service_tier: Default::default(),
             session: None,
@@ -853,6 +908,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request: true,
             service_tier,
             session: None,
@@ -936,6 +992,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            openbot: false,
             one_request: false,
             service_tier: Default::default(),
             session: None,

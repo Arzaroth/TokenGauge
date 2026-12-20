@@ -485,7 +485,7 @@ pub fn fetch_costs(config: &TokenGaugeConfig, enabled: &[&str]) -> NativeCostRep
             // common Claude/Codex machine never spawns it at all.
             for (provider, cost) in fetch_ccusage_costs(timeout) {
                 if missing.contains(&provider) {
-                    report.costs.insert(provider, cost);
+                    report.include_fallback(provider, cost);
                 }
             }
             report
@@ -517,36 +517,39 @@ fn native_costs(
         sync::backfill(config, today);
     }
 
-    let cost::TranscriptRead {
-        mut events,
-        since,
-        gaps,
-        local_incomplete,
-        local_only_gaps,
-        ccusage_overlap,
-    } = cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
-    let outcome = sync::refresh_scoped(config, &events, since, &gaps, local_only_gaps);
-    outcome.left_out.drop_from(&mut events);
-    events.retain(|event| !outcome.held.contains(&event.provider));
-    events.extend(outcome.events);
-
-    let (mut report, prices) = cost::rate_with_prices(&events, &config.cache_file, timeout, today);
+    let mut read =
+        cost::read_window(today, config.credentials.store_root()).with_local(&config.providers);
+    let (store, status) = merge_usage(config, &mut read);
+    let (mut report, prices) =
+        cost::rate_with_prices(&read.events, &config.cache_file, timeout, today);
     // Only a fleet gets a per-device split: the presence of `by_device` is what
     // tells a reader the figures above cover more than this machine.
     if config.sync.enabled {
         attach_fleet(
             &mut report,
-            &outcome.store,
+            &store,
             &prices,
             today,
             &sync::local_device_id(config),
-            sync::note(&outcome.status, config.refresh_secs, now_ms()),
+            sync::note(&status, config.refresh_secs, now_ms()),
         );
     }
-    report.local_incomplete = local_incomplete;
-    report.ccusage_overlap = ccusage_overlap;
-    report.sync = outcome.status;
+    report.local_incomplete = read.local_incomplete;
+    report.ccusage_overlap = read.ccusage_overlap;
+    report.sync = status;
     report
+}
+
+fn merge_usage(
+    config: &TokenGaugeConfig,
+    read: &mut cost::TranscriptRead,
+) -> (sync::FleetStore, sync::SyncStatus) {
+    let outcome =
+        sync::refresh_scoped(config, &read.events, read.since, &read.gaps, read.gap_scope);
+    outcome.left_out.drop_from(&mut read.events);
+    read.events.retain(|event| !event.held_by(&outcome.held));
+    read.events.extend(outcome.events);
+    (outcome.store, outcome.status)
 }
 
 /// Attach the fleet view to a rated report: who spent what this month, and what
@@ -611,7 +614,7 @@ fn missing_providers(report: &NativeCostReport, enabled: &[&str]) -> HashSet<Str
         .filter(|p| {
             p != "local"
                 && !report.ccusage_overlap.contains(p.as_str())
-                && !report.costs.contains_key(p)
+                && (!report.costs.contains_key(p) || (p == "codex" && report.codex_background_only))
         })
         .collect()
 }
@@ -635,6 +638,8 @@ pub struct CostDiagnostics {
     /// must agree. Cost can differ legitimately if the two rate against
     /// different price data.
     pub native: HashMap<String, (u64, f64)>,
+    pub openbot_tokens: u64,
+    pub openbot_complete: Option<bool>,
     pub ccusage_overlap: HashSet<&'static str>,
     pub ccusage: Option<HashMap<String, (u64, f64)>>,
 }
@@ -664,7 +669,13 @@ impl CostDiagnostics {
             if provider == "local" || self.ccusage_overlap.contains(provider.as_str()) {
                 continue;
             }
-            let mine = self.native.get(provider).map(|(t, _)| *t);
+            let mine = self.native.get(provider).map(|(tokens, _)| {
+                if provider == "codex" {
+                    tokens.saturating_sub(self.openbot_tokens)
+                } else {
+                    *tokens
+                }
+            });
             let theirs = ccusage.get(provider).map(|(t, _)| *t);
             match (mine, theirs) {
                 (Some(mine), Some(theirs)) => {
@@ -722,6 +733,8 @@ pub fn diagnose_costs(config: &TokenGaugeConfig, compare: bool) -> CostDiagnosti
         prices: prices.len(),
         price_source,
         native: month_totals(&report.costs),
+        openbot_tokens: read.openbot_month_tokens(today),
+        openbot_complete: read.openbot_complete,
         ccusage_overlap: read.ccusage_overlap,
         ccusage: (compare && config.providers.enabled_providers() != ["local"])
             .then(|| month_totals(&fetch_ccusage_costs(timeout))),
@@ -1196,6 +1209,20 @@ mod tests {
     }
 
     #[test]
+    fn background_usage_stays_out_of_transcript_drift() {
+        let mut d = diagnostics(&[("codex", 230)], &[]);
+        d.openbot_tokens = 230;
+        assert!(d.worst_token_drift().is_none());
+        d.native.insert("codex".into(), (330, 1.0));
+        assert_eq!(d.worst_token_drift(), Some(("codex".into(), 1.0)));
+        d.ccusage
+            .as_mut()
+            .unwrap()
+            .insert("codex".into(), (100, 1.0));
+        assert_eq!(d.worst_token_drift(), Some(("codex".into(), 0.0)));
+    }
+
+    #[test]
     fn drift_is_measured_where_both_sources_report() {
         let d = diagnostics(
             &[("claude", 100), ("codex", 50)],
@@ -1244,6 +1271,204 @@ mod tests {
             ..Default::default()
         };
         assert!(missing_providers(&report, &["local", "codex"]).is_empty());
+    }
+
+    #[test]
+    fn peer_background_usage_keeps_the_codex_fallback() {
+        let hour = sync::Hour::parse("2026-12-10T12").unwrap();
+        let device = sync::DeviceRecord {
+            id: "peer".into(),
+            ..Default::default()
+        };
+        let mut publisher = sync::FleetStore::new();
+        let event = background_call(hour.utc_date());
+        publisher.upsert_local(&device, hour, &[event], 1);
+        let contribution = publisher
+            .contribution("peer", hour.start(), &["codex".into()], 35)
+            .unwrap();
+        let mut store = sync::FleetStore::new();
+        store.absorb(&contribution);
+        let events = store.synthetic_events("local", hour, &[]);
+        let today = events[0].date;
+        let prices = cost::pricing::PriceTable::vendored();
+        let mut report = cost::build_report(&events, &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        report.include_fallback(
+            "codex".into(),
+            CostInfo {
+                monthly_tokens: 100,
+                ..Default::default()
+            },
+        );
+        assert_eq!(report.costs["codex"].monthly_tokens, 107);
+    }
+
+    fn background_call(today: chrono::NaiveDate) -> crate::cost::UsageEvent {
+        crate::cost::UsageEvent {
+            provider: "codex",
+            model: "gpt-5".into(),
+            date: today,
+            at: today.and_hms_opt(12, 0, 0).unwrap().and_utc(),
+            tokens: crate::cost::TokenCounts {
+                output: 7,
+                ..Default::default()
+            },
+            key: Some(1),
+            openbot: true,
+            one_request: false,
+            service_tier: Default::default(),
+            session: Some(format!("openbot:{}", "a".repeat(64))),
+            starts_session: true,
+            login: None,
+            source: crate::cost::Source::Cli,
+        }
+    }
+
+    #[test]
+    fn openbot_gaps_preserve_live_codex_pricing_and_saved_usage() {
+        use crate::cost::pricing::{PriceTable, ServiceTier};
+        use std::{fs, time::SystemTime};
+
+        let price = serde_json::from_str(
+            r#"{"input_cost_per_token":1e-6,"output_cost_per_token":1e-6,"input_cost_per_token_priority":2.5e-6}"#,
+        ).unwrap();
+        let prices = PriceTable::from_models([("gpt-5", price)]);
+        let now = sync::Hour::containing(chrono::Utc::now()).start();
+        let today = now.with_timezone(&Local).date_naive();
+        for enabled in [true, false] {
+            let root = crate::statefiles::tests::cache_test_dir("openbot-rating");
+            let mut config = TokenGaugeConfig {
+                cache_file: root.join("cache.json"),
+                ..Default::default()
+            };
+            config.sync.enabled = enabled;
+            config.sync.dir.path = root.join("fleet");
+            if enabled {
+                sync::store_key(&config.cache_file, &sync::FleetKey::generate(), false).unwrap();
+            }
+            let path = root.join("openbot.jsonl");
+            let roots = cost::Roots {
+                openbot: Some(path.clone()),
+                ..Default::default()
+            };
+            let line = serde_json::json!({
+                "session":"a".repeat(64), "id":"b".repeat(64), "at":now,
+                "model":"gpt-5", "input":0, "output":7, "read":0, "write":0
+            });
+            let mut ordinary = background_call(today);
+            ordinary.openbot = false;
+            ordinary.session = Some("rollout".into());
+            ordinary.at = now;
+            ordinary.one_request = true;
+            ordinary.service_tier = ServiceTier::Priority;
+            ordinary.tokens = cost::TokenCounts {
+                input: 1_000_000,
+                ..Default::default()
+            };
+            fs::write(&path, line.to_string()).unwrap();
+            let read = || {
+                let mut read = cost::read_checked(&roots, today);
+                read.events.push(ordinary.clone());
+                let (_, status) = merge_usage(&config, &mut read);
+                let result = cost::build_report(&read.events, &prices, today);
+                let cost = &result.costs["codex"];
+                assert_eq!(cost.today_tokens, 1_000_007);
+                assert!(
+                    (cost.today_usd - 2.500007).abs() < 1e-9,
+                    "sync {enabled}, got {}",
+                    cost.today_usd
+                );
+                status.error
+            };
+            assert!(read().is_none());
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(901))
+                .unwrap();
+            assert!(read().is_some());
+            fs::remove_file(&path).unwrap();
+            assert!(read().is_some());
+            fs::write(&path, "{").unwrap();
+            assert!(read().is_some());
+            fs::write(&path, line.to_string()).unwrap();
+            assert!(read().is_none());
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn background_usage_at_month_start_preserves_the_previous_week() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let prices = cost::pricing::PriceTable::vendored();
+        let ordinary = |date, tokens| {
+            let mut call = background_call(date);
+            call.openbot = false;
+            call.tokens.output = tokens;
+            call
+        };
+        let last_month = today - chrono::Days::new(3);
+        let previous_only = cost::build_report(&[background_call(last_month)], &prices, today);
+        assert!(missing_providers(&previous_only, &["codex"]).contains("codex"));
+        let november = ordinary(last_month, 40);
+        let december = ordinary(today, 100);
+        let background = background_call(today);
+        let mut report =
+            cost::build_report(&[november.clone(), background.clone()], &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        let fallback = cost::build_report(&[november.clone(), december.clone()], &prices, today)
+            .costs
+            .remove("codex")
+            .unwrap();
+        report.include_fallback("codex".into(), fallback);
+        let combined = &report.costs["codex"];
+        assert_eq!(combined.monthly_tokens, 107);
+        assert_eq!(
+            combined
+                .weekly_history
+                .iter()
+                .map(|d| d.tokens)
+                .sum::<u64>(),
+            147
+        );
+        let mixed = cost::build_report(&[november, background, december], &prices, today);
+        assert!(missing_providers(&mixed, &["codex"]).is_empty());
+        assert!((combined.weekly_usd - mixed.costs["codex"].weekly_usd).abs() < 1e-10);
+    }
+
+    #[test]
+    fn background_usage_alone_keeps_the_codex_fallback() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let event = background_call(today);
+        let mut ordinary = event.clone();
+        ordinary.openbot = false;
+        ordinary.session = Some("openbot:ordinary-rollout".into());
+        ordinary.tokens.output = 100;
+        let prices = cost::pricing::PriceTable::vendored();
+        let mixed = cost::build_report(&[event.clone(), ordinary.clone()], &prices, today);
+        assert!(missing_providers(&mixed, &["codex"]).is_empty());
+        let mut report = cost::build_report(&[event], &prices, today);
+        assert!(missing_providers(&report, &["codex"]).contains("codex"));
+        let mut fallback = cost::build_report(&[ordinary], &prices, today)
+            .costs
+            .remove("codex")
+            .unwrap();
+        fallback.session_usd = 1.25;
+        report.include_fallback("codex".into(), fallback);
+        let combined = &report.costs["codex"];
+        assert_eq!(combined.monthly_tokens, 107);
+        assert_eq!(combined.today_tokens, 107);
+        assert_eq!(combined.today_models[0].output_tokens, 107);
+        assert_eq!(combined.monthly_models.len(), 1);
+        assert_eq!(combined.monthly_models[0].tokens, 107);
+        assert_eq!(
+            combined.weekly_history.last().unwrap().by_model[0].tokens,
+            107
+        );
+        assert!((combined.monthly_usd - mixed.costs["codex"].monthly_usd).abs() < 1e-10);
+        assert_eq!(combined.session_usd, 1.25);
+        assert!(!report.recent.contains_key("codex"));
     }
 
     #[test]

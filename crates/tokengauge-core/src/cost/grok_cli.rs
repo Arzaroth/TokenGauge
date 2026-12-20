@@ -280,6 +280,7 @@ fn read_file(
                 at,
                 tokens,
                 key: Some(key),
+                openbot: false,
                 one_request: false,
                 service_tier: Default::default(),
                 session: Some(session.clone()),

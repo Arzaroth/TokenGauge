@@ -211,6 +211,75 @@ for your self-hosted model. The button appears when the command is available.
 
 Use your model manager to install, start, stop or share models.
 
+## OpenBot background calls
+
+OpenBot can run Codex workflows, finish checks and other background tasks
+without saving a Codex transcript. To include them, keep the existing Codex
+session directories and enable the optional export on **one** collector.
+This integration targets OpenBot 0.92.0.
+
+**Upgrade all fleet receivers before enabling the export.** Older versions
+drop the background marker the first time they cache Codex usage. Upgrading
+just before `--sync-adopt` cannot recover that marker. Back up the fleet
+store before downgrading.
+
+Use it only if the entire Codex history belongs to a single default account.
+OpenBot's usage records do not identify the account. The exporter refuses
+registered named Codex accounts, but cannot detect a removed account or a
+previous login. Leave it disabled if ownership is uncertain.
+
+Run the [exporter](scripts/export-openbot.py) on the OpenBot host as the
+owner of its data. Point it at the directory containing both the live
+`openbot.db` and OpenBot's account registry, if present. For example, on Linux
+
+```sh
+install -d -m 700 "$HOME/.local/state/openbot-usage"
+python3 scripts/export-openbot.py --default-codex-only \
+  "$HOME/.config/OpenBot" "$HOME/.local/state/openbot-usage"
+```
+
+Schedule the export every five minutes. Set `TOKENGAUGE_OPENBOT_USAGE` in
+the collector's environment to the absolute path of the resulting
+`openbot.jsonl`, then restart the collector with Codex enabled and
+`cost_source = "native"` or `"auto"`. For containers, mount only the export
+directory read-only in addition to the Codex transcript directories. Use
+the same UID for the export and collector. Mounting the directory lets the
+collector see atomic file replacements. Keep the database and credentials
+outside the collector.
+
+The file carries hashed identifiers, timestamps, model names and token
+counts. Ordinary chats and routines still come from transcripts. An export
+failure leaves the previous file intact. Run `--doctor` to check the export
+separately from ordinary transcripts. A missing or invalid file, one older
+than 15 minutes, or one dated more than a minute ahead of the collector
+marks the read incomplete. If only the export fails, TokenGauge keeps
+the recorded background usage and still prices ordinary Codex requests
+from their transcripts, including service tiers and long-context rates.
+
+TokenGauge keeps separate history for the two inputs. Unsetting the
+variable stops new imports and leaves previously recorded usage in history.
+With Codex sync enabled, encrypted fleet data marks background buckets
+separately so peers can restore exports without counting them twice.
+
+If older receivers cached these calls, defer adoption and export replay.
+Back up `tokengauge-fleet.json` beside the snapshot on each affected receiver
+and upgrade them all. Have the original collector publish a fresh contribution
+starting **at or before 00:00 UTC on the earliest affected date**. Compacted
+days sit at noon UTC, even when the first call was later. Increase
+`retention_days` under `[sync]` as needed and keep the whole date covered
+until **every affected receiver**, including offline devices, has pulled
+the repair. On each one, check the source's background buckets for
+`bg: true` and compare the affected UTC day totals with the collector.
+Restore the original retention setting only after all receivers agree.
+If the original history is unavailable, keep the histories separate and
+avoid replaying overlapping exports. See [fleet recovery](brain/features/fleet-sync.md#recovering-background-history).
+
+If only background calls are available this month in `auto` mode, TokenGauge
+still asks ccusage for ordinary usage. The rolling week counts prior-month
+days with native Codex transcripts only once. A combined estimate has no per-device
+breakdown because ccusage cannot attribute its totals to individual devices.
+Use the native reader with both transcript directories for fleet accounting.
+
 ## Mouse + keyboard
 
 ### Waybar mouse buttons
@@ -358,7 +427,10 @@ The design notes are in [brain/features/spend-history.md](brain/features/spend-h
 
 Two machines, one set of figures. Turn it on and the cost, token and burn rows
 cover the whole fleet, with a **TOKENS BY DEVICE** section showing where the
-spend came from.
+spend came from. When cache reads are present, Device shows two counts.
+The first includes all tokens. The second excludes cache reads, matching
+OpenBot's display convention. Compare the same period and last publication
+time. Prices include cache reads in both views.
 
 There is no service and no account. Each machine writes **one encrypted object
 that only it ever writes**, into storage you already have, and reads the others.

@@ -540,7 +540,12 @@ impl DayModelCost {
     /// read off a tooltip, and a day that touched a dozen models fits neither.
     pub fn top(mut models: Vec<DayModelCost>) -> Vec<DayModelCost> {
         models.retain(|m| m.tokens > 0);
-        models.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.model.cmp(&b.model)));
+        models.sort_by(|a, b| {
+            (a.model == OTHER_MODELS)
+                .cmp(&(b.model == OTHER_MODELS))
+                .then_with(|| b.tokens.cmp(&a.tokens))
+                .then_with(|| a.model.cmp(&b.model))
+        });
         if models.len() <= DAY_MODEL_ROWS {
             return models;
         }

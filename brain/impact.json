@@ -13,7 +13,8 @@
     "crates/tokengauge-core/tests/fixtures/tokengauge-codex-401.json"
   ],
   "brain/architecture/cost.md": [
-    "crates/tokengauge-core/src/cost/*.rs"
+    "crates/tokengauge-core/src/cost/*.rs",
+    "scripts/export-openbot.py"
   ],
   "brain/architecture/sync.md": [
     "crates/tokengauge-core/src/sync/*.rs"

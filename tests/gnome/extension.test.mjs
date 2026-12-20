@@ -235,6 +235,17 @@ test('every header button says what it does on hover', () => {
     }
 });
 
+test('device rows show the total and the count excluding cache reads', () => {
+    const {indicator} = enabled();
+    answer();
+    indicator._onScroll(new Clutter.Event({scroll: Clutter.ScrollDirection.DOWN}));
+    const box = open(indicator);
+    assert.ok(Harness.byStyle(box, 'tokengauge-section-note')
+        .some(l => l.text === 'Total / excluding cache reads'));
+    assert.ok(Harness.byStyle(box, 'tokengauge-cost-value')
+        .some(l => l.text.startsWith('2.1M / 500.0K')));
+});
+
 test('a provider with several credentials draws a group each, as the core titled them', () => {
     const {indicator} = enabled();
     answer();

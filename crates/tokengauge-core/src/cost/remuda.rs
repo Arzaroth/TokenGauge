@@ -64,6 +64,7 @@ pub fn merge_requests(
             at,
             tokens: request.tokens,
             key,
+            openbot: false,
             one_request: true,
             service_tier: Default::default(),
             session: None,

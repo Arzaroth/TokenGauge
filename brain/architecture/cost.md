@@ -30,6 +30,12 @@ assigning the collector's login to an OpenBot call. The [doctor check](../featur
 subtracts background tokens only when comparing with ccusage. A missing or malformed
 export adds a gap and contributes no partial rows. A valid export older than
 15 minutes or dated more than a minute ahead contributes its rows and a gap.
+When only OpenBot fails, [GapScope](../../crates/tokengauge-core/src/cost/mod.rs)
+keeps the warning and merges the read into history. The report uses the
+stored background buckets and rates ordinary calls from the live read,
+preserving request-level thresholds and service tiers. See
+`openbot_gaps_preserve_live_codex_pricing_and_saved_usage` in
+[fetch.rs](../../crates/tokengauge-core/src/fetch.rs) for both sync modes.
 The exporter converts timezone-aware timestamps to UTC RFC 3339 before
 replacement. The reader marks background events explicitly, independent of
 the session name. In auto mode, [build_report](../../crates/tokengauge-core/src/cost/mod.rs)

@@ -76,24 +76,32 @@ store after an upgrade cannot infer which calls came from the export.
 [Sync](../../crates/tokengauge-core/src/sync/run.rs) skips unchanged objects
 and `--sync-adopt` uses the saved slice without pulling first.
 
-1. Before adoption or replay, back up the receiver's
-   [fleet store](../../crates/tokengauge-core/src/sync/store.rs). Upgrade it.
-2. While the source still has marked history, let it publish a changed
-   contribution covering the entire affected period. Increase the source's
-   `retention_days` under `[sync]` if needed. The default publication spans
-   35 days and the store keeps up to 400. A wider publication also shares
-   more of the enabled providers' history with the fleet.
-3. After the receiver pulls, check the source device's buckets in
-   `tokengauge-fleet.json` for `bg: true` on the affected Codex usage.
-   Restore the original retention setting after verification. Adopt only
-   after the source retires. Do not use `--sync-forget` to refresh a cache.
-   It deletes the source object.
+1. Before adoption or replay, back up the
+   [fleet store](../../crates/tokengauge-core/src/sync/store.rs) on every
+   affected receiver and upgrade each one.
+2. Have the source publish fresh marked history starting at or before
+   **00:00 UTC on the earliest affected date**. A receiver can hold a
+   compacted day at noon UTC. A publication starting at 18:00 on that
+   date leaves the noon bucket and adds the evening call a second time.
+   Allow for the moving cutoff when increasing `retention_days` under
+   `[sync]`. Publications default to 35 days. The source keeps up to 400
+   days and may have less. A wider publication shares more history for
+   every enabled provider.
+3. Keep the whole interval available until **every affected receiver**
+   has pulled and verified the repair, including any that were offline.
+   Each new publication replaces the previous object. On each receiver,
+   check the source's background buckets in `tokengauge-fleet.json` for
+   `bg: true` and compare the source's Codex totals per affected UTC day
+   against its own store. A marked bucket alone cannot rule out a duplicate.
+   Only then restore normal retention. Adopt only after the source retires.
+   Avoid `--sync-forget` for recovery because it deletes the source object.
 4. If the source cannot supply the covered data, keep the devices separate.
    If adoption already happened, preserve the current store and recover
    from a known-good backup before replaying overlapping exports. An
    upgrade alone cannot separate an already merged total.
 
-See `a_fresh_openbot_publication_repairs_an_older_receivers_cache` and
+See `compacted_openbot_history_needs_a_full_day_on_each_receiver`,
+`a_fresh_openbot_publication_repairs_an_older_receivers_cache` and
 `adopted_openbot_history_is_replaced_on_restore` in
 [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 

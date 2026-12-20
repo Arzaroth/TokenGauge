@@ -252,21 +252,25 @@ counts. Ordinary chats and routines still come from transcripts. An export
 failure leaves the previous file intact. Run `--doctor` to check the export
 separately from ordinary transcripts. A missing or invalid file, one older
 than 15 minutes, or one dated more than a minute ahead of the collector
-marks the read incomplete.
+marks the read incomplete. If only the export fails, TokenGauge keeps
+the recorded background usage and still prices ordinary Codex requests
+from their transcripts, including service tiers and long-context rates.
 
 TokenGauge keeps separate history for the two inputs. Unsetting the
 variable stops new imports and leaves previously recorded usage in history.
 With Codex sync enabled, encrypted fleet data marks background buckets
 separately so peers can restore exports without counting them twice.
 
-If an older receiver already cached these calls, hold off on adoption and
-restoring the export there. Back up `tokengauge-fleet.json` beside the
-snapshot. Upgrade the receiver and have the original collector publish
-a fresh contribution covering every affected hour. If necessary, increase
-`[sync] retention_days` on the collector while it still has the marked
-history. After the receiver syncs, verify that the affected background
-buckets for that device have `bg: true` in the receiver's fleet store.
-An unchanged object or a shorter publication cannot fix older entries.
+If older receivers cached these calls, defer adoption and export replay.
+Back up `tokengauge-fleet.json` beside the snapshot on each affected receiver
+and upgrade them all. Have the original collector publish a fresh contribution
+starting **at or before 00:00 UTC on the earliest affected date**. Compacted
+days sit at noon UTC, even when the first call was later. Increase
+`retention_days` under `[sync]` as needed and keep the whole date covered
+until **every affected receiver**, including offline devices, has pulled
+the repair. On each one, check the source's background buckets for
+`bg: true` and compare the affected UTC day totals with the collector.
+Restore the original retention setting only after all receivers agree.
 If the original history is unavailable, keep the histories separate and
 avoid replaying overlapping exports. See [fleet recovery](brain/features/fleet-sync.md#recovering-background-history).
 

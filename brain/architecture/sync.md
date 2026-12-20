@@ -99,8 +99,11 @@ maintained on every fetch whether or not sync is on (the gate is in
   `codex:bg`. The Codex provider filter covers both. Only marked buckets
   add the flag to the [content hash](../../crates/tokengauge-core/src/sync/contribution.rs).
   Upgrade before the first pull. [Recovery](../features/fleet-sync.md#recovering-background-history)
-  requires a fresh publication spanning the affected hours because
-  `FleetStore::absorb` preserves older buckets.
+  requires a fresh publication with `coversFromHour` at or before midnight
+  UTC on the earliest affected date. `FleetStore::compact` puts a rolled-up
+  day at noon UTC and `FleetStore::absorb` preserves older buckets. Maintain
+  that coverage until every affected receiver has pulled and verified it.
+  See `compacted_openbot_history_needs_a_full_day_on_each_receiver`.
   See `adopted_openbot_history_is_replaced_on_restore` and
   `openbot_and_rollouts_have_independent_history` in
   [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
@@ -130,9 +133,13 @@ maintained on every fetch whether or not sync is on (the gate is in
   whole read recorded them, or past the hourly window), a read with gaps only
   fills a day the record holds nothing for, so a retry or a rolled-up day
   cannot double it. A missing hour keeps its record, new usage still lands,
-  and the report counts this device
-  from the record (`SyncOutcome.held`: `events` carries its buckets and
-  `native_costs` drops its own read of them, so nothing counts twice). The sync
+  and the report uses stored buckets for inputs in `SyncOutcome.held`.
+  [Refresh](../../crates/tokengauge-core/src/sync/run.rs) and
+  [merge_usage](../../crates/tokengauge-core/src/fetch.rs) apply the same
+  input filter. Gaps confined to Local or OpenBot hold just those inputs,
+  even when both fail together. Other transcript gaps hold all recorded
+  providers. See `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs). The sync
   status carries the error. `sync::backfill` merges a deep read with gaps the
   same way and leaves its marker off, deferring the next attempt an hour
   (`tokengauge-backfill-retry`, `statefiles::backfill_due`), so a lasting gap

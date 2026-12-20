@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   login in a private local file. Compatible Remuda versions can use it to
   detect a rejected access token before it expires.
 - Include OpenBot's background Codex calls with an optional, metadata-only
-  export for single-account installations. Upgrade fleet receivers before
+  export for single-account installations. An export failure preserves
+  request-level pricing for healthy transcripts. Upgrade fleet receivers before
   enabling the export so they keep the distinction during device adoption.
 - See monthly device totals with and without cache reads. Hover for exact
   counts where supported.

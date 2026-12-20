@@ -59,7 +59,9 @@ alone. When two 401s finish out of order, the writer checks the last timestamp
 it saw at the start of its fetch so a delayed result cannot roll back a newer
 observation. A lock timeout leaves an empty reset marker. The writer holding
 the lock or its successor advances the reset counter before accepting another
-interval. Snapshot rewrites and peer merges never publish evidence.
+interval. If the directory prevents deletion but the private file remains
+writable, the writer validates and empties the v1 record through the same
+open file handle. Snapshot rewrites and peer merges never publish evidence.
 
 Remuda checks that the current token matches and requires
 `first < last <= now`, a last response at most 30 minutes old and a span of at

@@ -18,7 +18,7 @@
 
 **Evidence** The maintainer reported a live usage rejection while the access token still had days to run. The reason for rejection is unknown. The loopback tests reproduce the observable status independently of its cause. See [credentials](../architecture/credentials.md).
 
-**History** On 2026-12-20 Codex reproduced four cases from PR #128 in `crates/tokengauge-core/src/codex/rejection_tests.rs`. Besides lock contention and mixed-case paths, a late PAT or key response could clear a newer login and a delayed 401 could look like a clock reversal. Compare the credential source and the last timestamp seen at request start to preserve concurrent results.
+**History** On 2026-12-20 Codex reproduced five cases from PR #128 in `crates/tokengauge-core/src/codex/rejection_tests.rs`. Besides lock contention and mixed-case paths, a late PAT or key response could clear a newer login and a delayed 401 could look like a clock reversal. Compare the credential source and the last timestamp seen at request start to preserve concurrent results. A directory that lost write access also left readable evidence after a success. If removal fails, empty a verified v1 record on its checked writable handle. The tests cover this failure and protect unrelated contents and linked files.
 
 **Revisit** Coordinate any format, token source or time-boundary change with Remuda.
 

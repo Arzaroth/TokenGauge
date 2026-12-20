@@ -544,16 +544,10 @@ fn merge_usage(
     config: &TokenGaugeConfig,
     read: &mut cost::TranscriptRead,
 ) -> (sync::FleetStore, sync::SyncStatus) {
-    let outcome = sync::refresh_scoped(
-        config,
-        &read.events,
-        read.since,
-        &read.gaps,
-        read.local_only_gaps,
-    );
+    let outcome =
+        sync::refresh_scoped(config, &read.events, read.since, &read.gaps, read.gap_scope);
     outcome.left_out.drop_from(&mut read.events);
-    read.events
-        .retain(|event| !outcome.held.contains(&event.provider));
+    read.events.retain(|event| !event.held_by(&outcome.held));
     read.events.extend(outcome.events);
     (outcome.store, outcome.status)
 }

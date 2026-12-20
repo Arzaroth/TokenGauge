@@ -1069,11 +1069,11 @@ impl FleetStore {
     /// start of an hour, and there is no reason to make the local session
     /// figure coarser than it already is. A local bucket the read does not
     /// cover, adopted or rotated away, is counted from here.
-    pub fn synthetic_events(
+    pub fn synthetic_events<'a>(
         &self,
         local_id: &str,
         local_from: Hour,
-        local_events: &[UsageEvent],
+        local_events: impl IntoIterator<Item = &'a UsageEvent>,
     ) -> Vec<UsageEvent> {
         let dropped = self.dropped_days();
         let floors = read_floors(local_from, local_events);
@@ -1240,7 +1240,10 @@ impl FleetStore {
                 slice
                     .buckets
                     .iter()
-                    .filter(|bucket| providers.contains(&bucket.provider.as_str()))
+                    .filter(|bucket| {
+                        providers.contains(&bucket.provider.as_str())
+                            || providers.contains(&bucket.input_key())
+                    })
                     .filter_map(|bucket| bucket_event(bucket, offset))
                     .collect()
             })
@@ -1618,7 +1621,10 @@ fn wire_provider(input: &str) -> &str {
     }
 }
 
-fn read_floors(floor: Hour, events: &[UsageEvent]) -> BTreeMap<&'static str, Hour> {
+fn read_floors<'a>(
+    floor: Hour,
+    events: impl IntoIterator<Item = &'a UsageEvent>,
+) -> BTreeMap<&'static str, Hour> {
     let mut floors: BTreeMap<&'static str, Hour> = BTreeMap::new();
     for event in events {
         let at = Hour::containing(event.at).max(floor);
@@ -2619,7 +2625,7 @@ mod tests {
             &[cloud, local],
             now.date_naive().pred_opt().unwrap(),
             &[root.join("pi")],
-            true,
+            crate::cost::GapScope::Local,
         );
         assert_eq!(outcome.held, ["local"]);
         assert_eq!(outcome.events.len(), 1);

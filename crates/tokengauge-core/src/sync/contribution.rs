@@ -118,6 +118,10 @@ pub struct Bucket {
 pub(super) const OPENBOT_INPUT: &str = "codex:bg";
 
 impl UsageEvent {
+    pub(crate) fn held_by(&self, held: &[&str]) -> bool {
+        held.contains(&self.provider) || held.contains(&self.input_key())
+    }
+
     pub(super) fn input_key(&self) -> &'static str {
         if self.openbot {
             OPENBOT_INPUT

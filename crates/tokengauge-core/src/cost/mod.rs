@@ -238,6 +238,15 @@ pub fn fetch_native(
     )
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub enum GapScope {
+    #[default]
+    All,
+    Local,
+    OpenBot,
+    LocalAndOpenBot,
+}
+
 /// What one read of the transcripts found.
 #[derive(Debug, Default)]
 pub struct TranscriptRead {
@@ -252,7 +261,7 @@ pub struct TranscriptRead {
     pub gaps: Vec<PathBuf>,
     pub openbot_complete: Option<bool>,
     pub local_incomplete: bool,
-    pub local_only_gaps: bool,
+    pub gap_scope: GapScope,
     pub ccusage_overlap: HashSet<&'static str>,
 }
 
@@ -274,8 +283,14 @@ impl TranscriptRead {
                     .iter()
                     .filter_map(|e| crate::ccusage::model_to_provider(&e.model)),
             );
-            self.local_only_gaps = previous == 0 && !self.gaps.is_empty();
-            self.local_incomplete |= self.gaps.len() > previous;
+            if self.gaps.len() > previous {
+                self.local_incomplete = true;
+                self.gap_scope = match self.gap_scope {
+                    GapScope::OpenBot => GapScope::LocalAndOpenBot,
+                    _ if previous == 0 => GapScope::Local,
+                    scope => scope,
+                };
+            }
         } else {
             self.events.retain(|event| event.provider != "local");
             self.local_incomplete = false;
@@ -496,9 +511,13 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
     }
+    let mut gap_scope = GapScope::All;
     let openbot_complete = roots.openbot.as_ref().map(|path| {
         let complete = openbot::read(path, since, &mut firsts, &mut events).is_ok();
         if !complete {
+            if gaps.is_empty() {
+                gap_scope = GapScope::OpenBot;
+            }
             gaps.push(path.clone());
         }
         complete
@@ -511,6 +530,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         since,
         gaps,
         openbot_complete,
+        gap_scope,
         local_incomplete,
         ..Default::default()
     }

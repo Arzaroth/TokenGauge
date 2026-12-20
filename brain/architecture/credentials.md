@@ -51,9 +51,12 @@ The sibling `tokengauge-codex-401.json` has four fields in
   advances the last time. A gap over 30 minutes or a backwards clock starts
   a fresh interval.
 
-TokenGauge checks the live token again before publishing. A login change,
-missing login, successful response or other live outcome invalidates prior
-evidence. Stored fetches leave it alone. PAT, API key and refresh responses
+TokenGauge checks the live token immediately before and after the atomic
+replacement while holding the writer lock. It also compares the login
+file's modification times when available. A change during replacement
+invalidates the record even if the original token has already returned.
+A login change, missing login, successful response or other live outcome
+invalidates prior evidence. Stored fetches leave it alone. PAT, API key and refresh responses
 cannot establish it. A late PAT or key response leaves a newer OAuth login
 alone. When two 401s finish out of order, the writer checks the last timestamp
 it saw at the start of its fetch so a delayed result cannot roll back a newer

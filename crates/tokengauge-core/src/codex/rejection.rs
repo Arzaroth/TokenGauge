@@ -115,8 +115,18 @@ fn lock(path: &Path) -> io::Result<(File, u64)> {
     Ok((file, generation))
 }
 
+fn discard_evidence(path: &Path) {
+    if let Err(error) = fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+        && let Ok(file) = private_file(path, File::options().write(true))
+        && Evidence::decode(&file).is_some()
+    {
+        let _ = file.set_len(0);
+    }
+}
+
 fn invalidate(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64> {
-    let _ = fs::remove_file(path);
+    discard_evidence(path);
     let next = generation.wrapping_add(1);
     guard.rewind()?;
     guard.write_all(&next.to_le_bytes())?;
@@ -130,7 +140,7 @@ fn defer_reset(path: &Path) {
         &path.with_extension("reset"),
         File::options().write(true).create(true),
     );
-    let _ = fs::remove_file(path);
+    discard_evidence(path);
 }
 
 fn consume_reset(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64> {
@@ -228,7 +238,7 @@ impl<'a> Observation<'a> {
             Evidence::read(&self.path).filter(|e| Some(&e.access_token_sha256) == current.as_ref());
         if requested && sent != current.as_deref() {
             if prior.is_none() {
-                let _ = fs::remove_file(&self.path);
+                discard_evidence(&self.path);
             }
             return Ok(());
         }
@@ -266,7 +276,7 @@ impl<'a> Observation<'a> {
             return Ok(());
         }
         if current_digest(self.auth).as_ref() != Some(&evidence.access_token_sha256) {
-            let _ = fs::remove_file(&self.path);
+            discard_evidence(&self.path);
             return Ok(());
         }
         temp.persist(&self.path)?;

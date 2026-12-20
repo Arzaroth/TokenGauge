@@ -72,6 +72,14 @@ fn read_json<T: serde::de::DeserializeOwned>(file: impl Read, limit: u64) -> Opt
 }
 
 fn current_digest(path: &Path) -> Option<String> {
+    current_login(path).map(|login| login.digest)
+}
+
+struct LiveLogin {
+    digest: String,
+}
+
+fn current_login(path: &Path) -> Option<LiveLogin> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -85,7 +93,9 @@ fn current_digest(path: &Path) -> Option<String> {
     }
     let auth: AuthFile = read_json(file, 1024 * 1024)?;
     let token = auth.tokens?.access_token;
-    (!token.trim().is_empty()).then(|| digest(token.as_bytes()))
+    (!token.trim().is_empty()).then(|| LiveLogin {
+        digest: digest(token.as_bytes()),
+    })
 }
 
 // A reset advances the counter even with no evidence on disk. A request
@@ -295,8 +305,10 @@ impl<'a> Observation<'a> {
         let sent = cred
             .filter(|c| c.source == "oauth" && !c.tokens.access_token.trim().is_empty())
             .map(|c| digest(c.tokens.access_token.as_bytes()));
-        if let Err(error) = self.update(cred.is_some(), sent.as_deref(), rejected)
-            && (cred.is_none() || sent == current_digest(self.auth))
+        if let Err(error) = self.update(cred.is_some(), sent.as_deref(), rejected, |temp| {
+            temp.persist(&self.path)?;
+            Ok(())
+        }) && (cred.is_none() || sent == current_digest(self.auth))
         {
             let preserve = sent
                 .as_deref()
@@ -305,7 +317,13 @@ impl<'a> Observation<'a> {
         }
     }
 
-    fn update(&self, requested: bool, sent: Option<&str>, rejected: Option<i64>) -> io::Result<()> {
+    pub(super) fn update(
+        &self,
+        requested: bool,
+        sent: Option<&str>,
+        rejected: Option<i64>,
+        persist: impl FnOnce(tempfile::NamedTempFile) -> io::Result<()>,
+    ) -> io::Result<()> {
         let (mut guard, generation) = lock(&self.path)?;
         let current = current_digest(self.auth);
         let stored = Evidence::read(&self.path);
@@ -358,7 +376,7 @@ impl<'a> Observation<'a> {
             discard_evidence(&self.path)?;
             return Ok(());
         }
-        temp.persist(&self.path)?;
+        persist(temp)?;
         consume_reset(&self.path, &mut guard, generation)?;
         Ok(())
     }

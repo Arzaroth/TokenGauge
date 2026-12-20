@@ -10,10 +10,22 @@ knowing every file the version lives in and what CI does with the tag.
 
 ## 1. Pre-flight
 
-- Leave the main checkout untouched. Use a clean Worktrunk release branch based on the latest `origin/master`.
-- Tree clean, up to date with `origin/master`. Every PR meant for this release
-  is merged (`gh pr list -R Arzaroth/TokenGauge`). Always pass
-  `-R Arzaroth/TokenGauge`: `gh` otherwise resolves to the `upstream` fork.
+Confirm every PR intended for this release has merged. Check
+`gh pr list -R Arzaroth/TokenGauge` and always pass `-R Arzaroth/TokenGauge`
+because the default can resolve to the upstream fork.
+
+Leave the main checkout untouched. Choose a new release branch name,
+fetch the current base and tags, then create the Worktrunk worktree.
+
+```bash
+git fetch --tags origin master || exit 1
+wt switch --create release/prepare --base origin/master || exit 1
+```
+
+Continue in the new worktree. Before selecting the version, confirm
+`git status --porcelain` is empty and `git rev-parse HEAD` matches
+`git rev-parse origin/master`.
+
 - Commits are authored as `lekva+github@arzaroth.com`; check
   `git config user.email` in the worktree before committing.
 - Previous version: `git describe --tags --abbrev=0` (tags are `vX.Y.Z`).
@@ -102,10 +114,16 @@ BASE_REF=origin/master mise run gate || exit 1
 Use babysit-pr to push the release branch to origin and open a ready PR
 on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
 Integrate under AGENTS.md and verify the resulting master on both hosts.
-Check the integrated version and changelog and set `integrated_sha` to that exact commit.
+Check the integrated version and changelog. Set `integrated_sha` to the
+full squash commit ID verified on both hosts. Fetch the integration and
+confirm it belongs to master before tagging that exact commit.
 
 ```bash
-git tag -a vx.y.z "${integrated_sha:?verify the merged release commit first}" -m vx.y.z || exit 1
+git fetch origin master || exit 1
+commit=$(git rev-parse --verify --end-of-options "${integrated_sha:?verify the merged release commit first}^{commit}") || exit 1
+test "$commit" = "$integrated_sha" || exit 1
+git merge-base --is-ancestor "$commit" FETCH_HEAD || exit 1
+git tag -a vx.y.z "$commit" -m vx.y.z || exit 1
 git push origin vx.y.z
 ```
 

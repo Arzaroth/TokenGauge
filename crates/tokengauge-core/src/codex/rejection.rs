@@ -21,13 +21,16 @@ struct Evidence {
 
 impl Evidence {
     fn read(path: &Path) -> Option<Self> {
-        read_json::<Self>(private_file(path, false).ok()?, 1024).filter(|e| e.version == 1)
+        Self::decode(&private_file(path, &mut File::options()).ok()?)
+    }
+
+    fn decode(file: &File) -> Option<Self> {
+        read_json::<Self>(file, 1024).filter(|e| e.version == 1)
     }
 }
 
-fn private_file(path: &Path, create: bool) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(create).create(create);
+fn private_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+    options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -59,7 +62,7 @@ fn private_file(path: &Path, create: bool) -> io::Result<File> {
     Ok(file)
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(file: File, limit: u64) -> Option<T> {
+fn read_json<T: serde::de::DeserializeOwned>(file: impl Read, limit: u64) -> Option<T> {
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > limit {
@@ -88,7 +91,10 @@ fn current_digest(path: &Path) -> Option<String> {
 // A reset advances the counter even with no evidence on disk. A request
 // spanning that reset cannot recreate the interval. Never lock across HTTP.
 fn lock(path: &Path) -> io::Result<(File, u64)> {
-    let mut file = private_file(&path.with_extension("lock"), true)?;
+    let mut file = private_file(
+        &path.with_extension("lock"),
+        File::options().write(true).create(true),
+    )?;
     let start = Instant::now();
     loop {
         match file.try_lock() {
@@ -120,7 +126,10 @@ fn invalidate(path: &Path, guard: &mut File, generation: u64) -> io::Result<u64>
 // A timed-out writer cannot update the locked counter. Leave a reset for
 // the lock holder or its successor, even when there is no evidence yet.
 fn defer_reset(path: &Path) {
-    let _ = private_file(&path.with_extension("reset"), true);
+    let _ = private_file(
+        &path.with_extension("reset"),
+        File::options().write(true).create(true),
+    );
     let _ = fs::remove_file(path);
 }
 

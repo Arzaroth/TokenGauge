@@ -115,7 +115,7 @@ fn lock(path: &Path) -> io::Result<(File, u64)> {
     Ok((file, generation))
 }
 
-fn writable_evidence(path: &Path) -> Option<File> {
+fn evidence_for_reset(path: &Path) -> Option<File> {
     let file = private_file(path, File::options().write(true)).ok()?;
     Evidence::decode(&file)?;
     Some(file)
@@ -125,7 +125,7 @@ fn discard_evidence(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => writable_evidence(path).ok_or(e)?.set_len(0),
+        Err(e) => evidence_for_reset(path).ok_or(e)?.set_len(0),
     }
 }
 
@@ -179,7 +179,7 @@ fn reset_marker(path: &Path) -> io::Result<(File, bool)> {
 
 // Outside the lock only the file opened before signalling belongs to this reset.
 pub(super) fn signal_reset(path: &Path) -> Option<File> {
-    let prior = writable_evidence(path);
+    let prior = evidence_for_reset(path);
     if let Ok((mut marker, _)) = reset_marker(path) {
         let _ = marker.write_all(b"1");
     }

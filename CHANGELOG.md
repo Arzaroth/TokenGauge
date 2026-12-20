@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TokenGauge records repeated HTTP 401 responses for the active Codex OAuth
   login in a private local file. Compatible Remuda versions can use it to
   detect a rejected access token before it expires.
+- Include OpenBot's background Codex calls with an optional, metadata-only
+  export for single-account installations.
+- See monthly device totals with and without cache reads. Hover for exact
+  counts where supported.
 
 ## [0.67.2] - 2026-12-20
 

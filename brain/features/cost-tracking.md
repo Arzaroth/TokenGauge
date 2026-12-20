@@ -29,6 +29,12 @@ rated against LiteLLM's prices. Mechanism (readers, traps, pricing, ccusage):
 (`auto` / `native` / `ccusage`), `ccusage_timeout_secs` (also the price-refresh
 timeout).
 
+For a single default Codex account, [OpenBot background calls](../../README.md#openbot-background-calls)
+can supplement regular transcripts. Set `TOKENGAUGE_OPENBOT_USAGE` to the private
+export file in the collector's environment. Compare OpenBot's displayed count
+with Device's second value for the same dates and publication time. Both cost
+estimates include cache reads.
+
 ## Known gaps
 
 - Transcripts carry no credential, so spend is split by login only from what
@@ -43,6 +49,8 @@ timeout).
   `UsageEvent` carries no project.
 
 ## Sources
+
+- [OpenBot reader and tests](../../crates/tokengauge-core/src/cost/openbot.rs) and [host exporter](../../scripts/export-openbot.py)
 
 - [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`build_report`, `anchor_burn_rates`), [`crates/tokengauge-core/src/cost/pricing.rs`](../../crates/tokengauge-core/src/cost/pricing.rs)
 - [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`cost`, `tokens_by_*` sections)

@@ -14,9 +14,22 @@ are read, not shelled out for"). User-facing figures:
 | --- | --- |
 | `claude_code.rs` | `~/.claude/projects` (through `claude_config_dir()`) |
 | `codex_cli.rs` | `~/.codex/sessions` and `~/.codex/archived_sessions`, `.jsonl` and `.jsonl.zst` |
+| `openbot.rs` | Optional `TOKENGAUGE_OPENBOT_USAGE` file for background Codex calls |
 | `kimi_cli.rs` | `~/.kimi-code/sessions/**/wire.jsonl` and `~/.kimi/sessions` (`KIMI_DATA_DIR` overrides) |
 | `grok_cli.rs` | `~/.grok/sessions/**/updates.jsonl` |
 | `local.rs` | Pi sessions under `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and OpenCode's read-only SQLite `message` and `session_message` tables |
+
+The [OpenBot exporter](../../scripts/export-openbot.py) reads the live database
+in read-only mode on the OpenBot host. It selects only Codex workflow, finish
+check, thread title, memory review, follow-up, web search and voice summary
+sessions with UUIDs. Routine and ordinary sessions stay with the rollout reader.
+The JSONL file contains disjoint token counts, model, event time and hashes of
+the session and composite record key. Each record is a delta. Cache creation
+uses the standard write rate. The reader runs after remuda attribution to avoid
+assigning the collector's login to an OpenBot call. A missing or malformed
+export adds a gap and contributes no partial rows. A valid export older than
+15 minutes contributes its rows and a gap. See
+[DEC-20261220-2ef0f1](../decisions/DEC-20261220-2ef0f1-openbot-usage.md).
 
 The live read, diagnostics and history backfill apply `TranscriptRead::with_local`.
 When enabled it adds Pi and OpenCode events, deduplicating copied Pi messages
@@ -193,6 +206,8 @@ own fetch duration. Peak RSS includes file-backed pages. The longest JSON
 record, the decoder window, billed events and fleet data still take space.
 
 ## Sources
+
+- [OpenBot reader and regression tests](../../crates/tokengauge-core/src/cost/openbot.rs) cover the exporter with SQLite, transcript coexistence, duplicates, account refusal and incomplete reads.
 
 - `crates/tokengauge-core/src/cost/{mod,jsonl,pricing,claude_code,codex_cli,kimi_cli,grok_cli,remuda}.rs` (`TranscriptRead`, `UsageEvent.one_request`, `UsageEvent.service_tier`, `ModelPrice::cost_of_request`, `ModelPrice::at_tier`, `PriceTable::or_vendored`, `mark_starts`)
 - [`crates/tokengauge-core/src/cost/prices.json`](../../crates/tokengauge-core/src/cost/prices.json), [`crates/tokengauge-core/src/cost/price-archive.json`](../../crates/tokengauge-core/src/cost/price-archive.json)

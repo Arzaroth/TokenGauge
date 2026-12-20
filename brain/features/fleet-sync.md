@@ -46,8 +46,10 @@ with no frontend code:
   it ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)),
   which each bucket carries through sync and `--usage-json` reports.
 - `tokens_by_device` (`Bars`, month-to-date to match `tokens_by_model`): a row per
-  device, tokens as value, money in the badge, share as the bar, relative age in
-  the suffix when behind. Appears as soon as sync is on, even with one device
+  device, total tokens as the bar, cost and relative age in the suffix.
+  If any device has cache reads, the value shows total tokens followed by
+  tokens excluding reads. The tooltip also gives the exact cache count.
+  Appears as soon as sync is on, even with one device
   ("waiting for another device"). Presence is the indicator.
 - **Error-first**: the COST section ends with a `Sync` row (device count, a
   headline badge, the detail as suffix and tooltip, from `SyncNote`) that leads

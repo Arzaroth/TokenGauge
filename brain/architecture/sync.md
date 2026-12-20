@@ -63,6 +63,12 @@ peer that reads one with them keeps its tokens and drops the split
   never billed at a long-context tier; see [cost.md](cost.md#pricing)).
   `build_report` needs no changes: the peer set is one more reader.
 
+`FleetStore::device_totals` adds the token categories after the provider,
+model, date and duplicate filters. `DeviceCost.cacheReadTokens` is optional in
+the snapshot for older clients. The fleet wire already carries cache reads.
+See [device totals and their tests](../../crates/tokengauge-core/src/sync/fleet.rs)
+and [DEC-20261220-4e5b07](../decisions/DEC-20261220-4e5b07-device-cache-reads.md).
+
 ## The fleet store is the durable record
 
 A contribution cannot be regenerated from transcripts, because

@@ -1604,7 +1604,7 @@ mod tests {
         fs::write(
             &file,
             serde_json::json!([
-                row("account", 1, "Pro"),
+                row("account", 2, "Pro"),
                 row("else", 1, "Free"),
                 row("account", 3, "Max"),
                 row("account", 5, "future")

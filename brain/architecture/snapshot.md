@@ -37,7 +37,9 @@ The live Codex fetch replaces its evidence atomically (0600 on Unix).
 The file stays outside the snapshot, revision notifications, logs, renderers
 and fleet sync. Failure to publish leaves the usage result unchanged.
 An empty evidence file means the writer invalidated a record it could
-not delete. Readers treat it as missing.
+not delete. Readers treat it as missing. On Unix the writer can also revoke
+read access to an undeletable 0400 record. The next publication creates
+fresh evidence with mode 0600.
 If the configured snapshot name matches any of the three reserved names,
 ignoring ASCII case, the fetch skips rejection tracking to protect the snapshot.
 The first writer creates the reset file only if absent. An unrelated file at that

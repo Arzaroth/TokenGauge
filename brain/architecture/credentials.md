@@ -58,7 +58,9 @@ cannot establish it. A late PAT or key response leaves a newer OAuth login
 alone. When two 401s finish out of order, the writer checks the last timestamp
 it saw at the start of its fetch so a delayed result cannot roll back a newer
 observation. A writer that times out while recording another OAuth 401
-skips that observation and leaves the existing interval intact.
+skips that observation. Only evidence for the same live token survives.
+A different token ends the interval even if the request times out while
+taking the lock at the start, at completion or both.
 
 Writers prepare a private, versioned marker before publishing evidence.
 They can then signal a reset on lock timeout even when the directory no
@@ -71,8 +73,10 @@ at that path prevents publication and leaves ordinary usage available.
 If the directory prevents deletion but the evidence file remains writable,
 the writer validates and empties the v1 record through the same open handle.
 A writer without the lock can empty only the record it opened before
-signalling. If neither operation is possible, an existing record can remain
-readable. A pending reset prevents its reuse when permissions recover.
+signalling. On Unix, if deletion and truncation fail for a verified private
+0400 record, the writer removes owner read access through that same handle.
+A pending reset forces cleanup before reuse. If the filesystem denies even
+permission changes, the old record can remain readable until cleanup or expiry.
 Snapshot rewrites and peer merges never publish evidence.
 
 Remuda checks that the current token matches and requires

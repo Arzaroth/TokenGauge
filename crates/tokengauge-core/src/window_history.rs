@@ -59,7 +59,15 @@ pub struct Plan {
 
 fn add_plans(plans: &mut Vec<Plan>, extra: impl IntoIterator<Item = Plan>) {
     plans.extend(extra);
-    plans.sort_by_key(|p| p.at);
+    plans.sort_by(|a, b| {
+        a.at.cmp(&b.at)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| {
+                a.weight
+                    .partial_cmp(&b.weight)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
     plans.dedup();
     let mut compact: Vec<Plan> = Vec::new();
     for plan in plans.drain(..) {
@@ -250,17 +258,23 @@ impl Backfill {
         provider: &str,
         digest: Option<&str>,
         window: &str,
-        reset: DateTime<Utc>,
-        opened: i64,
+        (reset, minutes): (DateTime<Utc>, u32),
+        opened: Option<DateTime<Utc>>,
         seen: i64,
     ) -> bool {
+        let due = reset
+            .timestamp_millis()
+            .saturating_sub(i64::from(minutes) * 60_000);
         self.provider == provider
             && !self.account_digest.is_empty()
             && Some(self.account_digest.as_str()) == digest
             && self.window == window
             && self.resets_at == reset
             && !self.plan.name.trim().is_empty()
-            && (opened..=seen).contains(&self.plan.at)
+            && self.plan.at <= seen
+            && self.plan.at >= due
+            && opened
+                .is_none_or(|t| t.timestamp_millis() <= due || self.plan.at > t.timestamp_millis())
     }
 }
 
@@ -278,8 +292,8 @@ impl WindowHistory {
                     &c.provider,
                     c.account_digest.as_deref(),
                     &c.window,
-                    c.resets_at,
-                    c.opened_at.timestamp_millis(),
+                    (c.resets_at, c.window_minutes),
+                    Some(c.opened_at),
                     c.seen_at.timestamp_millis(),
                 ) {
                     add_plans(&mut c.plans, [row.plan.clone()]);
@@ -289,15 +303,12 @@ impl WindowHistory {
                 let Some(&(seen, _)) = t.samples.last() else {
                     continue;
                 };
-                let opened = t.opened_at.unwrap_or_else(|| {
-                    t.resets_at - chrono::Duration::minutes(i64::from(t.window_minutes))
-                });
                 if row.matches(
                     &t.provider,
                     t.account_digest.as_deref(),
                     &t.window,
-                    t.resets_at,
-                    opened.timestamp_millis(),
+                    (t.resets_at, t.window_minutes),
+                    t.opened_at,
                     seen,
                 ) {
                     add_plans(&mut t.plans, [row.plan.clone()]);

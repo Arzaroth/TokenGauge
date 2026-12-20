@@ -39,6 +39,13 @@ impl super::NativeCostReport {
             add_models(&mut background.monthly_models, cost.monthly_models);
             for day in &mut background.weekly_history {
                 day.by_device.clear();
+                if day
+                    .date
+                    .parse::<NaiveDate>()
+                    .is_ok_and(|date| self.codex_ordinary_days.contains(&date))
+                {
+                    continue;
+                }
                 if let Some(other) = cost.weekly_history.iter().find(|d| d.date == day.date) {
                     day.usd += other.usd;
                     day.tokens += other.tokens;

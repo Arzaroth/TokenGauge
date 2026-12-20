@@ -200,6 +200,7 @@ pub struct NativeCostReport {
     pub unpriced: Vec<String>,
     pub events: usize,
     pub codex_background_only: bool,
+    pub codex_ordinary_days: HashSet<NaiveDate>,
     pub local_incomplete: bool,
     pub ccusage_overlap: HashSet<&'static str>,
     /// What the last fleet-sync cycle did, when sync is on.
@@ -673,13 +674,28 @@ pub fn build_report(
     for series in recent.values_mut() {
         series.sort_by_key(|e| e.at);
     }
+    let window = window_start(today)..=today;
+    let codex = events
+        .iter()
+        .filter(|e| e.provider == "codex" && window.contains(&e.date));
+    let latest_background = codex.clone().filter(|e| e.openbot).map(|e| e.date).max();
+    let mut codex_ordinary_days = HashSet::new();
+    let codex_background_only = latest_background.is_some_and(|last| {
+        for event in codex.filter(|e| !e.openbot) {
+            if event.date >= month_start {
+                return false;
+            }
+            codex_ordinary_days.insert(event.date);
+        }
+        last >= month_start || codex_ordinary_days.is_empty()
+    });
     NativeCostReport {
         costs,
         recent,
         unpriced,
         events: events.len(),
-        codex_background_only: events.iter().any(|e| e.openbot)
-            && !events.iter().any(|e| e.provider == "codex" && !e.openbot),
+        codex_background_only,
+        codex_ordinary_days,
         local_incomplete: false,
         ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),

@@ -6,6 +6,8 @@ use std::time::Duration;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 
+use crate::{CostInfo, DayModelCost, ModelCost};
+
 use super::{
     Firsts, Source, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl, pricing::ServiceTier,
 };
@@ -31,6 +33,67 @@ impl super::TranscriptRead {
             .map(|event| event.tokens.total())
             .sum()
     }
+}
+
+impl super::NativeCostReport {
+    pub(crate) fn include_fallback(&mut self, provider: String, mut cost: CostInfo) {
+        if provider == "codex"
+            && self.codex_background_only
+            && let Some(mut background) = self.costs.remove(&provider)
+        {
+            background.today_usd += cost.today_usd;
+            background.today_tokens += cost.today_tokens;
+            background.monthly_usd += cost.monthly_usd;
+            background.monthly_tokens += cost.monthly_tokens;
+            add_models(&mut background.today_models, cost.today_models);
+            add_models(&mut background.monthly_models, cost.monthly_models);
+            for day in &mut background.weekly_history {
+                day.by_device.clear();
+                if let Some(other) = cost.weekly_history.iter().find(|d| d.date == day.date) {
+                    day.usd += other.usd;
+                    day.tokens += other.tokens;
+                    for model in &other.by_model {
+                        if let Some(row) = day.by_model.iter_mut().find(|m| m.model == model.model)
+                        {
+                            row.usd += model.usd;
+                            row.tokens += model.tokens;
+                        } else {
+                            day.by_model.push(model.clone());
+                        }
+                    }
+                    day.by_model = DayModelCost::top(std::mem::take(&mut day.by_model));
+                }
+            }
+            background.weekly_cost_history =
+                background.weekly_history.iter().map(|d| d.usd).collect();
+            background.weekly_usd = background.weekly_cost_history.iter().sum();
+            background.by_device.clear();
+            background.burn_rate = cost.burn_rate;
+            background.session_usd = cost.session_usd;
+            self.recent.remove(&provider);
+            cost = background;
+        }
+        self.costs.insert(provider, cost);
+    }
+}
+
+fn add_models(rows: &mut Vec<ModelCost>, models: Vec<ModelCost>) {
+    for row in rows.iter_mut() {
+        row.by_device.clear();
+    }
+    for model in models {
+        if let Some(row) = rows.iter_mut().find(|m| m.model == model.model) {
+            row.usd += model.usd;
+            row.tokens += model.tokens;
+            row.input_tokens += model.input_tokens;
+            row.output_tokens += model.output_tokens;
+            row.cache_read_tokens += model.cache_read_tokens;
+            row.cache_creation_tokens += model.cache_creation_tokens;
+        } else {
+            rows.push(model);
+        }
+    }
+    rows.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.model.cmp(&b.model)));
 }
 
 #[derive(Deserialize)]

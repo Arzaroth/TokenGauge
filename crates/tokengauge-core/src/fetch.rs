@@ -485,7 +485,7 @@ pub fn fetch_costs(config: &TokenGaugeConfig, enabled: &[&str]) -> NativeCostRep
             // common Claude/Codex machine never spawns it at all.
             for (provider, cost) in fetch_ccusage_costs(timeout) {
                 if missing.contains(&provider) {
-                    report.costs.insert(provider, cost);
+                    report.include_fallback(provider, cost);
                 }
             }
             report
@@ -612,7 +612,7 @@ fn missing_providers(report: &NativeCostReport, enabled: &[&str]) -> HashSet<Str
         .filter(|p| {
             p != "local"
                 && !report.ccusage_overlap.contains(p.as_str())
-                && !report.costs.contains_key(p)
+                && (!report.costs.contains_key(p) || (p == "codex" && report.codex_background_only))
         })
         .collect()
 }

@@ -198,6 +198,7 @@ pub struct NativeCostReport {
     /// `--doctor`: an unpriced model must read as a gap, never as $0 spent.
     pub unpriced: Vec<String>,
     pub events: usize,
+    pub codex_background_only: bool,
     pub local_incomplete: bool,
     pub ccusage_overlap: HashSet<&'static str>,
     /// What the last fleet-sync cycle did, when sync is on.
@@ -676,6 +677,10 @@ pub fn build_report(
         recent,
         unpriced,
         events: events.len(),
+        codex_background_only: events.iter().any(UsageEvent::is_openbot)
+            && !events
+                .iter()
+                .any(|e| e.provider == "codex" && !e.is_openbot()),
         local_incomplete: false,
         ccusage_overlap: HashSet::new(),
         sync: crate::sync::SyncStatus::default(),

@@ -43,7 +43,10 @@ def records(db):
             continue
         tokens = json.loads(raw)
         counts = [tokens[key] for key in COUNTERS]
-        timestamp = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", at):
+            timestamp = datetime.strptime(at, "%Y%m%dT%H%M%S%z")
+        else:
+            timestamp = datetime.fromisoformat(at.replace("Z", "+00:00"))
         if (not all(type(n) is int and 0 <= n < 2**32 for n in counts)
                 or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", model)
                 or timestamp.tzinfo is None):

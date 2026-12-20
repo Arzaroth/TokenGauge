@@ -1526,6 +1526,92 @@ mod tests {
     }
 
     #[test]
+    fn plans_follow_fresh_readings_and_resets() {
+        let m = Machine::new("plans");
+        let (reset, h) = week();
+        let fetch = |hour, used, name: &str, weight, stale| {
+            let at = DateTime::from_timestamp_millis(h(hour)).unwrap();
+            let mut p = payload(Some("work"), at, window(used, reset, 10080));
+            p.provider = "codex".into();
+            p.usage.as_mut().unwrap().login_method = Some(name.into());
+            p.credential.plan_weight = Some(weight);
+            p.credential.account_digest = Some("account".into());
+            p.stale = stale;
+            m.fetch(vec![p], Utc::now());
+        };
+        for hour in 1..=3 {
+            fetch(hour, 5, "Plus", 1., false);
+        }
+        fetch(2, 6, "late", 3., false);
+        fetch(4, 6, "stale", 3., true);
+        fetch(5, 6, "Pro", 10., false);
+        fetch(6, 0, "Pro", 20., false);
+        let history = m.history();
+        let old = &history.closed[0].plans;
+        assert_eq!(
+            old.iter().map(|p| p.at).collect::<Vec<_>>(),
+            [h(1), h(3), h(5)]
+        );
+        assert_eq!(old[0].name, "Plus");
+        assert_eq!(old[2].weight, Some(10.));
+        assert_eq!(history.trails[0].plans[0].weight, Some(20.));
+        let shared = SharedWindows::of(&history, &["codex".into()], reset - Duration::days(7));
+        assert_eq!(shared.closed[0].plans, *old);
+        assert!(shared.closed[0].credential.is_none());
+        let mut local = history.clone();
+        local.closed[0].plans.clear();
+        local.trails[0].plans.clear();
+        local.fold(&[&shared, &shared], Utc::now());
+        assert_eq!(local, history);
+    }
+
+    #[test]
+    fn backfill_matches_account_and_window_once() {
+        let m = Machine::new("plan-backfill");
+        let (reset, h) = week();
+        let mut history = WindowHistory::default();
+        let trail = trail_of(Some("work"), "account", reset, &[(h(1), 10), (h(2), 50)]);
+        history.closed.push(trail.closed().unwrap());
+        let mut current = trail_of(Some("work"), "account", reset, &[(h(4), 5)]);
+        current.opened_at = DateTime::from_timestamp_millis(h(2));
+        history.trails.push(current);
+        fs::write(
+            history_path(&m.cache),
+            serde_json::to_vec(&history).unwrap(),
+        )
+        .unwrap();
+        let row = |account: &str, hour, name: &str| {
+            serde_json::json!({
+                "provider":"claude", "accountDigest":account, "window":"secondary", "resetsAt":reset,
+                "plan":{"name":name, "at":h(hour)}
+            })
+        };
+        let file = m.cache.with_file_name("tokengauge-window-plans.json");
+        fs::write(&file, "broken").unwrap();
+        m.fetch(vec![], Utc::now());
+        assert_eq!(m.history(), history);
+        fs::write(
+            &file,
+            serde_json::json!([
+                row("account", 1, "Pro"),
+                row("else", 1, "Free"),
+                row("account", 3, "Max"),
+                row("account", 5, "future")
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            m.fetch(vec![], Utc::now());
+            let got = m.history();
+            assert_eq!(got.closed[0].plans.len(), 1);
+            assert_eq!(got.closed[0].plans[0].name, "Pro");
+            assert_eq!(got.trails[0].plans.len(), 1);
+            assert_eq!(got.trails[0].plans[0].name, "Max");
+        }
+    }
+
+    #[test]
     fn the_fleets_samples_shape_the_burn_and_stay_out_of_this_machines_history() {
         let (reset, h) = week();
         let at = |hours: i64| DateTime::from_timestamp_millis(h(hours)).unwrap();

@@ -21,6 +21,7 @@ own:
 | `tokengauge-refreshing` | the refresh sentinel (a fetch is in flight) |
 | `tokengauge-codex-401.json` | [Live Codex OAuth rejections](credentials.md#live-codex-usage-rejections) for Remuda, private to this machine |
 | `tokengauge-codex-401.lock` | Serializes evidence updates and counts resets across writers |
+| `tokengauge-codex-401.reset` | Empty marker for a reset that could not take the lock |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
 | `tokengauge-window-history.json` | each window's trail since it opened ([../features/window-history.md](../features/window-history.md)); written with the snapshot, without a revision bump |
 | `tokengauge-prices.json`, `tokengauge-prices-missed.json` | the fetched price table and the unpriced set ([cost.md](cost.md)) |
@@ -35,6 +36,8 @@ never checked on read.
 The live Codex fetch replaces its evidence atomically (0600 on Unix).
 The file stays outside the snapshot, revision notifications, logs, renderers
 and fleet sync. Failure to publish leaves the usage result unchanged.
+If the configured snapshot name matches any of the three reserved names,
+ignoring ASCII case, the fetch skips rejection tracking to protect the snapshot.
 
 ## `cache_is_stale()` is the single fetch-or-serve decision
 

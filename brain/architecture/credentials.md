@@ -54,8 +54,12 @@ The sibling `tokengauge-codex-401.json` has four fields in
 TokenGauge checks the live token again before publishing. A login change,
 missing login, successful response or other live outcome invalidates prior
 evidence. Stored fetches leave it alone. PAT, API key and refresh responses
-cannot establish it. An overlapping request that spans a reset cannot bring
-the old interval back. Snapshot rewrites and peer merges never publish it.
+cannot establish it. A late PAT or key response leaves a newer OAuth login
+alone. When two 401s finish out of order, the writer checks the last timestamp
+it saw at the start of its fetch so a delayed result cannot roll back a newer
+observation. A lock timeout leaves an empty reset marker. The writer holding
+the lock or its successor advances the reset counter before accepting another
+interval. Snapshot rewrites and peer merges never publish evidence.
 
 Remuda checks that the current token matches and requires
 `first < last <= now`, a last response at most 30 minutes old and a span of at

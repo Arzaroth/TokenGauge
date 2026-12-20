@@ -19,6 +19,9 @@ own:
 | `tokengauge.sock` | the daemon socket (Unix) |
 | `tokengauge-revision` | bumped on every write; what frontends watch |
 | `tokengauge-refreshing` | the refresh sentinel (a fetch is in flight) |
+| `tokengauge-codex-401.json` | [Live Codex OAuth rejections](credentials.md#live-codex-usage-rejections) for Remuda, private to this machine |
+| `tokengauge-codex-401.lock` | Serializes evidence updates and counts resets across writers |
+| `tokengauge-codex-401.reset` | Private v1 flag for a pending reset, kept idle after consumption |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
 | `tokengauge-window-history.json` | each window's trail since it opened ([../features/window-history.md](../features/window-history.md)); written with the snapshot, without a revision bump |
 | `tokengauge-prices.json`, `tokengauge-prices-missed.json` | the fetched price table and the unpriced set ([cost.md](cost.md)) |
@@ -29,6 +32,21 @@ own:
 
 `CACHE_SCHEMA_VERSION` is 2 (payloads name their credential). It is written and
 never checked on read.
+
+The live Codex fetch replaces its evidence atomically (0600 on Unix).
+The writer invalidates the record if the token or [login file metadata](credentials.md#live-codex-usage-rejections)
+differ across the replacement. A switch back with identical values can go
+undetected. File metadata stays in memory.
+The file stays outside the snapshot, revision notifications, logs, renderers
+and fleet sync. Failure to publish leaves the usage result unchanged.
+An empty evidence file means the writer invalidated a record it could
+not delete. Readers treat it as missing. On Unix the writer can also revoke
+read access to an undeletable 0400 record. The next publication creates
+fresh evidence with mode 0600.
+If the configured snapshot name matches any of the three reserved names,
+ignoring ASCII case, the fetch skips rejection tracking to protect the snapshot.
+The first writer creates the reset file only if absent. An unrelated file at that
+path stays untouched, even when the writer times out again.
 
 ## `cache_is_stale()` is the single fetch-or-serve decision
 
@@ -110,6 +128,7 @@ update check, and reloads config on SIGHUP (`signal_daemon_reload` matches
 
 ## Sources
 
+- [Private Codex evidence](../../crates/tokengauge-core/src/codex/rejection.rs) and [publication tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`cache_is_stale`, `write_cache_full`, `retain_enabled`, `CacheMeta`, `CACHE_SCHEMA_VERSION`)
 - [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`fetch_all_providers`, `apply_stale_fallback`)

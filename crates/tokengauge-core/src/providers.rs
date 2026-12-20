@@ -49,6 +49,8 @@ pub struct ProviderIcon {
     pub mark_hex: Option<&'static str>,
 }
 
+type LiveFetch = fn(Duration, Option<&Path>) -> Result<Vec<ProviderPayload>>;
+
 /// Everything the rest of the crate needs to know about one provider.
 pub struct ProviderMeta {
     /// The key in `[providers]`, in the snapshot, and on the wire.
@@ -68,7 +70,7 @@ pub struct ProviderMeta {
     /// what fleet sync needs to bucket, and what `cost_source = "auto"` checks
     /// before falling back to ccusage.
     pub natively_read: bool,
-    fetch: fn(Duration) -> Result<Vec<ProviderPayload>>,
+    fetch: LiveFetch,
     /// How its credentials are read from a switcher's credential store, for
     /// the providers remuda keeps. `None` for everything else.
     store: Option<StoreReader>,
@@ -113,7 +115,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly (all)", "Weekly (Sonnet)"),
         natively_read: true,
-        fetch: claude::fetch,
+        fetch: |timeout, _| claude::fetch(timeout),
         store: Some(StoreReader {
             live: claude::live_login,
             live_is_cheap: false,
@@ -136,7 +138,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Weekly", "Rate Limit", "Tertiary"),
         natively_read: true,
-        fetch: kimi::fetch,
+        fetch: |timeout, _| kimi::fetch(timeout),
         store: Some(StoreReader {
             live: kimi::live_login,
             live_is_cheap: true,
@@ -159,7 +161,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Weekly", "On-demand", "Tertiary"),
         natively_read: true,
-        fetch: grok::fetch,
+        fetch: |timeout, _| grok::fetch(timeout),
         store: Some(StoreReader {
             live: grok::live_login,
             live_is_cheap: true,
@@ -183,7 +185,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Weekly", "30-day", "5-hour"),
         natively_read: false,
-        fetch: glm::fetch,
+        fetch: |timeout, _| glm::fetch(timeout),
         store: Some(StoreReader {
             live: glm::live_login,
             live_is_cheap: true,
@@ -206,7 +208,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Monthly", "Weekly", "Tertiary"),
         natively_read: false,
-        fetch: copilot::fetch,
+        fetch: |timeout, _| copilot::fetch(timeout),
         store: Some(StoreReader {
             live: copilot::live_login,
             live_is_cheap: false,
@@ -229,7 +231,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: false,
-        fetch: antigravity::fetch,
+        fetch: |timeout, _| antigravity::fetch(timeout),
         store: None,
         auth: antigravity_auth,
         enabled_in: |c| c.antigravity,
@@ -245,7 +247,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Balance", "Weekly", "Tertiary"),
         natively_read: false,
-        fetch: deepseek::fetch,
+        fetch: |timeout, _| deepseek::fetch(timeout),
         store: Some(StoreReader {
             live: deepseek::live_login,
             live_is_cheap: true,
@@ -268,7 +270,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: false,
-        fetch: minimax::fetch,
+        fetch: |timeout, _| minimax::fetch(timeout),
         store: Some(StoreReader {
             live: minimax::live_login,
             live_is_cheap: true,
@@ -291,7 +293,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: false,
-        fetch: muse::fetch,
+        fetch: |timeout, _| muse::fetch(timeout),
         store: None,
         auth: muse_auth,
         enabled_in: |c| c.muse,
@@ -313,7 +315,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         // monthly figures are cost rather than windows.
         windows: ("Credit", "Key limit", "Tertiary"),
         natively_read: false,
-        fetch: openrouter::fetch,
+        fetch: |timeout, _| openrouter::fetch(timeout),
         store: Some(StoreReader {
             live: openrouter::live_login,
             live_is_cheap: true,
@@ -346,7 +348,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         // is 20% of the monthly cap, the weekly 50%.
         windows: ("5-hour", "Weekly", "Monthly"),
         natively_read: false,
-        fetch: opencode::fetch,
+        fetch: |timeout, _| opencode::fetch(timeout),
         store: Some(StoreReader {
             live: opencode::live_login,
             live_is_cheap: true,
@@ -374,7 +376,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         // the two it is made of.
         windows: ("Included", "Cursor models", "Other models"),
         natively_read: false,
-        fetch: cursor::fetch,
+        fetch: |timeout, _| cursor::fetch(timeout),
         store: Some(StoreReader {
             live: cursor::live_login,
             live_is_cheap: false,
@@ -397,7 +399,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         },
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: true,
-        fetch: |_| {
+        fetch: |_, _| {
             Ok(vec![ProviderPayload::live(
                 "local",
                 "Pi, Codex, OpenCode",
@@ -544,8 +546,16 @@ pub fn stored_providers() -> Vec<&'static str> {
 }
 
 pub fn fetch_single_provider(provider: &str, timeout: Duration) -> Result<Vec<ProviderPayload>> {
+    fetch_with_cache(provider, timeout, None)
+}
+
+pub(crate) fn fetch_with_cache(
+    provider: &str,
+    timeout: Duration,
+    cache_file: Option<&Path>,
+) -> Result<Vec<ProviderPayload>> {
     let meta = provider_meta(provider).ok_or_else(|| anyhow!("unknown provider {provider}"))?;
-    (meta.fetch)(timeout)
+    (meta.fetch)(timeout, cache_file)
 }
 
 /// Report a provider's credential presence without doing a network fetch.

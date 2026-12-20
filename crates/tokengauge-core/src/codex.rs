@@ -5,6 +5,10 @@
 //! refreshing at once would revoke one and log the user out - hence the
 //! cross-process `try_lock` + double-check before refreshing.
 
+mod rejection;
+#[cfg(test)]
+mod rejection_tests;
+
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,9 +27,18 @@ use crate::{
 };
 
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const REFRESH_URL: &str = "https://auth.openai.com/oauth/token";
-const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
-const WHOAMI_URL: &str = "https://auth.openai.com/api/accounts/v1/user-auth-credential/whoami";
+
+struct Endpoints<'a> {
+    refresh: &'a str,
+    usage: &'a str,
+    whoami: &'a str,
+}
+
+const ENDPOINTS: Endpoints<'_> = Endpoints {
+    refresh: "https://auth.openai.com/oauth/token",
+    usage: "https://chatgpt.com/backend-api/wham/usage",
+    whoami: "https://auth.openai.com/api/accounts/v1/user-auth-credential/whoami",
+};
 const REFRESH_AFTER: ChronoDuration = ChronoDuration::days(8);
 /// How long a token has to stay valid for the current fetch to rely on it.
 const EXPIRY_MARGIN: ChronoDuration = ChronoDuration::minutes(5);
@@ -87,7 +100,7 @@ pub(crate) fn auth_path() -> PathBuf {
 fn read_auth(path: &Path) -> Result<AuthFile> {
     let data =
         std::fs::read_to_string(path).map_err(|_| anyhow!("Codex not logged in - run `codex`"))?;
-    serde_json::from_str(&data).context("auth.json was invalid")
+    serde_json::from_str(&data).map_err(|_| anyhow!("auth.json was invalid"))
 }
 
 /// When a JWT access token says it dies. `None` for an opaque or malformed
@@ -121,6 +134,7 @@ fn needs_refresh(last_refresh: Option<&str>, access_token: &str, now: DateTime<U
 }
 
 fn refresh(
+    url: &str,
     client: &reqwest::blocking::Client,
     tokens: &Tokens,
     refresh_token: &str,
@@ -132,7 +146,7 @@ fn refresh(
         "scope": "openid profile email",
     });
     let resp = client
-        .post(REFRESH_URL)
+        .post(url)
         .json(&body)
         .send()
         .context("Codex token refresh failed")?;
@@ -272,9 +286,9 @@ struct Whoami {
 /// Resolve which account a personal access token speaks for. Best-effort:
 /// `wham/usage` answers without the account header as well, and it is the call
 /// whose 401 tells the user their token is no good.
-fn whoami(client: &reqwest::blocking::Client, token: &str) -> Option<Whoami> {
+fn whoami(url: &str, client: &reqwest::blocking::Client, token: &str) -> Option<Whoami> {
     let resp = client
-        .get(WHOAMI_URL)
+        .get(url)
         .header("authorization", format!("Bearer {token}"))
         .header("accept", "application/json")
         .send()
@@ -286,11 +300,11 @@ fn whoami(client: &reqwest::blocking::Client, token: &str) -> Option<Whoami> {
 /// A PAT is preferred because it is what `wham/usage` accepts; `OPENAI_API_KEY`
 /// is a platform key that usually cannot read subscription usage at all, and is
 /// only kept as the last resort it always was.
-fn non_oauth_credential(auth: AuthFile, timeout: Duration) -> Result<Credential> {
+fn non_oauth_credential(url: &str, auth: AuthFile, timeout: Duration) -> Result<Credential> {
     pat_or_api_key(auth, |token| {
         http_client(timeout)
             .ok()
-            .and_then(|client| whoami(&client, token))
+            .and_then(|client| whoami(url, &client, token))
             .unwrap_or_default()
     })
 }
@@ -331,21 +345,20 @@ fn oauth(tokens: Tokens) -> Credential {
 
 /// Read the current token, refreshing (behind a cross-process lock) when the
 /// 8-day age threshold is crossed.
-fn ensure_access_token(timeout: Duration) -> Result<Credential> {
-    let home = codex_home();
-    let path = home.join("auth.json");
-    let mut auth = read_auth(&path)?;
+fn ensure_access_token(
+    path: &Path,
+    timeout: Duration,
+    endpoints: &Endpoints<'_>,
+    clock: &dyn Fn() -> DateTime<Utc>,
+) -> Result<Credential> {
+    let mut auth = read_auth(path)?;
 
     // Prefer OAuth tokens: they carry account_id and the auth shape wham/usage
     // expects. Only fall back to a PAT or OPENAI_API_KEY when there are none.
     let Some(tokens) = auth.tokens.take() else {
-        return non_oauth_credential(auth, timeout);
+        return non_oauth_credential(endpoints.whoami, auth, timeout);
     };
-    if !needs_refresh(
-        auth.last_refresh.as_deref(),
-        &tokens.access_token,
-        Utc::now(),
-    ) {
+    if !needs_refresh(auth.last_refresh.as_deref(), &tokens.access_token, clock()) {
         return Ok(oauth(tokens));
     }
 
@@ -360,7 +373,7 @@ fn ensure_access_token(timeout: Duration) -> Result<Credential> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open(home.join("auth.json.lock"))
+        .open(path.with_file_name("auth.json.lock"))
         .context("failed to open codex refresh lock")?;
     match lock.try_lock() {
         Ok(()) => {}
@@ -375,32 +388,33 @@ fn ensure_access_token(timeout: Duration) -> Result<Credential> {
     // Double-check against the file now that we hold the lock, capturing the raw
     // JSON so the write-back merge base is fixed *before* the network refresh.
     let raw =
-        std::fs::read_to_string(&path).map_err(|_| anyhow!("Codex not logged in - run `codex`"))?;
-    let mut fresh: AuthFile = serde_json::from_str(&raw).context("auth.json was invalid")?;
+        std::fs::read_to_string(path).map_err(|_| anyhow!("Codex not logged in - run `codex`"))?;
+    let mut fresh: AuthFile =
+        serde_json::from_str(&raw).map_err(|_| anyhow!("auth.json was invalid"))?;
     let Some(fresh_tokens) = fresh.tokens.take() else {
-        return non_oauth_credential(fresh, timeout);
+        return non_oauth_credential(endpoints.whoami, fresh, timeout);
     };
     if !needs_refresh(
         fresh.last_refresh.as_deref(),
         &fresh_tokens.access_token,
-        Utc::now(),
+        clock(),
     ) {
         return Ok(oauth(fresh_tokens)); // the winner already refreshed
     }
     let Some(refresh_token) = fresh_tokens.refresh_token.clone().filter(|t| !t.is_empty()) else {
         return Ok(oauth(fresh_tokens)); // nothing to refresh with
     };
-    let root: Value = serde_json::from_str(&raw).context("auth.json was invalid")?;
+    let root: Value = serde_json::from_str(&raw).map_err(|_| anyhow!("auth.json was invalid"))?;
 
     let client = http_client(timeout)?;
-    let new = match refresh(&client, &fresh_tokens, &refresh_token) {
+    let new = match refresh(endpoints.refresh, &client, &fresh_tokens, &refresh_token) {
         Ok(new) => new,
-        Err(_) if still_alive(&fresh_tokens.access_token, Utc::now()) => {
+        Err(_) if still_alive(&fresh_tokens.access_token, clock()) => {
             return Ok(oauth(fresh_tokens));
         }
         Err(e) => return Err(e),
     };
-    write_auth(&path, root, &new, Utc::now())?;
+    write_auth(path, root, &new, clock())?;
     Ok(oauth(new))
 }
 
@@ -525,13 +539,24 @@ pub(crate) fn fetch_stored(
     timeout: Duration,
     now: DateTime<Utc>,
 ) -> Result<ProviderPayload> {
+    fetch_stored_at(text, timeout, now, ENDPOINTS.usage)
+}
+
+fn fetch_stored_at(
+    text: &str,
+    timeout: Duration,
+    now: DateTime<Utc>,
+    usage_url: &str,
+) -> Result<ProviderPayload> {
     let tokens = stored_oauth(text)?;
     match stored_state(&tokens, now)? {
         None => usage_for(
+            usage_url,
             oauth(tokens),
             timeout,
             now,
             "remuda refreshes stored credentials (`remuda refresh`)",
+            |_, _| {},
         ),
         Some(state) => {
             let plan = plan_of(&tokens);
@@ -1005,40 +1030,76 @@ fn plan_weight(plan_type: Option<&str>) -> Option<f64> {
 // Network
 // ---------------------------------------------------------------------------
 
-pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
-    let now = Utc::now();
-    let cred = ensure_access_token(timeout)?;
+pub(crate) fn fetch(timeout: Duration, cache_file: Option<&Path>) -> Result<Vec<ProviderPayload>> {
+    fetch_live(&auth_path(), cache_file, timeout, &ENDPOINTS, &Utc::now)
+}
+
+fn fetch_live(
+    path: &Path,
+    cache_file: Option<&Path>,
+    timeout: Duration,
+    endpoints: &Endpoints<'_>,
+    clock: &dyn Fn() -> DateTime<Utc>,
+) -> Result<Vec<ProviderPayload>> {
+    let now = clock();
+    let observation = cache_file.and_then(|cache| rejection::Observation::begin(cache, path));
+    let cred = ensure_access_token(path, timeout, endpoints, clock).inspect_err(|_| {
+        if let Some(obs) = &observation {
+            obs.clear();
+        }
+    })?;
     Ok(vec![usage_for(
+        endpoints.usage,
         cred,
         timeout,
         now,
         "run `codex` to log in",
+        |cred, status| {
+            if let Some(obs) = observation {
+                obs.finish(cred, status, clock().timestamp_millis());
+            }
+        },
     )?])
 }
 
 /// One usage request with one credential's token.
 fn usage_for(
+    url: &str,
     cred: Credential,
     timeout: Duration,
     now: DateTime<Utc>,
     unauthorized_hint: &str,
+    observe: impl FnOnce(&Credential, Option<reqwest::StatusCode>),
 ) -> Result<ProviderPayload> {
-    let tokens = &cred.tokens;
+    let response = request_usage(url, timeout, &cred.tokens);
+    let status = response
+        .as_ref()
+        .ok()
+        .filter(|resp| resp.url().as_str() == url)
+        .map(reqwest::blocking::Response::status);
+    observe(&cred, status);
+    let resp = response?;
+    check_status(resp.status(), "Codex", unauthorized_hint)?;
+
+    let body: UsageResponse = resp.json().context("Codex usage JSON was invalid")?;
+    to_payload(body, now, cred.source, cred.plan_hint)
+}
+
+fn request_usage(
+    url: &str,
+    timeout: Duration,
+    tokens: &Tokens,
+) -> Result<reqwest::blocking::Response> {
     let client = http_client(timeout)?;
     let mut req = client
-        .get(USAGE_URL)
+        .get(url)
         .header("authorization", format!("Bearer {}", tokens.access_token))
         .header("user-agent", "TokenGauge")
         .header("accept", "application/json");
     if let Some(account) = tokens.account_id.as_deref().filter(|a| !a.is_empty()) {
         req = req.header("chatgpt-account-id", account);
     }
-    let resp = req.send().context("Codex usage request failed")?;
-
-    check_status(resp.status(), "Codex", unauthorized_hint)?;
-
-    let body: UsageResponse = resp.json().context("Codex usage JSON was invalid")?;
-    to_payload(body, now, cred.source, cred.plan_hint)
+    req.send().context("Codex usage request failed")
 }
 
 #[cfg(test)]

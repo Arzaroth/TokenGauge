@@ -14,6 +14,7 @@ serde_json = { workspace = true }
 toml = "0.8"
 toml_edit = "0.22"
 dirs = "5.0"
+tempfile = "3"
 # Device id derivation. Already in the tree via rustls, so no new crate.
 sha2 = "0.10"
 # Fleet sync envelope. Pure Rust, no C, no async runtime; `hmac` also signs the
@@ -40,6 +41,9 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 # `self-update`; `frontend` and `state` are always here, because a GUI reads
 # the cached check and installs payloads without ever fetching one.
 selvedge = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # The cost fixture test builds dates and reads the ccusage golden.

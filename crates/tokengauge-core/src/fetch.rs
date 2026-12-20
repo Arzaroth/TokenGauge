@@ -228,7 +228,7 @@ pub fn fetch_all_providers(config: &TokenGaugeConfig) -> FetchResult {
                 if !stagger.is_zero() && i > 0 {
                     thread::sleep(stagger.saturating_mul(i as u32));
                 }
-                let live = || fetch_single_provider(provider, timeout);
+                let live = || fetch_with_cache(provider, timeout, Some(&config.cache_file));
                 match crate::providers::store_reader(provider) {
                     Some(reader) => crate::credentials::fetch_provider(
                         provider, reader, &config, &previous, live,
@@ -374,7 +374,7 @@ fn fold_reported_costs(report: &mut NativeCostReport, payloads: &[ProviderPayloa
 /// Per credential, not per provider: an inactive credential that failed is
 /// served from its own last payload even while the live login answered, and
 /// never from another credential's.
-fn apply_stale_fallback(
+pub(crate) fn apply_stale_fallback(
     payloads: &mut Vec<ProviderPayload>,
     errors: &mut Vec<ProviderFetchError>,
     previous: &[ProviderPayload],

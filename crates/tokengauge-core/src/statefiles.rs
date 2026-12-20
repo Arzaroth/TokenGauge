@@ -310,6 +310,11 @@ pub fn update_status_path(cache_file: &Path) -> PathBuf {
     parent.join("tokengauge-update.json")
 }
 
+pub fn codex_rejection_path(cache_file: &Path) -> PathBuf {
+    let parent = cache_file.parent().unwrap_or_else(|| Path::new("."));
+    parent.join("tokengauge-codex-401.json")
+}
+
 pub fn notify_state_path(cache_file: &Path) -> PathBuf {
     let parent = cache_file.parent().unwrap_or_else(|| Path::new("."));
     parent.join("tokengauge-notify-state.json")

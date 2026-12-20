@@ -3,10 +3,14 @@
     "crates/tokengauge-core/src/panel.rs"
   ],
   "brain/architecture/snapshot.md": [
-    "crates/tokengauge-core/src/snapshot.rs"
+    "crates/tokengauge-core/src/snapshot.rs",
+    "crates/tokengauge-core/src/codex/rejection.rs"
   ],
   "brain/architecture/credentials.md": [
-    "crates/tokengauge-core/src/credentials.rs"
+    "crates/tokengauge-core/src/credentials.rs",
+    "crates/tokengauge-core/src/codex.rs",
+    "crates/tokengauge-core/src/codex/rejection.rs",
+    "crates/tokengauge-core/tests/fixtures/tokengauge-codex-401.json"
   ],
   "brain/architecture/cost.md": [
     "crates/tokengauge-core/src/cost/*.rs"

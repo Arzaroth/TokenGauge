@@ -435,7 +435,7 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
-        out.extend(self.openbot.iter().cloned());
+        out.extend(self.openbot.iter().filter(|path| path.is_file()).cloned());
         out
     }
 }

@@ -635,6 +635,7 @@ pub struct CostDiagnostics {
     /// must agree. Cost can differ legitimately if the two rate against
     /// different price data.
     pub native: HashMap<String, (u64, f64)>,
+    pub openbot_tokens: u64,
     pub ccusage_overlap: HashSet<&'static str>,
     pub ccusage: Option<HashMap<String, (u64, f64)>>,
 }
@@ -664,7 +665,13 @@ impl CostDiagnostics {
             if provider == "local" || self.ccusage_overlap.contains(provider.as_str()) {
                 continue;
             }
-            let mine = self.native.get(provider).map(|(t, _)| *t);
+            let mine = self.native.get(provider).map(|(tokens, _)| {
+                if provider == "codex" {
+                    tokens.saturating_sub(self.openbot_tokens)
+                } else {
+                    *tokens
+                }
+            });
             let theirs = ccusage.get(provider).map(|(t, _)| *t);
             match (mine, theirs) {
                 (Some(mine), Some(theirs)) => {
@@ -722,6 +729,7 @@ pub fn diagnose_costs(config: &TokenGaugeConfig, compare: bool) -> CostDiagnosti
         prices: prices.len(),
         price_source,
         native: month_totals(&report.costs),
+        openbot_tokens: read.openbot_month_tokens(today),
         ccusage_overlap: read.ccusage_overlap,
         ccusage: (compare && config.providers.enabled_providers() != ["local"])
             .then(|| month_totals(&fetch_ccusage_costs(timeout))),

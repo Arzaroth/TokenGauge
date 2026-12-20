@@ -10,6 +10,26 @@ use super::{
     Firsts, Source, TokenCounts, UsageEvent, dedup_key, first_seen, jsonl, pricing::ServiceTier,
 };
 
+const SESSION_PREFIX: &str = "openbot:";
+
+impl super::TranscriptRead {
+    pub(crate) fn openbot_month_tokens(&self, today: NaiveDate) -> u64 {
+        let month = crate::month_start(today)..=today;
+        self.events
+            .iter()
+            .filter(|event| {
+                event.provider == "codex"
+                    && month.contains(&event.date)
+                    && event
+                        .session
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with(SESSION_PREFIX))
+            })
+            .map(|event| event.tokens.total())
+            .sum()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
@@ -60,7 +80,7 @@ pub(super) fn read(
         if tokens.total() == 0 || !seen.insert(key) {
             continue;
         }
-        let session = format!("openbot:{}", row.session);
+        let session = format!("{SESSION_PREFIX}{}", row.session);
         first_seen(&mut starts, &session, row.at);
         let date = row.at.with_timezone(&Local).date_naive();
         if date >= since {

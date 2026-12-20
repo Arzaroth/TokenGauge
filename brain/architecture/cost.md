@@ -26,7 +26,8 @@ sessions with UUIDs. Routine and ordinary sessions stay with the rollout reader.
 The JSONL file contains disjoint token counts, model, event time and hashes of
 the session and composite record key. Each record is a delta. Cache creation
 uses the standard write rate. The reader runs after remuda attribution to avoid
-assigning the collector's login to an OpenBot call. A missing or malformed
+assigning the collector's login to an OpenBot call. The [doctor check](../features/doctor.md)
+subtracts background tokens only when comparing with ccusage. A missing or malformed
 export adds a gap and contributes no partial rows. A valid export older than
 15 minutes contributes its rows and a gap. See
 [DEC-20261220-2ef0f1](../decisions/DEC-20261220-2ef0f1-openbot-usage.md).

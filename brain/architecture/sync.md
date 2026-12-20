@@ -98,6 +98,9 @@ maintained on every fetch whether or not sync is on (the gate is in
   keeps both under Codex and separates background session prints under
   `codex:bg`. The Codex provider filter covers both. Only marked buckets
   add the flag to the [content hash](../../crates/tokengauge-core/src/sync/contribution.rs).
+  Upgrade before the first pull. [Recovery](../features/fleet-sync.md#recovering-background-history)
+  requires a fresh publication spanning the affected hours because
+  `FleetStore::absorb` preserves older buckets.
   See `adopted_openbot_history_is_replaced_on_restore` and
   `openbot_and_rollouts_have_independent_history` in
   [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).

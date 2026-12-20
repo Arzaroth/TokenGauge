@@ -218,6 +218,11 @@ without saving a Codex transcript. To include them, keep the existing Codex
 session directories and enable the optional export on **one** collector.
 This integration targets OpenBot 0.92.0.
 
+**Upgrade all fleet receivers before enabling the export.** Older versions
+drop the background marker the first time they cache Codex usage. Upgrading
+just before `--sync-adopt` cannot recover that marker. Back up the fleet
+store before downgrading.
+
 Use it only if the entire Codex history belongs to a single default account.
 OpenBot's usage records do not identify the account. The exporter refuses
 registered named Codex accounts, but cannot detect a removed account or a
@@ -253,11 +258,21 @@ TokenGauge keeps separate history for the two inputs. Unsetting the
 variable stops new imports and leaves previously recorded usage in history.
 With Codex sync enabled, encrypted fleet data marks background buckets
 separately so peers can restore exports without counting them twice.
-Update the receiving device before using `--sync-adopt`. Older versions
-lose this distinction when rewriting history. Back up before downgrading.
 
-If only background calls are available in `auto` mode, TokenGauge still
-asks ccusage for ordinary usage. A combined estimate has no per-device
+If an older receiver already cached these calls, hold off on adoption and
+restoring the export there. Back up `tokengauge-fleet.json` beside the
+snapshot. Upgrade the receiver and have the original collector publish
+a fresh contribution covering every affected hour. If necessary, increase
+`[sync] retention_days` on the collector while it still has the marked
+history. After the receiver syncs, verify that the affected background
+buckets for that device have `bg: true` in the receiver's fleet store.
+An unchanged object or a shorter publication cannot fix older entries.
+If the original history is unavailable, keep the histories separate and
+avoid replaying overlapping exports. See [fleet recovery](brain/features/fleet-sync.md#recovering-background-history).
+
+If only background calls are available this month in `auto` mode, TokenGauge
+still asks ccusage for ordinary usage. The rolling week counts prior-month
+days with native Codex transcripts only once. A combined estimate has no per-device
 breakdown because ccusage cannot attribute its totals to individual devices.
 Use the native reader with both transcript directories for fleet accounting.
 

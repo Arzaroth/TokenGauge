@@ -68,11 +68,34 @@ with no frontend code:
 - The `sync` object on `--json` (enabled, transport, per-device id, label,
   hostname, last update, partial, last error) backs `--sync-status`.
 
-With Codex sync enabled, peers can distinguish background usage from
-transcript usage in the encrypted data. Update the receiving device before
-adopting a collector's history. Reimporting the export then replaces its
-own usage once, as tested by `adopted_openbot_history_is_replaced_on_restore`
-in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
+## Recovering background history
+
+Upgrade every receiver before its first pull of OpenBot usage. An older
+receiver loses the background flag when caching the buckets. Loading that
+store after an upgrade cannot infer which calls came from the export.
+[Sync](../../crates/tokengauge-core/src/sync/run.rs) skips unchanged objects
+and `--sync-adopt` uses the saved slice without pulling first.
+
+1. Before adoption or replay, back up the receiver's
+   [fleet store](../../crates/tokengauge-core/src/sync/store.rs). Upgrade it.
+2. While the source still has marked history, let it publish a changed
+   contribution covering the entire affected period. Increase the source's
+   `retention_days` under `[sync]` if needed. The default publication spans
+   35 days and the store keeps up to 400. A wider publication also shares
+   more of the enabled providers' history with the fleet.
+3. After the receiver pulls, check the source device's buckets in
+   `tokengauge-fleet.json` for `bg: true` on the affected Codex usage.
+   Restore the original retention setting after verification. Adopt only
+   after the source retires. Do not use `--sync-forget` to refresh a cache.
+   It deletes the source object.
+4. If the source cannot supply the covered data, keep the devices separate.
+   If adoption already happened, preserve the current store and recover
+   from a known-good backup before replaying overlapping exports. An
+   upgrade alone cannot separate an already merged total.
+
+See `a_fresh_openbot_publication_repairs_an_older_receivers_cache` and
+`adopted_openbot_history_is_replaced_on_restore` in
+[fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 
 ## Who takes part
 

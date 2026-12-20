@@ -32,9 +32,13 @@ export adds a gap and contributes no partial rows. A valid export older than
 15 minutes or dated more than a minute ahead contributes its rows and a gap.
 The exporter converts timezone-aware timestamps to UTC RFC 3339 before
 replacement. The reader marks background events explicitly, independent of
-the session name. In auto mode, a background-only Codex result still allows
-the [ccusage fallback](../../crates/tokengauge-core/src/fetch.rs), including
-when all background usage comes from a peer. See
+the session name. In auto mode, [build_report](../../crates/tokengauge-core/src/cost/mod.rs)
+allows the [ccusage fallback](../../crates/tokengauge-core/src/fetch.rs)
+when month-to-date Codex events are all background calls, even if the
+rolling week contains prior-month transcripts. It also keeps the fallback
+when the only events are previous-month background calls. The weekly merge
+skips dates already covered by ordinary native Codex events. See
+`background_usage_at_month_start_preserves_the_previous_week` and
 `peer_background_usage_keeps_the_codex_fallback`. The [daily model
 ranking](../../crates/tokengauge-core/src/payload.rs) keeps any previous
 folded tail last so the two inputs produce one Other row. The regression

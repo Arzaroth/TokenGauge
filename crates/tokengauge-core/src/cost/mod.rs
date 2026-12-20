@@ -27,6 +27,7 @@ pub mod grok_cli;
 mod jsonl;
 pub mod kimi_cli;
 mod local;
+mod openbot;
 pub mod pricing;
 pub mod remuda;
 
@@ -400,6 +401,7 @@ pub struct Roots {
     pub codex: Vec<PathBuf>,
     pub kimi: Vec<PathBuf>,
     pub grok: Vec<PathBuf>,
+    pub openbot: Option<PathBuf>,
     /// remuda's store, whose ledger and proxy log say which login spent what.
     /// Not a transcript tree, so not in [`Roots::all`].
     pub remuda: Option<PathBuf>,
@@ -413,6 +415,9 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
+            openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
             remuda: None,
         }
     }
@@ -430,6 +435,7 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
+        out.extend(self.openbot.iter().cloned());
         out
     }
 }
@@ -486,6 +492,11 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
     if let Some(store) = &roots.remuda {
         remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
+    }
+    if let Some(path) = &roots.openbot
+        && openbot::read(path, since, &mut firsts, &mut events).is_err()
+    {
+        gaps.push(path.clone());
     }
     mark_starts(&mut events, &firsts, since);
     gaps.sort();

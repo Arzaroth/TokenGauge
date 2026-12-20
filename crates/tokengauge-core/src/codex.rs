@@ -6,6 +6,8 @@
 //! cross-process `try_lock` + double-check before refreshing.
 
 mod rejection;
+#[cfg(test)]
+mod rejection_tests;
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;

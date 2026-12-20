@@ -29,6 +29,14 @@ fn derived(cache_file: &Path) -> Vec<(&'static str, PathBuf)> {
     vec![
         ("revision", statefiles::revision_path(cache_file)),
         (
+            "Codex rejection",
+            statefiles::codex_rejection_path(cache_file),
+        ),
+        (
+            "Codex rejection lock",
+            statefiles::codex_rejection_path(cache_file).with_extension("lock"),
+        ),
+        (
             "refresh sentinel",
             statefiles::refresh_sentinel_path(cache_file),
         ),
@@ -152,6 +160,8 @@ fn the_names_on_disk_are_the_names_users_already_have() {
         names,
         [
             "tokengauge-revision",
+            "tokengauge-codex-401.json",
+            "tokengauge-codex-401.lock",
             "tokengauge-refreshing",
             // Deliberately still "waybar": it is the waybar scroll selection,
             // a state file users have, and it is not renamed with the binary.

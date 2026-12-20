@@ -14,17 +14,24 @@ Confirm every PR intended for this release has merged. Check
 `gh pr list -R Arzaroth/TokenGauge` and always pass `-R Arzaroth/TokenGauge`
 because the default can resolve to the upstream fork.
 
-Leave the main checkout untouched. Choose a new release branch name,
-fetch the current base and tags, then create the Worktrunk worktree.
+Leave the main checkout untouched. Choose a fresh release branch name
+and use it throughout the release. Enter its worktree explicitly so this
+also works in shells without Worktrunk integration.
 
 ```bash
+release_branch=release/prepare
 git fetch --tags origin master || exit 1
-wt switch --create release/prepare --base origin/master || exit 1
+wt switch --create "$release_branch" --base origin/master --no-cd || exit 1
+release_dir=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$release_branch") || exit 1
+test -n "$release_dir" && cd -- "$release_dir" || exit 1
+test "$(git branch --show-current)" = "$release_branch" || exit 1
+test -z "$(git status --porcelain)" || exit 1
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" || exit 1
 ```
 
-Continue in the new worktree. Before selecting the version, confirm
-`git status --porcelain` is empty and `git rev-parse HEAD` matches
-`git rev-parse origin/master`.
+Keep all edits and commits in this worktree. If you change shells, return
+to the recorded directory and set `release_branch` to the chosen name
+before continuing. Verify the branch before each commit.
 
 - Commits are authored as `lekva+github@arzaroth.com`; check
   `git config user.email` in the worktree before committing.
@@ -106,7 +113,8 @@ clippy it cross-target (see the `cross-target-clippy` memory) or confirm the
 ## 5. Commit, tag, push
 
 ```bash
-git commit -am "[$(git branch --show-current)] chore(release): x.y.z" -m "<body>" \
+test "$(git branch --show-current)" = "${release_branch:?set the chosen release branch}" || exit 1
+git commit -am "[$release_branch] chore(release): x.y.z" -m "<body>" \
   -m "Decision: DEC-20261219-52fbd1" || exit 1
 BASE_REF=origin/master mise run gate || exit 1
 ```

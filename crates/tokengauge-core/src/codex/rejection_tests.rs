@@ -454,6 +454,25 @@ fn a_lock_timeout_cancels_pending_rejections() {
         );
         login.reject(START + 3);
         login.interval(START + 3, START + 3);
+
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        assert!(login.reply(200, START + 4).is_ok());
+        assert_eq!(
+            fs::read(&marker).unwrap(),
+            b"tokengauge-codex-401-reset-v1:1"
+        );
+        drop(lock);
+        login.reject(START + 5);
+        login.interval(START + 5, START + 5);
+        assert_eq!(
+            fs::read(&marker).unwrap(),
+            b"tokengauge-codex-401-reset-v1:0"
+        );
     }
 }
 
@@ -554,5 +573,64 @@ fn failed_unlink_does_not_truncate_other_files() {
         if kind == "unknown" && login.evidence.exists() {
             assert_eq!(fs::read(&login.evidence).unwrap(), b"unrelated");
         }
+    }
+}
+
+#[test]
+fn a_foreign_reset_file_survives_first_fetch_and_lock_timeout() {
+    for contents in [
+        b"unrelated data".as_slice(),
+        b"",
+        b"tokengauge-codex-401-reset-v1:2",
+        b"tokengauge-codex-401-reset-v1:1extra",
+    ] {
+        let login = Login::new();
+        let marker = login.evidence.with_extension("reset");
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, contents).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fs::remove_file(&login.auth).unwrap();
+        assert!(login.fetch("", &|| at(START)).is_err());
+        assert_eq!(fs::read(&marker).unwrap(), contents);
+        login.sign_in(ACCESS);
+        login.reject(START + 1);
+        assert!(!login.evidence.exists());
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(login.evidence.with_extension("lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        assert!(login.reply(200, START + 2).is_ok());
+        assert_eq!(fs::read(&marker).unwrap(), contents);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_recognizable_reset_marker_is_never_consumed() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    for hard_link in [false, true] {
+        let login = Login::new();
+        let marker = login.evidence.with_extension("reset");
+        let target = login.auth.with_file_name("other-reset");
+        let contents = b"tokengauge-codex-401-reset-v1:1";
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&target, contents).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        if hard_link {
+            fs::hard_link(&target, &marker).unwrap();
+        } else {
+            symlink(&target, &marker).unwrap();
+        }
+        login.reject(START);
+        assert_eq!(marker.is_symlink(), !hard_link);
+        assert_eq!(fs::read(&marker).unwrap(), contents);
+        assert_eq!(fs::read(&target).unwrap(), contents);
+        assert!(!login.evidence.exists());
     }
 }

@@ -817,6 +817,7 @@ mod tests {
                 hour: Hour::containing(Utc::now()),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Hour,
                 login: None,
                 sessions: 0,

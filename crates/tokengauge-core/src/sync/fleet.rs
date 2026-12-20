@@ -11,8 +11,8 @@ use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::contribution::{
-    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, Print, PrintKey, PrintSet,
-    Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
+    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT, Print,
+    PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
     merge_adopted, print_key, session_prints, sort_key, syncable,
 };
 use super::hour::Hour;
@@ -848,7 +848,7 @@ impl FleetStore {
             for from in slice.counted_from.values_mut() {
                 *from = (*from).max(floor);
             }
-            type Day = (NaiveDate, String, String, Option<String>, Source);
+            type Day = (NaiveDate, String, String, Option<String>, Source, bool);
             let mut rolled: BTreeMap<Day, (TokenCounts, u64)> = BTreeMap::new();
             let mut kept: Vec<Bucket> = Vec::with_capacity(slice.buckets.len());
             for bucket in slice.buckets.drain(..) {
@@ -863,16 +863,18 @@ impl FleetStore {
                         bucket.model,
                         bucket.login,
                         bucket.source,
+                        bucket.openbot,
                     ))
                     .or_default();
                 day.0.add(&bucket.tokens);
                 day.1 += bucket.sessions;
             }
             kept.extend(rolled.into_iter().map(
-                |((date, provider, model, login, source), (tokens, sessions))| Bucket {
+                |((date, provider, model, login, source, openbot), (tokens, sessions))| Bucket {
                     hour: Hour::midday(date),
                     provider,
                     model,
+                    openbot,
                     granularity: Granularity::Day,
                     login,
                     sessions,
@@ -900,7 +902,7 @@ impl FleetStore {
             |name: &str| syncable(name) && providers.iter().any(|p| p.eq_ignore_ascii_case(name));
 
         let mut excluded_days = BTreeSet::new();
-        let buckets: Vec<Bucket> = slice
+        let mut buckets: Vec<Bucket> = slice
             .buckets
             .iter()
             .filter(|bucket| {
@@ -912,7 +914,36 @@ impl FleetStore {
                 }
             })
             .cloned()
+            .map(|mut bucket| {
+                bucket.openbot = false;
+                bucket
+            })
             .collect();
+        buckets.dedup_by(|next, previous| {
+            if sort_key(next, previous).is_eq() && next.granularity == previous.granularity {
+                previous.tokens.add(&next.tokens);
+                previous.sessions += next.sessions;
+                true
+            } else {
+                false
+            }
+        });
+        let mut prints = Prints::new();
+        for (input, hours) in &slice.session_prints {
+            let provider = wire_provider(input);
+            if taking_part(provider) {
+                for (hour, sessions) in hours.range(floor..) {
+                    prints
+                        .entry(provider.to_string())
+                        .or_default()
+                        .entry(*hour)
+                        .or_default()
+                        .0
+                        .extend(&sessions.0);
+                }
+            }
+        }
+
         let covers_from = slice.covers_from.unwrap_or(floor).max(floor);
         let floor_date = covers_from.utc_date();
 
@@ -932,19 +963,7 @@ impl FleetStore {
                 .collect(),
             adopted: slice.adopted.clone(),
             windows: SharedWindows::default(),
-            session_prints: slice
-                .session_prints
-                .iter()
-                .filter(|(provider, _)| taking_part(provider))
-                .map(|(provider, hours)| {
-                    let hours: BTreeMap<Hour, PrintSet> = hours
-                        .range(floor..)
-                        .map(|(hour, prints)| (*hour, prints.clone()))
-                        .collect();
-                    (provider.clone(), hours)
-                })
-                .filter(|(_, hours)| !hours.is_empty())
-                .collect(),
+            session_prints: prints,
         })
     }
 
@@ -1021,11 +1040,12 @@ impl FleetStore {
         aged: Hour,
     ) -> Option<String> {
         let (provider, hour, session) = group;
+        let peer_provider = wire_provider(provider);
         let first = self
             .devices
             .iter()
             .find(|(id, slice)| {
-                id.as_str() != local_id && slice.print(provider, hour, session) == Some(print)
+                id.as_str() != local_id && slice.print(peer_provider, hour, session) == Some(print)
             })
             .map(|(id, _)| id.as_str());
         if let Some(first) = first {
@@ -1081,7 +1101,7 @@ impl FleetStore {
             for bucket in &slice.buckets {
                 if id == local_id
                     && floors
-                        .get(bucket.provider.as_str())
+                        .get(bucket.input_key())
                         .is_some_and(|first| bucket.hour >= *first)
                 {
                     continue;
@@ -1132,7 +1152,13 @@ impl FleetStore {
         let held_days: BTreeSet<(NaiveDate, String, String)> = slice
             .buckets
             .iter()
-            .map(|b| (b.hour.utc_date(), b.provider.clone(), b.model.clone()))
+            .map(|b| {
+                (
+                    b.hour.utc_date(),
+                    b.input_key().to_string(),
+                    b.model.clone(),
+                )
+            })
             .collect();
         for (index, event) in events.iter().enumerate() {
             let hour = Hour::containing(event.at);
@@ -1142,7 +1168,7 @@ impl FleetStore {
             let left = left_out.contains(index);
             let authoritative = slice
                 .counted_from
-                .get(event.provider)
+                .get(event.input_key())
                 .is_some_and(|first| hour >= *first);
             if authoritative {
                 let Some(key) = event.key else {
@@ -1150,7 +1176,7 @@ impl FleetStore {
                 };
                 let keys = slice
                     .counted
-                    .entry(event.provider.to_string())
+                    .entry(event.input_key().to_string())
                     .or_default()
                     .entry(hour)
                     .or_default();
@@ -1173,7 +1199,7 @@ impl FleetStore {
             } else if left
                 || held_days.contains(&(
                     hour.utc_date(),
-                    event.provider.to_string(),
+                    event.input_key().to_string(),
                     event.model.clone(),
                 ))
             {
@@ -1182,7 +1208,7 @@ impl FleetStore {
             match slice.buckets.iter_mut().find(|b| {
                 b.granularity == Granularity::Hour
                     && b.hour == hour
-                    && b.provider == event.provider
+                    && b.input_key() == event.input_key()
                     && b.model == event.model
                     && b.login == event.login
                     && b.source == event.source
@@ -1195,6 +1221,7 @@ impl FleetStore {
                     hour,
                     provider: event.provider.to_string(),
                     model: event.model.clone(),
+                    openbot: event.is_openbot(),
                     granularity: Granularity::Hour,
                     login: event.login.clone(),
                     sessions: u64::from(event.starts_session),
@@ -1599,12 +1626,20 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
     })
 }
 
+fn wire_provider(input: &str) -> &str {
+    if input == OPENBOT_INPUT {
+        "codex"
+    } else {
+        input
+    }
+}
+
 fn read_floors(floor: Hour, events: &[UsageEvent]) -> BTreeMap<&'static str, Hour> {
     let mut floors: BTreeMap<&'static str, Hour> = BTreeMap::new();
     for event in events {
         let at = Hour::containing(event.at).max(floor);
         floors
-            .entry(event.provider)
+            .entry(event.input_key())
             .and_modify(|first| *first = (*first).min(at))
             .or_insert(at);
     }
@@ -1622,7 +1657,7 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         let rolled_up = slice.buckets.iter().any(|bucket| {
             bucket.granularity == Granularity::Day
                 && bucket.hour.utc_date() == date
-                && bucket.provider == *provider
+                && bucket.input_key() == *provider
         });
         if rolled_up && *first > day_start(Some(date)) {
             *first = day_start(date.succ_opt());
@@ -1630,10 +1665,19 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
     }
     let replaced = |bucket: &Bucket| {
         floors
-            .get(bucket.provider.as_str())
+            .get(bucket.input_key())
             .is_some_and(|first| bucket.hour >= *first)
     };
 
+    let retained_codex: BTreeSet<_> = slice
+        .buckets
+        .iter()
+        .filter(|b| {
+            (b.openbot || (b.provider == "codex" && floors.contains_key(OPENBOT_INPUT)))
+                && !replaced(b)
+        })
+        .map(|b| b.hour.utc_date())
+        .collect();
     slice.buckets.retain(|bucket| !replaced(bucket));
     slice.buckets.extend(
         bucketize(left_out.kept(events))
@@ -1652,12 +1696,12 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         let hour = Hour::containing(event.at);
         if let Some(key) = event.key
             && floors
-                .get(event.provider)
+                .get(event.input_key())
                 .is_some_and(|first| hour >= *first)
         {
             slice
                 .counted
-                .entry(event.provider.to_string())
+                .entry(event.input_key().to_string())
                 .or_default()
                 .entry(hour)
                 .or_default()
@@ -1723,7 +1767,7 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         .collect();
     let fresh: Vec<DayDigest> = day_digests(left_out.kept(events))
         .into_iter()
-        .filter(|day| day.date >= floor_date)
+        .filter(|day| day.date >= floor_date && !retained_codex.contains(&day.date))
         .collect();
     slice.days.retain(|day| !read_days.contains(&day.date));
     slice.days.extend(fresh);
@@ -1830,6 +1874,7 @@ mod tests {
             hour: Hour::midday(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()),
             provider: "claude".into(),
             model: "m".into(),
+            openbot: false,
             granularity: Granularity::Day,
             login: None,
             sessions: 0,
@@ -1924,6 +1969,7 @@ mod tests {
             hour: hour("2026-01-31T12"),
             provider: "claude".into(),
             model: "m".into(),
+            openbot: false,
             granularity: Granularity::Day,
             login: None,
             sessions: 0,
@@ -2100,6 +2146,7 @@ mod tests {
                 hour: Hour::midday("2026-03-10".parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,
@@ -2146,6 +2193,7 @@ mod tests {
                 hour: Hour::midday(date.parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,
@@ -3411,6 +3459,7 @@ mod tests {
                 hour: Hour::midday("2026-03-01".parse().expect("date")),
                 provider: "claude".into(),
                 model: "claude-sonnet-4-5".into(),
+                openbot: false,
                 granularity: Granularity::Day,
                 login: None,
                 sessions: 0,

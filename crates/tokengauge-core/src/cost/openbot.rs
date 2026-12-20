@@ -12,19 +12,22 @@ use super::{
 
 const SESSION_PREFIX: &str = "openbot:";
 
+impl UsageEvent {
+    pub(crate) fn is_openbot(&self) -> bool {
+        self.provider == "codex"
+            && self
+                .session
+                .as_deref()
+                .is_some_and(|id| id.starts_with(SESSION_PREFIX))
+    }
+}
+
 impl super::TranscriptRead {
     pub(crate) fn openbot_month_tokens(&self, today: NaiveDate) -> u64 {
         let month = crate::month_start(today)..=today;
         self.events
             .iter()
-            .filter(|event| {
-                event.provider == "codex"
-                    && month.contains(&event.date)
-                    && event
-                        .session
-                        .as_deref()
-                        .is_some_and(|id| id.starts_with(SESSION_PREFIX))
-            })
+            .filter(|event| event.is_openbot() && month.contains(&event.date))
             .map(|event| event.tokens.total())
             .sum()
     }

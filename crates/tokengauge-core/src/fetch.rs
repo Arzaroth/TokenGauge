@@ -1294,7 +1294,7 @@ mod tests {
         };
         let mut ordinary = event.clone();
         ordinary.openbot = false;
-        ordinary.session = Some("rollout".into());
+        ordinary.session = Some("openbot:ordinary-rollout".into());
         ordinary.tokens.output = 100;
         let prices = cost::pricing::PriceTable::vendored();
         let mixed = cost::build_report(&[event.clone(), ordinary.clone()], &prices, today);

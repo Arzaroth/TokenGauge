@@ -2118,6 +2118,14 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
         store.upsert_local(&me, from, &[archived.clone(), current.clone()], 4);
         assert_eq!(tokens_for(&store, "a"), 147);
+        let held = store.held_events("a", &["codex"]);
+        assert_eq!(
+            held.iter()
+                .filter(|e| e.openbot)
+                .map(|e| e.tokens.total())
+                .sum::<u64>(),
+            7
+        );
         store.upsert_local(&me, from, std::slice::from_ref(&background), 5);
         assert_eq!(tokens_for(&store, "a"), 147);
         let wire = store.contribution("a", now, &["codex".into()], 35).unwrap();

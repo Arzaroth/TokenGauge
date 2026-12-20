@@ -79,9 +79,18 @@ fn current_digest(path: &Path) -> Option<String> {
 struct LiveLogin {
     digest: String,
     modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    file_id: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
 }
 
 fn current_login(path: &Path) -> Option<LiveLogin> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -99,6 +108,12 @@ fn current_login(path: &Path) -> Option<LiveLogin> {
     (!token.trim().is_empty()).then(|| LiveLogin {
         digest: digest(token.as_bytes()),
         modified: metadata.modified().ok(),
+        #[cfg(unix)]
+        file_id: (metadata.dev(), metadata.ino()),
+        #[cfg(unix)]
+        changed: (metadata.ctime(), metadata.ctime_nsec()),
+        #[cfg(not(unix))]
+        created: metadata.created().ok(),
     })
 }
 

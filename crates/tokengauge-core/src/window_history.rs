@@ -1857,6 +1857,200 @@ mod tests {
     }
 
     #[test]
+    fn original_refill_openings_still_match_after_an_earlier_peer_joins() {
+        let (reset, h) = week();
+        let make = |offset, samples: &[(i64, u8)], name| {
+            let mut t = trail_of(None, "a", reset, samples);
+            t.opened_at = DateTime::from_timestamp_millis(h(1) + offset);
+            t.plans.push(plan(samples[0].0, name));
+            peer(vec![], vec![t.closed().unwrap()])
+        };
+        let a = make(0_i64, &[(h(3), 5), (h(5), 10)], "A");
+        let b = make(30_000, &[(h(4), 7)], "B");
+        let c = make(30_000, &[(h(6), 15)], "C");
+        for [local, one, two] in [
+            [&b, &a, &c],
+            [&b, &c, &a],
+            [&a, &b, &c],
+            [&a, &c, &b],
+            [&c, &a, &b],
+            [&c, &b, &a],
+        ] {
+            let mut history = WindowHistory {
+                trails: vec![],
+                closed: local.closed.clone(),
+            };
+            history.closed[0].credential = Some("work".into());
+            history.fold(&[one, two], reset);
+            assert_eq!(history.closed.len(), 1);
+            let kept = &history.closed[0];
+            assert_eq!(kept.credential.as_deref(), Some("work"));
+            assert_eq!(kept.opened_at, a.closed[0].opened_at);
+            assert_eq!(kept.samples, [(h(3), 5), (h(4), 7), (h(5), 10), (h(6), 15)]);
+            assert_eq!(
+                kept.plans,
+                [plan(h(3), "A"), plan(h(4), "B"), plan(h(6), "C")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_corrected_deadline_cannot_turn_a_refill_into_a_scheduled_window() {
+        let (reset, h) = week();
+        let last = h(0) + 10_000;
+        let mut history = WindowHistory::default();
+        for (ms, used, drift) in [(last, 70, 0), (h(1), 5, 0), (h(2), 10, 10)] {
+            let reading = Reading {
+                at: DateTime::from_timestamp_millis(ms).unwrap(),
+                used,
+                minutes: 10080,
+                resets_at: reset + Duration::seconds(drift),
+            };
+            history.observe(
+                "claude",
+                (Some("work"), Some("a")),
+                "secondary",
+                &reading,
+                None,
+            );
+        }
+        let corrected = reset + Duration::seconds(10);
+        history.prune(corrected);
+        let shared = SharedWindows::of(&history, &["claude".into()], reset);
+        let wire = serde_json::to_vec(&shared).unwrap();
+        let peer: SharedWindows = serde_json::from_slice(&wire).unwrap();
+        let mut view = WindowHistory::default();
+        view.fold(&[&peer], corrected);
+        assert_eq!(view.closed.len(), 2);
+        let m = Machine::new("corrected-deadline");
+        let row = |at| {
+            serde_json::json!({"provider":"claude","window":"secondary",
+            "accountDigest":"a","resetsAt":corrected,"plan":{"at":at,"name":"Max"}})
+        };
+        fs::write(
+            m.cache.with_file_name("tokengauge-window-plans.json"),
+            serde_json::to_vec(&[row(last + 1), row(h(1))]).unwrap(),
+        )
+        .unwrap();
+        history.backfill(&m.cache);
+        assert_eq!(history.closed[1].plans, [plan(h(1), "Max")]);
+    }
+
+    #[test]
+    fn a_peer_refill_preserves_plans_between_compressed_usage_samples() {
+        let (reset, h) = week();
+        let mut prior = trail_of(Some("work"), "a", reset, &[(h(1), 5), (h(5), 5)]);
+        prior.plans = vec![
+            plan(h(1), "A"),
+            plan(h(2), "B"),
+            plan(h(3), "C"),
+            plan(h(5), "D"),
+        ];
+        let mut next = trail_of(None, "a", reset, &[(h(4), 2)]);
+        next.opened_at = DateTime::from_timestamp_millis(h(3));
+        for (mut local, other) in [(prior.clone(), next.clone()), (next, prior.clone())] {
+            let ended = local.merge(&other);
+            assert_eq!(ended.len(), 1);
+            assert_eq!(ended[0].plans, prior.plans[..3]);
+            assert_eq!(ended[0].samples, [(h(1), 5)]);
+            assert_eq!(local.plans, [plan(h(5), "D")]);
+        }
+    }
+
+    #[test]
+    fn a_waiting_writer_reads_the_history_after_the_lock_is_released() {
+        let m = Machine::new("writer-lock");
+        let lock = fs::File::create(history_path(&m.cache).with_extension("lock")).unwrap();
+        lock.lock().unwrap();
+        let (reset, h) = week();
+        let now = Utc::now();
+        let (started, ready) = std::sync::mpsc::channel();
+        let (done, finished) = std::sync::mpsc::channel();
+        let cache = m.cache.clone();
+        let writer = std::thread::spawn(move || {
+            let mut p = payload(Some("other"), now, window(20, reset, 10080));
+            p.usage.as_mut().unwrap().login_method = Some("Max".into());
+            started.send(()).unwrap();
+            record(&cache, &mut [p], &[], now).unwrap();
+            done.send(()).unwrap();
+        });
+        ready.recv().unwrap();
+        let blocked = finished
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err();
+        let mut first = trail_of(Some("work"), "a", reset, &[(h(1), 5)]);
+        first.plans.push(plan(h(1), "Pro"));
+        let history = WindowHistory {
+            trails: vec![first.clone()],
+            closed: vec![],
+        };
+        write_atomic(
+            &history_path(&m.cache),
+            &serde_json::to_vec(&history).unwrap(),
+        )
+        .unwrap();
+        drop(lock);
+        writer.join().unwrap();
+        assert!(blocked);
+        let got = m.history();
+        assert_eq!(got.trails[0], first);
+        assert_eq!(got.trails[1].plans[0].name, "Max");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_history_replacement_leaves_the_saved_reading_intact() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = Machine::new("history-write-failure");
+        let now = Utc::now();
+        let reset = now + Duration::hours(3);
+        let mut p = payload(Some("work"), now, window(10, reset, 300));
+        p.usage.as_mut().unwrap().login_method = Some("Pro".into());
+        record(&m.cache, &mut [p], &[], now).unwrap();
+        let before = m.history();
+        let dir = m.cache.parent().unwrap();
+        let permissions = fs::metadata(dir).unwrap().permissions();
+        let later = now + Duration::minutes(1);
+        let mut next = payload(Some("work"), later, window(20, reset, 300));
+        next.usage.as_mut().unwrap().login_method = Some("Max".into());
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = record(&m.cache, &mut [next], &[&SharedWindows::default()], later);
+        fs::set_permissions(dir, permissions).unwrap();
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(m.history(), before);
+        assert!(!fleet_view_path(&m.cache).exists());
+    }
+
+    #[test]
+    fn a_snapshot_can_display_usage_while_reporting_a_history_failure() {
+        let m = Machine::new("history-error");
+        fs::create_dir(history_path(&m.cache)).unwrap();
+        let config = crate::TokenGaugeConfig {
+            credentials: crate::CredentialsConfig::off(),
+            cache_file: m.cache.clone(),
+            ..Default::default()
+        };
+        let now = Utc::now();
+        let mut p = payload(
+            Some("work"),
+            now,
+            window(20, now + Duration::days(1), 10080),
+        );
+        p.usage.as_mut().unwrap().login_method = Some("Max".into());
+        let result = crate::write_cache_full(
+            &m.cache,
+            &mut [p],
+            &[],
+            &Default::default(),
+            &config,
+            None,
+            None,
+        );
+        assert!(crate::read_cache_full(&m.cache).is_ok());
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn nearby_closed_refills_stay_separate_despite_reset_jitter() {
         let (reset, h) = week();
         let first = trail_of(None, "a", reset, &[(h(0) + 600_000, 70)]);

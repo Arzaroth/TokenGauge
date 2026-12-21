@@ -812,6 +812,9 @@ impl WindowHistory {
         if record.account_digest.is_none() {
             return;
         }
+        let nominal = |c: &ClosedWindow| {
+            c.resets_at - c.opened_at == chrono::Duration::minutes(i64::from(c.window_minutes))
+        };
         let same = |c: &ClosedWindow| {
             c.account_digest == record.account_digest
                 && c.provider == record.provider
@@ -819,6 +822,7 @@ impl WindowHistory {
                 && near(c.resets_at, record.resets_at, record.window_minutes)
                 && near(c.opened_at, record.opened_at, record.window_minutes)
                 && (c.opened_at == record.opened_at
+                    || (nominal(c) && nominal(&record))
                     || (c.opened_at < record.seen_at && record.opened_at < c.seen_at))
         };
         if let Some(kept) = self.closed.iter_mut().find(|c| same(c)) {

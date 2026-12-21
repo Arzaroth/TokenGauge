@@ -1672,11 +1672,117 @@ mod tests {
             history.fold(&peers, reset + Duration::minutes(1));
             assert_eq!(history.closed.len(), 1);
             let kept = &history.closed[0];
+            assert_eq!(kept.opened_at.timestamp_millis(), h(0));
+            assert_eq!(kept.resets_at, reset);
             assert_eq!(kept.samples, [(early, 1), (late, 2)]);
             assert_eq!(kept.plans, [plan(early, "A"), plan(late, "B")]);
             assert_eq!(kept.used, 2);
             assert_eq!(kept.seen_at.timestamp_millis(), late);
+            let mut local = WindowHistory {
+                trails: vec![],
+                closed: peers[0].closed.clone(),
+            };
+            local.fold(&peers[1..], reset + Duration::minutes(1));
+            assert_eq!(local, history);
         }
+    }
+
+    #[test]
+    fn nominal_reset_drift_never_absorbs_a_refill_in_any_peer_order() {
+        let (reset, h) = week();
+        let start = h(0);
+        let make = |drift, opened: Option<i64>, seconds: i64, used, name| {
+            let at = start + seconds * 1000;
+            let mut t = trail_of(None, "a", reset + Duration::seconds(drift), &[(at, used)]);
+            t.opened_at = opened.and_then(|s| DateTime::from_timestamp_millis(start + s * 1000));
+            t.plans.push(plan(at, name));
+            peer(vec![], vec![t.closed().unwrap()])
+        };
+        let a = make(0, None, 10, 70, "A");
+        let b = make(30, None, 45, 80, "B");
+        let c = make(0, Some(10), 20, 2, "C");
+        for peers in [
+            [&a, &b, &c],
+            [&b, &a, &c],
+            [&a, &c, &b],
+            [&b, &c, &a],
+            [&c, &a, &b],
+            [&c, &b, &a],
+        ] {
+            let mut history = WindowHistory::default();
+            history.fold(&peers, reset + Duration::minutes(1));
+            history.closed.sort_by_key(|c| c.opened_at);
+            assert_eq!(history.closed.len(), 2);
+            let first = &history.closed[0];
+            assert_eq!(first.opened_at.timestamp_millis(), start);
+            assert_eq!(first.resets_at, reset);
+            assert_eq!(first.samples, [(start + 10_000, 70), (start + 45_000, 80)]);
+            assert_eq!(
+                first.plans,
+                [plan(start + 10_000, "A"), plan(start + 45_000, "B")]
+            );
+            assert_eq!(history.closed[1], c.closed[0]);
+        }
+    }
+
+    #[test]
+    fn overlapping_refill_estimates_need_overlapping_readings() {
+        let (reset, h) = week();
+        let mut a = trail_of(Some("work"), "a", reset, &[(h(2), 50), (h(2) + 60_000, 70)]);
+        a.opened_at = DateTime::from_timestamp_millis(h(1));
+        a.plans.push(plan(h(2), "A"));
+        let mut b = trail_of(None, "a", reset, &[(h(3), 5)]);
+        b.opened_at = DateTime::from_timestamp_millis(h(2) - 30_000);
+        b.plans.push(plan(h(3), "B"));
+        let mut same = trail_of(None, "a", reset, &[(h(2) + 30_000, 60)]);
+        same.opened_at = DateTime::from_timestamp_millis(h(1) + 10_000);
+        let mut history = WindowHistory {
+            trails: vec![],
+            closed: vec![a.closed().unwrap()],
+        };
+        history.fold(
+            &[&peer(
+                vec![],
+                vec![b.closed().unwrap(), same.closed().unwrap()],
+            )],
+            reset,
+        );
+        assert_eq!(history.closed.len(), 2);
+        assert_eq!(history.closed[0].plans, a.plans);
+        assert_eq!(history.closed[0].samples.len(), 3);
+        assert_eq!(history.closed[1].plans, b.plans);
+    }
+
+    #[test]
+    fn refill_backfills_start_at_the_first_confirmed_reading() {
+        let m = Machine::new("refill-backfill");
+        let (reset, h) = week();
+        let mut t = trail_of(Some("work"), "a", reset, &[(h(4), 1), (h(6), 5)]);
+        t.opened_at = DateTime::from_timestamp_millis(h(2));
+        let rows: Vec<_> = (2..=6).map(|hour| serde_json::json!({
+            "provider":"claude", "accountDigest":"a", "window":"secondary", "resetsAt":reset,
+            "plan":{"name":hour.to_string(), "at":h(hour)}
+        })).collect();
+        fs::write(
+            m.cache.with_file_name("tokengauge-window-plans.json"),
+            serde_json::to_vec(&rows).unwrap(),
+        )
+        .unwrap();
+        let mut history = WindowHistory {
+            trails: vec![t.clone()],
+            closed: vec![],
+        };
+        let expected = [plan(h(4), "4"), plan(h(5), "5"), plan(h(6), "6")];
+        history.backfill(&m.cache);
+        assert_eq!(history.trails[0].plans, expected);
+        history.trails.clear();
+        history.closed.push(t.closed().unwrap());
+        history.backfill(&m.cache);
+        assert_eq!(history.closed[0].plans, expected);
+        history.closed[0].samples.clear();
+        history.closed[0].plans.clear();
+        history.backfill(&m.cache);
+        assert_eq!(history.closed[0].plans, [plan(h(6), "6")]);
     }
 
     #[test]

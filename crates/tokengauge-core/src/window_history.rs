@@ -624,6 +624,16 @@ pub fn record(
     now: DateTime<Utc>,
 ) -> io::Result<()> {
     let _guard = lock_history(cache_file).inspect_err(|_| drop_view(cache_file))?;
+    record_locked(cache_file, payloads, peers, now, write_atomic)
+}
+
+fn record_locked(
+    cache_file: &Path,
+    payloads: &mut [ProviderPayload],
+    peers: &[&SharedWindows],
+    now: DateTime<Utc>,
+    save: impl FnOnce(&Path, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     let path = history_path(cache_file);
     let (mut history, read_error) = match WindowHistory::load(&path) {
         Ok(history) => (history, None),
@@ -662,8 +672,7 @@ pub fn record(
         return Err(error);
     }
     if history != before {
-        write_atomic(&path, &serde_json::to_vec(&history)?)
-            .inspect_err(|_| drop_view(cache_file))?;
+        save(&path, &serde_json::to_vec(&history)?).inspect_err(|_| drop_view(cache_file))?;
     }
     write_view(cache_file, &history, peers, now);
     Ok(())

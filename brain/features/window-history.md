@@ -41,7 +41,8 @@ account starts its own trail.
 - **A closed window leaves a record**: when a window of a day or longer ends,
   early or when due, `closed` gains its `provider`, `credential`, `window`,
   `windowMinutes`, `openedAt` (the trail's, else a whole window before its
-  reset), the `resetsAt` it was due at, `used`, the last
+  reset), `refilled: true` for an in-place refill, the `resetsAt` it was
+  due at, `used`, the last
   figure seen, `seenAt`, when it was seen, and `samples`, the trail up to
   then, with the `accountDigest` when there was one. A record is kept a year
   after its reset, its `samples` eight weeks: enough for remuda to learn
@@ -96,9 +97,10 @@ from the start of the window, including before the first fetch.
 ```
 
 The next snapshot write merges matching observations. Replays are
-idempotent. Keep the private input as the recovery source. Concurrent
-writers can replace an import with an older copy of the history, and
-the next write can replay it. To retire the input, stop all writers,
+idempotent. Keep the private input as the recovery source. Current
+writers [lock the history](../decisions/DEC-20261221-246543-window-history-writers.md)
+during updates. Older writers can still replace an import and the
+next write can replay it. To retire the input, stop all writers,
 wait for in-flight refreshes to finish, verify the observations in local
 history and archive the input privately. Normal fleet rules apply to
 the resulting history.
@@ -107,8 +109,10 @@ Before rolling back, stop the daemon and all other writers using this
 cache. Back up `tokengauge-window-history.json` and any backfill input
 privately. An older writer can drop all plan fields when it rewrites
 history. Run the older version with its snapshot in a different directory.
-Changing just the snapshot filename shares the same history file. Switch
-back to the original directory after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
+Changing just the snapshot filename shares the same history file.
+Keep the older writer disconnected from fleet sync to avoid replacing
+this device's shared observations. Switch back to the original directory
+after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
 
 ## The burn
 
@@ -132,6 +136,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `refill_backfills_start_at_the_first_confirmed_reading`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `refill_backfills_start_at_the_first_confirmed_reading`, `a_corrected_deadline_cannot_turn_a_refill_into_a_scheduled_window`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

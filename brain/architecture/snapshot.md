@@ -24,6 +24,7 @@ own:
 | `tokengauge-codex-401.reset` | Private v1 flag for a pending reset, kept idle after consumption |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
 | `tokengauge-window-plans.json` | private replay source for [plan backfill and rollback](../features/window-history.md#plan-history), read on snapshot writes |
+| `tokengauge-window-history.lock` | Serializes window history updates and fleet view rebuilds |
 | `tokengauge-window-history.json` | each window's trail since it opened ([../features/window-history.md](../features/window-history.md)); written with the snapshot, without a revision bump |
 | `tokengauge-prices.json`, `tokengauge-prices-missed.json` | the fetched price table and the unpriced set ([cost.md](cost.md)) |
 | `tokengauge-fleet.json`, `tokengauge-fleet.lock`, `tokengauge-backfilled`, `tokengauge-backfill-retry` | the fleet store, its writer lock, the backfill marker, and when a backfill whose read had gaps may run again ([sync.md](sync.md)) |
@@ -90,6 +91,11 @@ Every write goes through `write_cache_full`: atomic write, then rewrite
 `Gio.FileMonitor`, and `--wait-change` long-polling for Plasma, whose toolkit has
 no watcher) and re-run `--json`. Their poll timers stay: with no daemon, a poll
 is what ages the snapshot out and triggers the next fetch.
+
+If the [window history update](../decisions/DEC-20261221-246543-window-history-writers.md)
+fails, `write_cache_full` still saves the current quota snapshot and bumps
+the revision when possible. It returns the history error to the caller.
+The fleet view cannot publish the unsaved copy.
 
 **Rendering is not fetching.** Reset countdowns are measured when `panel.rs`
 builds the row, so every frontend re-renders on a short cycle while visible

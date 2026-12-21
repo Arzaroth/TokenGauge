@@ -454,7 +454,10 @@ every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 
 - Optional `plans` observations travel with trails and closed windows. The
   fleet expands the intermediate timestamps in `between` before splitting
-  on refills and groups equal consecutive observations inside each instance. A peer with no plan history contributes no plan evidence.
+  on refills and groups equal consecutive observations inside each instance.
+  A plan through the refill boundary stays with the preceding instance even
+  if its usage sample was compressed away. A peer with no plan history
+  contributes no plan evidence.
 - A peer trail joins a local trail of the same provider, account and window.
   A login no local trail holds is not taken in: remuda reads trails by name.
 - **Same instance** (reset instants within a twentieth of the window, an hour
@@ -464,12 +467,17 @@ every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 - **A later instance** replaces the local trail under the local name, closing
   it; an earlier one is history already.
 - **A closed window** matches on provider, account, window and duration,
-  with the same time tolerance for the opening and reset. Two scheduled
-  windows (opening equals reset minus duration) can match even when one
+  with the same time tolerance for the opening and reset. A closed
+  window marked `refilled` stays a refill even if a corrected reset
+  makes its opening look scheduled. For older records without that
+  marker, an opening equal to reset minus duration indicates a scheduled
+  window. Two scheduled windows can match even when one
   machine stopped reporting before the other opening. A scheduled window
   stays separate from a refill. Two refills need the same opening or
   overlapping ranges of actual readings. Without samples, only the final
-  reading is known. The fleet keeps the earliest opening together with
+  reading is known. Matching uses the original observations from each
+  machine. A peer can connect two groups through a shared opening and
+  overlapping readings. The fleet keeps the earliest opening together with
   its reset, joins samples and plans, and keeps the latest figure. For
   simultaneous readings it keeps the higher figure. A local account
   retains its local name.
@@ -505,7 +513,7 @@ past the printed hours leaves them out again; an adoption moves the record
 ## Sources
 
 - `crates/tokengauge-core/src/sync/{mod,contribution,fleet,hour,crypto,transport,s3,run,report,store,config}.rs` (`adopt`, `settle_adoptions`, `drop_vanished`, `store::lock`, `merge_local`, `KeySet`, `left_out`, `release_left_out`, `LeftOut`, `session_prints`, `PrintSet`)
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `WindowHistory::close`, `nominal_reset_drift_never_absorbs_a_refill_in_any_peer_order`, `overlapping_refill_estimates_need_overlapping_readings`, `nearby_closed_refills_stay_separate_despite_reset_jitter`, `record`, `refresh_fleet_view`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `WindowHistory::fold_closed`, `original_refill_openings_still_match_after_an_earlier_peer_joins`, `a_peer_refill_preserves_plans_between_compressed_usage_samples`, `nominal_reset_drift_never_absorbs_a_refill_in_any_peer_order`, `overlapping_refill_estimates_need_overlapping_readings`, `nearby_closed_refills_stay_separate_despite_reset_jitter`, `record`, `refresh_fleet_view`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`native_costs`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)
 - [`crates/tokengauge-core/src/device.rs`](../../crates/tokengauge-core/src/device.rs), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`redo_backfill`)
 - [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs)

@@ -9,8 +9,8 @@
 //! leaves a closing record behind, kept a year, of how full it got, with the
 //! trail itself for the first eight weeks.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -413,10 +413,14 @@ impl WindowHistory {
     /// `None` when the file is there but could not be read: it may hold
     /// trails, and writing over it would lose them.
     pub fn read(path: &Path) -> Option<WindowHistory> {
+        Self::load(path).ok()
+    }
+
+    fn load(path: &Path) -> io::Result<Self> {
         match fs::read_to_string(path) {
-            Ok(text) => Some(serde_json::from_str(&text).unwrap_or_default()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(WindowHistory::default()),
-            Err(_) => None,
+            Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
         }
     }
 
@@ -592,6 +596,20 @@ pub(crate) fn windows_mut(usage: &mut UsageSnapshot) -> Vec<(String, &mut UsageW
     windows
 }
 
+fn lock_history(cache_file: &Path) -> io::Result<fs::File> {
+    let path = history_path(cache_file).with_extension("lock");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
 /// Adds what this fetch saw to the history beside `cache_file`, and sets each
 /// window's burn and opening from its trail with the fleet's samples of it
 /// folded in. A payload served stale saw nothing new, so it adds nothing. The
@@ -604,11 +622,13 @@ pub fn record(
     payloads: &mut [ProviderPayload],
     peers: &[&SharedWindows],
     now: DateTime<Utc>,
-) {
+) -> io::Result<()> {
+    let _guard = lock_history(cache_file).inspect_err(|_| drop_view(cache_file))?;
     let path = history_path(cache_file);
-    let read = WindowHistory::read(&path);
-    let readable = read.is_some();
-    let mut history = read.unwrap_or_default();
+    let (mut history, read_error) = match WindowHistory::load(&path) {
+        Ok(history) => (history, None),
+        Err(error) => (WindowHistory::default(), Some(error)),
+    };
     let before = history.clone();
     history.backfill(cache_file);
     let mut seen = Vec::new();
@@ -637,16 +657,16 @@ pub fn record(
         window.opened_at = opened.map(|at| at.to_rfc3339()).or(window.opened_at.take());
     });
     history.prune(now);
-    if !readable {
+    if let Some(error) = read_error {
         drop_view(cache_file);
-        return;
+        return Err(error);
     }
-    if history != before
-        && let Ok(text) = serde_json::to_string(&history)
-    {
-        let _ = write_atomic(&path, text.as_bytes());
+    if history != before {
+        write_atomic(&path, &serde_json::to_vec(&history)?)
+            .inspect_err(|_| drop_view(cache_file))?;
     }
     write_view(cache_file, &history, peers, now);
+    Ok(())
 }
 
 fn for_each_reading(
@@ -935,6 +955,10 @@ impl WindowHistory {
 /// and what the fleet store holds now. Run on every sync cycle, so peers the
 /// store dropped, a key change's among them, leave the view with it.
 pub fn refresh_fleet_view(cache_file: &Path, peers: &[&SharedWindows], now: DateTime<Utc>) {
+    let Ok(_guard) = lock_history(cache_file) else {
+        drop_view(cache_file);
+        return;
+    };
     match WindowHistory::read(&history_path(cache_file)) {
         Some(history) => write_view(cache_file, &history, peers, now),
         None => drop_view(cache_file),
@@ -962,9 +986,12 @@ fn write_view(
     let mut view = history.with_fleet(peers, now);
     view.prune(now);
     if WindowHistory::read(&path).as_ref() != Some(&view)
-        && let Ok(text) = serde_json::to_string(&view)
+        && serde_json::to_vec(&view)
+            .map_err(io::Error::from)
+            .and_then(|bytes| write_atomic(&path, &bytes))
+            .is_err()
     {
-        let _ = write_atomic(&path, text.as_bytes());
+        drop_view(cache_file);
     }
 }
 
@@ -1032,7 +1059,7 @@ mod tests {
             mut payloads: Vec<ProviderPayload>,
             now: DateTime<Utc>,
         ) -> Vec<ProviderPayload> {
-            record(&self.cache, &mut payloads, &[], now);
+            let _ = record(&self.cache, &mut payloads, &[], now);
             payloads
         }
 
@@ -1950,7 +1977,7 @@ mod tests {
         let fetch = |m: &Machine, peers: &[&SharedWindows], hours: i64, used: u8| {
             let mut payloads = vec![payload(Some("work"), at(hours), window(used, reset, 10080))];
             payloads[0].credential.account_digest = Some("a".into());
-            record(&m.cache, &mut payloads, peers, at(hours));
+            record(&m.cache, &mut payloads, peers, at(hours)).unwrap();
             payloads[0].usage.as_ref().unwrap().primary.clone().unwrap()
         };
         let theirs = peer(

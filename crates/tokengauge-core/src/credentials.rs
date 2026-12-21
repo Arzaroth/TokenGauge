@@ -1378,7 +1378,7 @@ pub(crate) mod tests {
         assert_eq!(perso.source.as_deref(), Some("carried"));
         assert_eq!(perso.credential.plan_weight, Some(5.0));
         let cache = store.join("carried-cache.json");
-        crate::window_history::record(&cache, &mut [perso.clone()], &[], now);
+        crate::window_history::record(&cache, &mut [perso.clone()], &[], now).unwrap();
         let history = crate::window_history::WindowHistory::read(
             &crate::window_history::history_path(&cache),
         )

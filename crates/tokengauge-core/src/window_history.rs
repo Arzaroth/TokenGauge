@@ -2061,6 +2061,139 @@ mod tests {
         assert_eq!(got.trails[1].plans[0].name, "Max");
     }
 
+    #[test]
+    fn a_waiting_snapshot_uses_the_peer_store_saved_during_its_wait() {
+        let m = Machine::new("waiting-snapshot");
+        let mut config = crate::TokenGaugeConfig {
+            credentials: crate::CredentialsConfig::off(),
+            cache_file: m.cache.clone(),
+            ..Default::default()
+        };
+        config.sync.enabled = true;
+        let now = Utc::now();
+        let reset = now + Duration::days(2);
+        let mut p = payload(Some("work"), now, window(40, reset, 10080));
+        p.credential.account_digest = Some("a".into());
+        let lock = lock_history(&m.cache).unwrap();
+        let (started, ready) = std::sync::mpsc::channel();
+        let (done, finished) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            crate::write_cache_full(
+                &config.cache_file,
+                &mut [p],
+                &[],
+                &Default::default(),
+                &config,
+                None,
+                None,
+            )
+            .unwrap();
+            done.send(()).unwrap();
+        });
+        ready.recv().unwrap();
+        let blocked = finished
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err();
+        let at = (now - Duration::hours(2)).timestamp_millis();
+        let mut trail = trail_of(None, "a", reset, &[(at, 30)]);
+        trail.window = "primary".into();
+        trail.plans.push(plan(at, "Pro"));
+        let mut fleet = crate::sync::FleetStore::new();
+        fleet.devices.entry("peer".into()).or_default().windows = peer(vec![trail], vec![]);
+        crate::sync::store::save(&m.cache, &fleet).unwrap();
+        drop(lock);
+        writer.join().unwrap();
+        assert!(blocked);
+        let view = WindowHistory::read(&fleet_view_path(&m.cache)).unwrap();
+        assert_eq!(view.trails[0].plans, [plan(at, "Pro")]);
+        assert!(m.history().trails[0].plans.is_empty());
+    }
+
+    #[test]
+    fn a_failed_refill_uses_saved_pace_and_removes_the_existing_view() {
+        let m = Machine::new("failed-refill");
+        let now = Utc::now();
+        let reset = now + Duration::hours(3);
+        let mut first = payload(Some("work"), now, window(80, reset, 300));
+        first.credential.account_digest = Some("a".into());
+        let at = (now - Duration::minutes(20)).timestamp_millis();
+        let mut trail = trail_of(None, "a", reset, &[(at, 70)]);
+        trail.window = "primary".into();
+        trail.window_minutes = 300;
+        trail.plans.push(plan(at, "Pro"));
+        let peers = [&peer(vec![trail], vec![])];
+        record(&m.cache, &mut [first], &peers, now).unwrap();
+        let before = m.history();
+        let view = fleet_view_path(&m.cache);
+        assert!(view.is_file());
+        assert_eq!(
+            WindowHistory::read(&view).unwrap().trails[0].plans,
+            [plan(at, "Pro")]
+        );
+        let later = now + Duration::minutes(10);
+        let next = window(10, reset, 300);
+        let expected = burn(&before.trails[0], &Reading::of(&next, later).unwrap());
+        let mut payloads = [payload(Some("work"), later, next)];
+        payloads[0].credential.account_digest = Some("a".into());
+        let _lock = lock_history(&m.cache).unwrap();
+        let result = record_locked(&m.cache, &mut payloads, &peers, later, |_, _| {
+            Err(io::Error::other("history replacement failed"))
+        });
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "history replacement failed"
+        );
+        assert_eq!(m.history(), before);
+        assert!(!view.exists());
+        let shown = payloads[0]
+            .usage
+            .as_ref()
+            .unwrap()
+            .primary
+            .as_ref()
+            .unwrap();
+        assert_eq!(shown.used_percent, Some(10));
+        assert_eq!(shown.opened_at, None);
+        assert_eq!(shown.burn, expected);
+    }
+
+    #[test]
+    fn only_a_matching_saved_account_supplies_a_refill_opening_on_failure() {
+        let m = Machine::new("saved-opening");
+        let now = Utc::now();
+        let reset = now + Duration::hours(3);
+        let reading = |minutes, used, account: &str| {
+            let at = now + Duration::minutes(minutes);
+            let mut p = payload(Some("work"), at, window(used, reset, 300));
+            p.credential.account_digest = Some(account.into());
+            p
+        };
+        m.fetch(vec![reading(0, 80, "a")], now);
+        m.fetch(vec![reading(10, 20, "a")], now + Duration::minutes(10));
+        let opened = m.history().trails[0].opened_at.unwrap().to_rfc3339();
+        let _lock = lock_history(&m.cache).unwrap();
+        for (account, expected) in [("a", Some(opened)), ("b", None)] {
+            let mut payloads = [reading(20, 5, account)];
+            let result = record_locked(
+                &m.cache,
+                &mut payloads,
+                &[],
+                now + Duration::minutes(20),
+                |_, _| Err(io::Error::other("history replacement failed")),
+            );
+            assert!(result.is_err());
+            let shown = payloads[0]
+                .usage
+                .as_ref()
+                .unwrap()
+                .primary
+                .as_ref()
+                .unwrap();
+            assert_eq!(shown.opened_at, expected);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn failed_history_replacement_leaves_the_saved_reading_intact() {

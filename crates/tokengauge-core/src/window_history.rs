@@ -1582,6 +1582,83 @@ mod tests {
         SharedWindows { trails, closed }
     }
 
+    fn plan(at: i64, name: &str) -> Plan {
+        serde_json::from_value(serde_json::json!({"at": at, "name": name})).unwrap()
+    }
+
+    #[test]
+    fn late_plan_evidence_restores_the_original_run_boundaries() {
+        let mut plans = Vec::new();
+        for at in [10, 20, 30] {
+            add_plans(&mut plans, &[plan(at, "A")]);
+        }
+        let wire = serde_json::to_string(&plans).unwrap();
+        let mut plans: Vec<Plan> = serde_json::from_str(&wire).unwrap();
+        add_plans(&mut plans, &[plan(25, "B")]);
+        let expected = vec![plan(10, "A"), plan(20, "A"), plan(25, "B"), plan(30, "A")];
+        assert_eq!(plans, expected);
+        add_plans(&mut plans, &expected);
+        assert_eq!(plans, expected);
+    }
+
+    #[test]
+    fn fleet_plans_preserve_interleaved_readings_in_either_order() {
+        let (reset, h) = week();
+        let mut a = trail_of(None, "a", reset, &[(h(1), 5), (h(5), 25)]);
+        for at in [h(1), h(3), h(5)] {
+            push_plan(&mut a.plans, plan(at, "A"));
+        }
+        let mut b = trail_of(None, "a", reset, &[(h(2), 10), (h(4), 20)]);
+        b.plans = vec![plan(h(2), "B"), plan(h(4), "B")];
+        let first = peer(vec![a], vec![]);
+        let second = peer(vec![b], vec![]);
+        for peers in [[&first, &second], [&second, &first]] {
+            let mut history = WindowHistory {
+                trails: vec![trail_of(Some("work"), "a", reset, &[(h(6), 30)])],
+                closed: vec![],
+            };
+            history.fold(&peers, Utc::now());
+            assert_eq!(
+                history.trails[0].plans,
+                [
+                    plan(h(1), "A"),
+                    plan(h(2), "B"),
+                    plan(h(3), "A"),
+                    plan(h(4), "B"),
+                    plan(h(5), "A")
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn nearby_closed_refills_stay_separate_despite_reset_jitter() {
+        let (reset, h) = week();
+        let first = trail_of(None, "a", reset, &[(h(0) + 600_000, 70)]);
+        let mut before = first.closed().unwrap();
+        before.plans.push(plan(h(0) + 600_000, "A"));
+        let mut after = before.clone();
+        after.opened_at = before.seen_at;
+        after.seen_at += Duration::minutes(20);
+        after.plans = vec![plan(after.seen_at.timestamp_millis(), "B")];
+        after.samples = vec![(after.seen_at.timestamp_millis(), 5)];
+        after.used = 5;
+        let mut jitter = before.clone();
+        jitter.opened_at += Duration::seconds(2);
+        jitter.resets_at += Duration::seconds(2);
+        for records in [
+            vec![before.clone(), after.clone(), jitter.clone()],
+            vec![after.clone(), before.clone(), jitter.clone()],
+        ] {
+            let mut history = WindowHistory::default();
+            history.fold(&[&peer(vec![], records)], Utc::now());
+            history.closed.sort_by_key(|c| c.opened_at);
+            assert_eq!(history.closed.len(), 2);
+            assert_eq!(history.closed[0].plans, before.plans);
+            assert_eq!(history.closed[1].plans, after.plans);
+        }
+    }
+
     #[test]
     fn plans_follow_fresh_readings_and_resets() {
         let m = Machine::new("plans");
@@ -2071,8 +2148,14 @@ mod tests {
             )],
             closed: Vec::new(),
         };
-        let theirs = trail_of(None, "a", reset, &[(h(20), 5), (h(40), 10)]);
+        let mut theirs = trail_of(None, "a", reset, &[(h(20), 5), (h(40), 10)]);
+        history.trails[0].plans = vec![plan(h(10), "Pro"), plan(h(30), "Pro")];
+        theirs.plans = vec![plan(h(20), "Pro"), plan(h(40), "Pro")];
         history.fold(&[&peer(vec![theirs], Vec::new())], Utc::now());
+        assert_eq!(
+            history.closed[1].plans,
+            [plan(h(20), "Pro"), plan(h(30), "Pro")]
+        );
         let records: Vec<_> = history
             .closed
             .iter()

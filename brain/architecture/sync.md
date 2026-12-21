@@ -464,11 +464,12 @@ every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 - **A later instance** replaces the local trail under the local name, closing
   it; an earlier one is history already.
 - **A closed window** is filed once per instance (account, window, reset and
-  opening alike). Nearby but distinct openings must overlap in observed
-  time, so a refill at the previous last reading starts a separate window.
-  Whichever machine saw it last keeps its figure, and the
-  samples of both are joined. One for an
-  account this machine holds takes the local name.
+  opening alike). When both openings equal the reset minus the window
+  duration, the same time tolerance applies even if one machine's last
+  reading predates the other opening. Otherwise, distinct openings must
+  overlap in observed time. A refill at the previous last reading starts
+  a separate window. The fleet joins both machines' samples and plans and
+  keeps the latest figure. A local account retains its local name.
 
 The view is what the burn, the pace and remuda's drain chart read. It is never
 published: a machine shares its own history only, as it shares its own token
@@ -501,7 +502,7 @@ past the printed hours leaves them out again; an adoption moves the record
 ## Sources
 
 - `crates/tokengauge-core/src/sync/{mod,contribution,fleet,hour,crypto,transport,s3,run,report,store,config}.rs` (`adopt`, `settle_adoptions`, `drop_vanished`, `store::lock`, `merge_local`, `KeySet`, `left_out`, `release_left_out`, `LeftOut`, `session_prints`, `PrintSet`)
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `record`, `refresh_fleet_view`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `WindowHistory::close`, `nominal_openings_merge_despite_reset_jitter_before_the_first_peer_reading`, `nearby_closed_refills_stay_separate_despite_reset_jitter`, `record`, `refresh_fleet_view`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`native_costs`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)
 - [`crates/tokengauge-core/src/device.rs`](../../crates/tokengauge-core/src/device.rs), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`redo_backfill`)
 - [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs)

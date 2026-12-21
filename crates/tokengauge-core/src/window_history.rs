@@ -55,10 +55,41 @@ pub struct Plan {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    between: Vec<i64>,
 }
 
-fn add_plans(plans: &mut Vec<Plan>, extra: impl IntoIterator<Item = Plan>) {
-    plans.extend(extra);
+fn push_plan(plans: &mut Vec<Plan>, plan: Plan) {
+    let same = |p: &Plan| p.name == plan.name && p.weight == plan.weight;
+    match plans.as_mut_slice() {
+        [.., prev, last] if same(prev) && same(last) => {
+            last.between.push(last.at);
+            last.at = plan.at;
+        }
+        _ => plans.push(plan),
+    }
+}
+
+fn compact_plans(points: impl IntoIterator<Item = Plan>) -> Vec<Plan> {
+    let mut plans = Vec::new();
+    for plan in points {
+        push_plan(&mut plans, plan);
+    }
+    plans
+}
+
+fn joined_plans(left: &[Plan], right: &[Plan]) -> Vec<Plan> {
+    let mut plans = Vec::new();
+    for plan in left.iter().chain(right) {
+        for at in plan.between.iter().chain([&plan.at]) {
+            plans.push(Plan {
+                at: *at,
+                name: plan.name.clone(),
+                weight: plan.weight,
+                between: Vec::new(),
+            });
+        }
+    }
     plans.sort_by(|a, b| {
         a.at.cmp(&b.at)
             .then_with(|| a.name.cmp(&b.name))
@@ -69,15 +100,13 @@ fn add_plans(plans: &mut Vec<Plan>, extra: impl IntoIterator<Item = Plan>) {
             })
     });
     plans.dedup();
-    let mut compact: Vec<Plan> = Vec::new();
-    for plan in plans.drain(..) {
-        let same = |p: &Plan| p.name == plan.name && p.weight == plan.weight;
-        match compact.as_mut_slice() {
-            [.., prev, last] if same(prev) && same(last) => *last = plan,
-            _ => compact.push(plan),
-        }
+    plans
+}
+
+fn add_plans(plans: &mut Vec<Plan>, extra: &[Plan]) {
+    if !extra.is_empty() {
+        *plans = compact_plans(joined_plans(plans, extra));
     }
-    *plans = compact;
 }
 
 /// How full a window instance got before it reset, early or when due.
@@ -226,7 +255,7 @@ impl Trail {
             return;
         }
         if let Some(plan) = plan {
-            add_plans(&mut self.plans, [plan]);
+            push_plan(&mut self.plans, plan);
         }
         self.resets_at = reading.resets_at;
         self.window_minutes = reading.minutes;
@@ -270,6 +299,7 @@ impl Backfill {
             && Some(self.account_digest.as_str()) == digest
             && self.window == window
             && self.resets_at == reset
+            && self.plan.between.is_empty()
             && !self.plan.name.trim().is_empty()
             && self.plan.at <= seen
             && self.plan.at >= due
@@ -286,34 +316,42 @@ impl WindowHistory {
         let Ok(rows) = serde_json::from_slice::<Vec<Backfill>>(&bytes) else {
             return;
         };
-        for row in rows {
-            for c in &mut self.closed {
-                if row.matches(
-                    &c.provider,
-                    c.account_digest.as_deref(),
-                    &c.window,
-                    (c.resets_at, c.window_minutes),
-                    Some(c.opened_at),
-                    c.seen_at.timestamp_millis(),
-                ) {
-                    add_plans(&mut c.plans, [row.plan.clone()]);
-                }
-            }
-            for t in &mut self.trails {
-                let Some(&(seen, _)) = t.samples.last() else {
-                    continue;
-                };
-                if row.matches(
-                    &t.provider,
-                    t.account_digest.as_deref(),
-                    &t.window,
-                    (t.resets_at, t.window_minutes),
-                    t.opened_at,
-                    seen,
-                ) {
-                    add_plans(&mut t.plans, [row.plan.clone()]);
-                }
-            }
+        for c in &mut self.closed {
+            let matching: Vec<_> = rows
+                .iter()
+                .filter(|row| {
+                    row.matches(
+                        &c.provider,
+                        c.account_digest.as_deref(),
+                        &c.window,
+                        (c.resets_at, c.window_minutes),
+                        Some(c.opened_at),
+                        c.seen_at.timestamp_millis(),
+                    )
+                })
+                .map(|row| row.plan.clone())
+                .collect();
+            add_plans(&mut c.plans, &matching);
+        }
+        for t in &mut self.trails {
+            let Some(&(seen, _)) = t.samples.last() else {
+                continue;
+            };
+            let matching: Vec<_> = rows
+                .iter()
+                .filter(|row| {
+                    row.matches(
+                        &t.provider,
+                        t.account_digest.as_deref(),
+                        &t.window,
+                        (t.resets_at, t.window_minutes),
+                        t.opened_at,
+                        seen,
+                    )
+                })
+                .map(|row| row.plan.clone())
+                .collect();
+            add_plans(&mut t.plans, &matching);
         }
     }
 
@@ -394,12 +432,12 @@ impl Trail {
     ) -> Option<ClosedWindow> {
         let &(ms, used) = samples.last()?;
         (self.window_minutes >= CLOSED_MIN_MINUTES).then(|| ClosedWindow {
-            plans: self
-                .plans
-                .iter()
-                .filter(|p| p.at <= ms && opened_at.is_none_or(|t| p.at > t.timestamp_millis()))
-                .cloned()
-                .collect(),
+            plans: compact_plans(
+                self.plans
+                    .iter()
+                    .filter(|p| p.at <= ms && opened_at.is_none_or(|t| p.at > t.timestamp_millis()))
+                    .cloned(),
+            ),
             provider: self.provider.clone(),
             credential: self.credential.clone(),
             account_digest: self.account_digest.clone(),
@@ -592,6 +630,7 @@ fn for_each_reading(
                 at: at.timestamp_millis(),
                 name: name.to_owned(),
                 weight: payload.credential.plan_weight,
+                between: Vec::new(),
             });
         for (name, window) in windows_mut(usage) {
             if let Some(reading) = Reading::of(window, at) {
@@ -670,7 +709,7 @@ impl Trail {
     /// samples is a refill neither saw. What came before the opening ended,
     /// and is handed back as closed.
     fn merge(&mut self, peer: &Trail) -> Vec<ClosedWindow> {
-        add_plans(&mut self.plans, peer.plans.iter().cloned());
+        self.plans = joined_plans(&self.plans, &peer.plans);
         let mut ended = Vec::new();
         let mut opened = self.opened_at.max(peer.opened_at);
         if let Some(at) = opened.filter(|at| Some(*at) != self.opened_at) {
@@ -707,6 +746,7 @@ impl Trail {
         if let Some(at) = opened {
             self.plans.retain(|p| p.at > at.timestamp_millis());
         }
+        self.plans = compact_plans(std::mem::take(&mut self.plans));
         self.opened_at = opened;
         ended
     }
@@ -774,9 +814,11 @@ impl WindowHistory {
                 && c.window == record.window
                 && near(c.resets_at, record.resets_at, record.window_minutes)
                 && near(c.opened_at, record.opened_at, record.window_minutes)
+                && (c.opened_at == record.opened_at
+                    || (c.opened_at < record.seen_at && record.opened_at < c.seen_at))
         };
         if let Some(kept) = self.closed.iter_mut().find(|c| same(c)) {
-            add_plans(&mut kept.plans, record.plans);
+            add_plans(&mut kept.plans, &record.plans);
             if record.seen_at > kept.seen_at {
                 kept.used = record.used;
                 kept.seen_at = record.seen_at;

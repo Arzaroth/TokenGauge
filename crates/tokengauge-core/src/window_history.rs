@@ -318,7 +318,7 @@ impl Backfill {
         digest: Option<&str>,
         window: &str,
         (reset, minutes): (DateTime<Utc>, u32),
-        opened: Option<DateTime<Utc>>,
+        first_after_refill: Option<i64>,
         seen: i64,
     ) -> bool {
         let due = reset
@@ -333,8 +333,7 @@ impl Backfill {
             && !self.plan.name.trim().is_empty()
             && self.plan.at <= seen
             && self.plan.at >= due
-            && opened
-                .is_none_or(|t| t.timestamp_millis() <= due || self.plan.at > t.timestamp_millis())
+            && first_after_refill.is_none_or(|first| self.plan.at >= first)
     }
 }
 
@@ -355,7 +354,7 @@ impl WindowHistory {
                         c.account_digest.as_deref(),
                         &c.window,
                         (c.resets_at, c.window_minutes),
-                        Some(c.opened_at),
+                        (!c.nominal()).then(|| c.first_seen_ms()),
                         c.seen_at.timestamp_millis(),
                     )
                 })
@@ -375,7 +374,7 @@ impl WindowHistory {
                         t.account_digest.as_deref(),
                         &t.window,
                         (t.resets_at, t.window_minutes),
-                        t.opened_at,
+                        t.opened_at.map(|_| t.samples[0].0),
                         seen,
                     )
                 })
@@ -1778,7 +1777,7 @@ mod tests {
             serde_json::json!([
                 row("account", 2, "Pro"),
                 row("else", 1, "Free"),
-                row("account", 3, "Max"),
+                row("account", 4, "Max"),
                 row("account", 5, "future")
             ])
             .to_string(),

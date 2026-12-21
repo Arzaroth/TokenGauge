@@ -655,11 +655,11 @@ fn record_locked(
     save: impl FnOnce(&Path, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     let path = history_path(cache_file);
-    let (mut history, read_error) = match WindowHistory::load(&path) {
-        Ok(history) => (history, None),
-        Err(error) => (WindowHistory::default(), Some(error)),
-    };
-    let before = history.clone();
+    let before = WindowHistory::load(&path).inspect_err(|_| {
+        drop_view(cache_file);
+        apply_saved_pace(payloads, now, &WindowHistory::default());
+    })?;
+    let mut history = before.clone();
     history.backfill(cache_file);
     let mut seen = Vec::new();
     for_each_reading(
@@ -669,13 +669,27 @@ fn record_locked(
             seen.push(history.observe(provider, credential, name, &reading, plan));
         },
     );
-    let view = history.with_fleet(peers, now);
+    let active = WindowHistory {
+        trails: history.trails.clone(),
+        closed: Vec::new(),
+    };
+    history.prune(now);
+    if history != before {
+        serde_json::to_vec(&history)
+            .map_err(io::Error::from)
+            .and_then(|bytes| save(&path, &bytes))
+            .inspect_err(|_| {
+                drop_view(cache_file);
+                apply_saved_pace(payloads, now, &before);
+            })?;
+    }
+    let view = active.with_fleet(peers, now);
     let mut seen = seen.into_iter();
     for_each_reading(payloads, now, |_, (_, account), _, window, reading, _| {
         let Some(index) = seen.next() else {
             return;
         };
-        let own = &history.trails[index];
+        let own = &active.trails[index];
         let trail = view
             .trails
             .get(index)
@@ -686,16 +700,37 @@ fn record_locked(
         let opened = trail.opened_at.filter(|at| ours && *at <= reading.at);
         window.opened_at = opened.map(|at| at.to_rfc3339()).or(window.opened_at.take());
     });
-    history.prune(now);
-    if let Some(error) = read_error {
-        drop_view(cache_file);
-        return Err(error);
-    }
-    if history != before {
-        save(&path, &serde_json::to_vec(&history)?).inspect_err(|_| drop_view(cache_file))?;
-    }
     write_view(cache_file, &history, peers, now);
     Ok(())
+}
+
+fn apply_saved_pace(payloads: &mut [ProviderPayload], now: DateTime<Utc>, saved: &WindowHistory) {
+    for_each_reading(
+        payloads,
+        now,
+        |provider, credential, name, window, reading, _| {
+            let matching = saved.trails.iter().find(|t| {
+                t.provider == provider
+                    && t.credential.as_deref() == credential.0
+                    && t.same_account(credential.1)
+                    && t.window == name
+                    && t.window_minutes == reading.minutes
+                    && near(t.resets_at, reading.resets_at, reading.minutes)
+                    && t.resets_at > reading.at
+                    && t.opened_at.is_none_or(|at| at <= reading.at)
+            });
+            if let Some(trail) = matching {
+                window.burn = burn(trail, &reading);
+                if let Some(at) = trail.opened_at {
+                    window.opened_at = Some(at.to_rfc3339());
+                }
+            } else {
+                let mut initial = Trail::new(provider, credential, name, &reading);
+                initial.observe(&reading, None);
+                window.burn = burn(&initial, &reading);
+            }
+        },
+    );
 }
 
 fn for_each_reading(

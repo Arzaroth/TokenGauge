@@ -204,6 +204,27 @@ fn near(a: DateTime<Utc>, b: DateTime<Utc>, minutes: u32) -> bool {
 }
 
 impl ClosedWindow {
+    fn merge(&mut self, record: Self) {
+        add_plans(&mut self.plans, &record.plans);
+        if (record.opened_at, record.resets_at) < (self.opened_at, self.resets_at) {
+            self.opened_at = record.opened_at;
+            self.resets_at = record.resets_at;
+        }
+        if (record.seen_at, record.used) > (self.seen_at, self.used) {
+            self.used = record.used;
+            self.seen_at = record.seen_at;
+        }
+        let mut points: Vec<(i64, u8)> = self
+            .samples
+            .iter()
+            .chain(&record.samples)
+            .copied()
+            .collect();
+        points.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        points.dedup_by_key(|p| p.0);
+        self.samples = squeeze(points);
+    }
+
     fn nominal(&self) -> bool {
         self.resets_at - self.opened_at == chrono::Duration::minutes(i64::from(self.window_minutes))
     }
@@ -843,27 +864,18 @@ impl WindowHistory {
             return;
         }
         if let Some(kept) = self.closed.iter_mut().find(|c| c.same_instance(&record)) {
-            add_plans(&mut kept.plans, &record.plans);
-            if (record.opened_at, record.resets_at) < (kept.opened_at, kept.resets_at) {
-                kept.opened_at = record.opened_at;
-                kept.resets_at = record.resets_at;
-            }
-            if (record.seen_at, record.used) > (kept.seen_at, kept.used) {
-                kept.used = record.used;
-                kept.seen_at = record.seen_at;
-            }
-            let mut points: Vec<(i64, u8)> = kept
-                .samples
-                .iter()
-                .chain(&record.samples)
-                .copied()
-                .collect();
-            points.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-            points.dedup_by_key(|p| p.0);
-            kept.samples = squeeze(points);
+            kept.merge(record);
             return;
         }
-        let credential = record.credential.clone().or_else(|| {
+        let credential = self.local_credential(&record);
+        self.closed.push(ClosedWindow {
+            credential,
+            ..record
+        });
+    }
+
+    fn local_credential(&self, record: &ClosedWindow) -> Option<String> {
+        record.credential.clone().or_else(|| {
             let ours = |provider: &str, account: &Option<String>| {
                 provider == record.provider && *account == record.account_digest
             };
@@ -879,11 +891,7 @@ impl WindowHistory {
                 )
                 .flatten()
                 .next()
-        });
-        self.closed.push(ClosedWindow {
-            credential,
-            ..record
-        });
+        })
     }
 }
 

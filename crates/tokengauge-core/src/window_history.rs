@@ -113,6 +113,8 @@ fn add_plans(plans: &mut Vec<Plan>, extra: &[Plan]) {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedWindow {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refilled: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plans: Vec<Plan>,
     pub provider: String,
@@ -205,6 +207,7 @@ fn near(a: DateTime<Utc>, b: DateTime<Utc>, minutes: u32) -> bool {
 
 impl ClosedWindow {
     fn merge(&mut self, record: Self) {
+        self.refilled |= record.refilled;
         add_plans(&mut self.plans, &record.plans);
         if (record.opened_at, record.resets_at) < (self.opened_at, self.resets_at) {
             self.opened_at = record.opened_at;
@@ -226,7 +229,9 @@ impl ClosedWindow {
     }
 
     fn nominal(&self) -> bool {
-        self.resets_at - self.opened_at == chrono::Duration::minutes(i64::from(self.window_minutes))
+        !self.refilled
+            && self.resets_at - self.opened_at
+                == chrono::Duration::minutes(i64::from(self.window_minutes))
     }
 
     fn first_seen_ms(&self) -> i64 {
@@ -482,6 +487,7 @@ impl Trail {
     ) -> Option<ClosedWindow> {
         let &(ms, used) = samples.last()?;
         (self.window_minutes >= CLOSED_MIN_MINUTES).then(|| ClosedWindow {
+            refilled: opened_at.is_some(),
             plans: compact_plans(
                 self.plans
                     .iter()
@@ -852,26 +858,48 @@ impl WindowHistory {
         }
         ended.extend(peers.iter().flat_map(|p| &p.closed).cloned());
         ended.sort_by_key(|c| (c.opened_at, c.resets_at, c.seen_at));
-        for record in ended {
-            self.close(record);
-        }
+        self.fold_closed(ended);
     }
 
-    /// Files a closed window once: the same instance seen from another
-    /// machine keeps whichever saw it last.
-    fn close(&mut self, record: ClosedWindow) {
-        if record.account_digest.is_none() {
+    fn fold_closed(&mut self, mut incoming: Vec<ClosedWindow>) {
+        incoming.retain(|c| c.account_digest.is_some());
+        if incoming.is_empty() {
             return;
         }
-        if let Some(kept) = self.closed.iter_mut().find(|c| c.same_instance(&record)) {
-            kept.merge(record);
-            return;
+        for record in &mut incoming {
+            record.credential = self.local_credential(record);
         }
-        let credential = self.local_credential(&record);
-        self.closed.push(ClosedWindow {
-            credential,
-            ..record
-        });
+        let mut groups: Vec<_> = self.closed.drain(..).map(|c| vec![c]).collect();
+        for record in incoming {
+            let scheduled = record.nominal();
+            let mut matches = groups.iter().enumerate().filter_map(|(i, group)| {
+                let same = |c: &ClosedWindow| c.same_instance(&record);
+                let matched = if scheduled {
+                    group.iter().all(same)
+                } else {
+                    group.iter().any(same)
+                };
+                matched.then_some(i)
+            });
+            let Some(first) = matches.next() else {
+                groups.push(vec![record]);
+                continue;
+            };
+            let linked: Vec<_> = if scheduled { vec![] } else { matches.collect() };
+            groups[first].push(record);
+            for i in linked.into_iter().rev() {
+                let other = groups.remove(i);
+                groups[first].extend(other);
+            }
+        }
+        for group in groups {
+            let mut sources = group.into_iter();
+            let mut kept = sources.next().unwrap();
+            for record in sources {
+                kept.merge(record);
+            }
+            self.closed.push(kept);
+        }
     }
 
     fn local_credential(&self, record: &ClosedWindow) -> Option<String> {
@@ -1965,6 +1993,7 @@ mod tests {
         let mut codex = trail_of(Some("work"), "c", reset, &[(h(1), 5)]);
         codex.provider = "codex".into();
         let recent = ClosedWindow {
+            refilled: false,
             plans: Vec::new(),
             provider: "claude".into(),
             credential: Some("work".into()),
@@ -2078,6 +2107,7 @@ mod tests {
         let start = reset - Duration::days(7);
         let seen = |hours: i64| DateTime::from_timestamp_millis(h(hours)).unwrap();
         let before_refill = ClosedWindow {
+            refilled: false,
             plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
@@ -2184,6 +2214,7 @@ mod tests {
             closed: Vec::new(),
         };
         let last_week = ClosedWindow {
+            refilled: false,
             plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
@@ -2248,6 +2279,7 @@ mod tests {
         let mut refilled = trail_of(None, "a", reset, &[(h(80), 2)]);
         refilled.opened_at = DateTime::from_timestamp_millis(h(75));
         let theirs = ClosedWindow {
+            refilled: false,
             plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
@@ -2273,6 +2305,7 @@ mod tests {
     fn a_closed_week_loses_its_samples_after_eight_weeks_and_keeps_its_figure() {
         let now = Utc::now();
         let record = |days: i64| ClosedWindow {
+            refilled: false,
             plans: Vec::new(),
             provider: "claude".into(),
             credential: Some("work".into()),

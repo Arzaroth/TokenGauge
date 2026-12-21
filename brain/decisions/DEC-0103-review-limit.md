@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer requested a hard cap. Codex selected two attempts and one batch of fixes.
 

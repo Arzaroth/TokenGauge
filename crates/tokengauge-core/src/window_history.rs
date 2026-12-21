@@ -627,6 +627,26 @@ pub fn record(
     record_locked(cache_file, payloads, peers, now, write_atomic)
 }
 
+pub(crate) fn record_snapshot(
+    cache_file: &Path,
+    payloads: &mut [ProviderPayload],
+    local: Option<&str>,
+    now: DateTime<Utc>,
+) -> io::Result<()> {
+    let Some(local) = local else {
+        return record(cache_file, payloads, &[], now);
+    };
+    let _guard = lock_history(cache_file).inspect_err(|_| drop_view(cache_file))?;
+    let (fleet, _) = crate::sync::store::load(cache_file);
+    record_locked(
+        cache_file,
+        payloads,
+        &fleet.peer_windows(local),
+        now,
+        write_atomic,
+    )
+}
+
 fn record_locked(
     cache_file: &Path,
     payloads: &mut [ProviderPayload],

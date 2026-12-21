@@ -189,14 +189,9 @@ pub fn write_cache_full(
     store: Option<&StoreSeen>,
 ) -> Result<()> {
     let store = store.cloned().unwrap_or_else(|| StoreSeen::now(config));
-    let fleet = config.sync.enabled.then(|| sync::store::load(path).0);
-    let local = fleet.as_ref().map(|_| sync::local_device_id(config));
-    let peers = fleet
-        .as_ref()
-        .zip(local.as_deref())
-        .map(|(store, local)| store.peer_windows(local))
-        .unwrap_or_default();
-    let history = crate::window_history::record(path, payloads, &peers, Utc::now());
+    let local = config.sync.enabled.then(|| sync::local_device_id(config));
+    let history =
+        crate::window_history::record_snapshot(path, payloads, local.as_deref(), Utc::now());
     let data = CachedData::Full {
         payloads: payloads.to_vec(),
         errors: errors.to_vec(),

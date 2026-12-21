@@ -8,14 +8,14 @@
 
 **When** 2026-12-20
 
-**What** Keep the first and last timed observations of each successive Codex or Claude plan label and weight on a window. Import dated local evidence only for matching account windows.
+**What** Keep the first and last timed observations of each successive Codex or Claude plan label and weight on a window. Retain intermediate timestamps for late evidence. Import dated local evidence only for matching account windows. Exclude carried readings because the current seat weight can differ from the fetch-time weight.
 
 **Why** A quota percentage can buy a different amount after an upgrade. Current credentials cannot identify the plan in effect last week.
 
-**Where** `crates/tokengauge-core/src/window_history.rs#record` `crates/tokengauge-core/src/window_history.rs#backfill` `crates/tokengauge-core/src/window_history.rs#add_plans`
+**Where** `crates/tokengauge-core/src/credentials.rs#fetch_provider` `crates/tokengauge-core/src/payload.rs#CredentialInfo` `crates/tokengauge-core/src/window_history.rs#record` `crates/tokengauge-core/src/window_history.rs#backfill` `crates/tokengauge-core/src/window_history.rs#add_plans`
 
-**Tests** `crates/tokengauge-core/src/window_history.rs#plans_follow_fresh_readings_and_resets` `crates/tokengauge-core/src/window_history.rs#backfill_matches_account_and_window_once` `crates/tokengauge-core/src/sync/fleet.rs` `crates/tokengauge-core/tests/fleet_sync.rs`
+**Tests** `crates/tokengauge-core/src/credentials.rs#an_inactive_credential_is_carried_until_it_is_due` `crates/tokengauge-core/src/window_history.rs#nearby_closed_refills_stay_separate_despite_reset_jitter` `crates/tokengauge-core/src/window_history.rs#fleet_plans_preserve_interleaved_readings_in_either_order` `crates/tokengauge-core/src/window_history.rs#plans_follow_fresh_readings_and_resets` `crates/tokengauge-core/src/window_history.rs#backfill_matches_account_and_window_once` `crates/tokengauge-core/src/sync/fleet.rs` `crates/tokengauge-core/tests/fleet_sync.rs`
 
-**Evidence** Maintainer request on 2026-12-20 to distinguish usage before and after a Codex upgrade and backfill the observed change.
+**Evidence** The implementing agent refined the storage and carry rules on 2026-12-21 after reproducing the loss of interleaved readings and the stale pairing in PR #132. Maintainer request on 2026-12-20 to distinguish usage before and after a Codex upgrade and backfill the observed change.
 
 **Revisit** When more providers expose stable plan labels independent of their sign-in method.

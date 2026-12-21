@@ -23,7 +23,7 @@ own:
 | `tokengauge-codex-401.lock` | Serializes evidence updates and counts resets across writers |
 | `tokengauge-codex-401.reset` | Private v1 flag for a pending reset, kept idle after consumption |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
-| `tokengauge-window-plans.json` | optional local input for [plan backfill](../features/window-history.md#plan-history), read on snapshot writes |
+| `tokengauge-window-plans.json` | private replay source for [plan backfill and rollback](../features/window-history.md#plan-history), read on snapshot writes |
 | `tokengauge-window-history.json` | each window's trail since it opened ([../features/window-history.md](../features/window-history.md)); written with the snapshot, without a revision bump |
 | `tokengauge-prices.json`, `tokengauge-prices-missed.json` | the fetched price table and the unpriced set ([cost.md](cost.md)) |
 | `tokengauge-fleet.json`, `tokengauge-fleet.lock`, `tokengauge-backfilled`, `tokengauge-backfill-retry` | the fleet store, its writer lock, the backfill marker, and when a backfill whose read had gaps may run again ([sync.md](sync.md)) |

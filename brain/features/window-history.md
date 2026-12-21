@@ -71,7 +71,10 @@ account starts its own trail.
 Codex and Claude report a plan in `loginMethod`. Each trail and closed
 window can carry `plans`, with the first and last observation of each run
 of the same name and nominal weight. `at` is the fetch time in Unix
-milliseconds. Stale and out-of-order readings cannot change the plan.
+milliseconds. A run's last observation keeps the intermediate timestamps
+in `between`. A later backfill or fleet merge can then recover the run
+boundaries even if the new evidence falls between two equal readings.
+Stale, carried and out-of-order readings cannot change the plan.
 A change alone has no effect on the meter or its reset. Old data may
 lack this field. The plan observations survive sample expiry.
 
@@ -87,9 +90,18 @@ opening and last reading. Use only evidence for that account.
 ```
 
 The next snapshot write merges matching observations. Replays are
-idempotent. The input file stays local and can be removed once the
-observations appear in history. Normal fleet rules apply to the resulting
-history. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
+idempotent. Keep the private input as the recovery source. Concurrent
+writers can replace an import with an older copy of the history, and
+the next write can replay it. To retire the input, stop all writers,
+wait for in-flight refreshes to finish, verify the observations in local
+history and archive the input privately. Normal fleet rules apply to
+the resulting history.
+
+Before rolling back, stop the daemon and all other writers using this
+cache. Back up `tokengauge-window-history.json` and any backfill input
+privately. An older writer can drop all plan fields when it rewrites
+history. Use a separate cache for the older version to keep the original
+history intact, then switch back to the original cache after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
 
 ## The burn
 
@@ -113,6 +125,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

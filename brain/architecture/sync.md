@@ -453,8 +453,8 @@ machine's history into `tokengauge-window-fleet.json`, the fleet view, at
 every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 
 - Optional `plans` observations travel with trails and closed windows. The
-  fleet combines them by observation time, keeping each side of a refill
-  separate. A peer with no plan history contributes no plan evidence.
+  fleet expands the intermediate timestamps in `between` before splitting
+  on refills and groups equal consecutive observations inside each instance. A peer with no plan history contributes no plan evidence.
 - A peer trail joins a local trail of the same provider, account and window.
   A login no local trail holds is not taken in: remuda reads trails by name.
 - **Same instance** (reset instants within a twentieth of the window, an hour
@@ -464,7 +464,9 @@ every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 - **A later instance** replaces the local trail under the local name, closing
   it; an earlier one is history already.
 - **A closed window** is filed once per instance (account, window, reset and
-  opening alike); whichever machine saw it last keeps its figure, and the
+  opening alike). Nearby but distinct openings must overlap in observed
+  time, so a refill at the previous last reading starts a separate window.
+  Whichever machine saw it last keeps its figure, and the
   samples of both are joined. One for an
   account this machine holds takes the local name.
 

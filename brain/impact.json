@@ -9,6 +9,7 @@
   ],
   "brain/architecture/credentials.md": [
     "crates/tokengauge-core/src/credentials.rs",
+    "crates/tokengauge-core/src/payload.rs",
     "crates/tokengauge-core/src/codex.rs",
     "crates/tokengauge-core/src/codex/rejection.rs",
     "crates/tokengauge-core/tests/fixtures/tokengauge-codex-401.json"

@@ -1636,6 +1636,29 @@ mod tests {
     }
 
     #[test]
+    fn nominal_openings_merge_despite_reset_jitter_before_the_first_peer_reading() {
+        let (reset, h) = week();
+        let early = h(0) + 10_000;
+        let late = h(0) + 45_000;
+        let mut a = trail_of(None, "a", reset, &[(early, 1)]);
+        a.plans.push(plan(early, "A"));
+        let mut b = trail_of(None, "a", reset + Duration::seconds(30), &[(late, 2)]);
+        b.plans.push(plan(late, "B"));
+        let first = peer(vec![], vec![a.closed().unwrap()]);
+        let second = peer(vec![], vec![b.closed().unwrap()]);
+        for peers in [[&first, &second], [&second, &first]] {
+            let mut history = WindowHistory::default();
+            history.fold(&peers, reset + Duration::minutes(1));
+            assert_eq!(history.closed.len(), 1);
+            let kept = &history.closed[0];
+            assert_eq!(kept.samples, [(early, 1), (late, 2)]);
+            assert_eq!(kept.plans, [plan(early, "A"), plan(late, "B")]);
+            assert_eq!(kept.used, 2);
+            assert_eq!(kept.seen_at.timestamp_millis(), late);
+        }
+    }
+
+    #[test]
     fn nearby_closed_refills_stay_separate_despite_reset_jitter() {
         let (reset, h) = week();
         let first = trail_of(None, "a", reset, &[(h(0) + 600_000, 70)]);

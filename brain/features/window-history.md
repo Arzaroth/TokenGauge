@@ -83,6 +83,12 @@ For a missing plan, put an array of dated observations in
 the provider, account digest, window and reset, and fall between the
 opening and last reading. Use only evidence for that account.
 
+For an in-place refill, `openedAt` is the last reading before the drop.
+The importer skips the uncertain gap until the first reading after the
+drop. Once the samples expire, only evidence at the final reading can
+be added to that refill. Scheduled windows can still accept evidence
+from the start of the window, including before the first fetch.
+
 ```json
 [{"provider":"codex","accountDigest":"example","window":"secondary",
   "resetsAt":"2026-10-12T00:00:00Z",
@@ -100,8 +106,9 @@ the resulting history.
 Before rolling back, stop the daemon and all other writers using this
 cache. Back up `tokengauge-window-history.json` and any backfill input
 privately. An older writer can drop all plan fields when it rewrites
-history. Use a separate cache for the older version to keep the original
-history intact, then switch back to the original cache after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
+history. Run the older version with its snapshot in a different directory.
+Changing just the snapshot filename shares the same history file. Switch
+back to the original directory after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
 
 ## The burn
 
@@ -125,6 +132,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `refill_backfills_start_at_the_first_confirmed_reading`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

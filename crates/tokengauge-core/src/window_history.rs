@@ -477,23 +477,19 @@ impl WindowHistory {
 
 impl Trail {
     fn closed(&self) -> Option<ClosedWindow> {
-        self.closed_at(self.opened_at, &self.samples)
+        self.closed_at(self.opened_at, &self.samples, &self.plans)
     }
 
     fn closed_at(
         &self,
         opened_at: Option<DateTime<Utc>>,
         samples: &[(i64, u8)],
+        plans: &[Plan],
     ) -> Option<ClosedWindow> {
         let &(ms, used) = samples.last()?;
         (self.window_minutes >= CLOSED_MIN_MINUTES).then(|| ClosedWindow {
             refilled: opened_at.is_some(),
-            plans: compact_plans(
-                self.plans
-                    .iter()
-                    .filter(|p| p.at <= ms && opened_at.is_none_or(|t| p.at > t.timestamp_millis()))
-                    .cloned(),
-            ),
+            plans: compact_plans(plans.iter().cloned()),
             provider: self.provider.clone(),
             credential: self.credential.clone(),
             account_digest: self.account_digest.clone(),
@@ -772,13 +768,21 @@ impl Trail {
         self.plans = joined_plans(&self.plans, &peer.plans);
         let mut ended = Vec::new();
         let mut opened = self.opened_at.max(peer.opened_at);
-        if let Some(at) = opened.filter(|at| Some(*at) != self.opened_at) {
-            let before = self
-                .samples
-                .partition_point(|(t, _)| *t <= at.timestamp_millis());
-            ended.extend(self.closed_at(self.opened_at, &self.samples[..before]));
-        }
         let floor = opened.map_or(i64::MIN, |at| at.timestamp_millis());
+        let mut plan_start = self.plans.partition_point(|p| p.at <= floor);
+        if self.opened_at < peer.opened_at || (peer.opened_at < self.opened_at && plan_start > 0) {
+            let previous = if self.opened_at < peer.opened_at {
+                &*self
+            } else {
+                peer
+            };
+            let before = previous.samples.partition_point(|(t, _)| *t <= floor);
+            ended.extend(previous.closed_at(
+                previous.opened_at,
+                &previous.samples[..before],
+                &self.plans[..plan_start],
+            ));
+        }
         let mut points: Vec<(i64, u8)> = self
             .samples
             .iter()
@@ -793,8 +797,15 @@ impl Trail {
             .collect();
         let mut start = 0;
         for drop in drops {
-            ended.extend(self.closed_at(opened, &points[start..drop]));
-            opened = DateTime::from_timestamp_millis(points[drop - 1].0);
+            let last = points[drop - 1].0;
+            let plan_end = self.plans.partition_point(|p| p.at <= last);
+            ended.extend(self.closed_at(
+                opened,
+                &points[start..drop],
+                &self.plans[plan_start..plan_end],
+            ));
+            plan_start = plan_end;
+            opened = DateTime::from_timestamp_millis(last);
             start = drop;
         }
         points.drain(..start);
@@ -803,10 +814,7 @@ impl Trail {
             samples.drain(..samples.len() - MAX_SAMPLES);
         }
         self.samples = samples;
-        if let Some(at) = opened {
-            self.plans.retain(|p| p.at > at.timestamp_millis());
-        }
-        self.plans = compact_plans(std::mem::take(&mut self.plans));
+        self.plans = compact_plans(self.plans.drain(plan_start..));
         self.opened_at = opened;
         ended
     }

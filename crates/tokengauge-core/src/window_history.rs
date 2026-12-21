@@ -203,6 +203,36 @@ fn near(a: DateTime<Utc>, b: DateTime<Utc>, minutes: u32) -> bool {
     (a - b).num_milliseconds().abs() <= tolerance_ms(minutes)
 }
 
+impl ClosedWindow {
+    fn nominal(&self) -> bool {
+        self.resets_at - self.opened_at == chrono::Duration::minutes(i64::from(self.window_minutes))
+    }
+
+    fn first_seen_ms(&self) -> i64 {
+        self.samples
+            .first()
+            .map_or_else(|| self.seen_at.timestamp_millis(), |s| s.0)
+    }
+
+    fn same_instance(&self, other: &Self) -> bool {
+        self.account_digest == other.account_digest
+            && self.provider == other.provider
+            && self.window == other.window
+            && self.window_minutes == other.window_minutes
+            && near(self.resets_at, other.resets_at, self.window_minutes)
+            && near(self.opened_at, other.opened_at, self.window_minutes)
+            && match (self.nominal(), other.nominal()) {
+                (true, true) => true,
+                (false, false) => {
+                    self.opened_at == other.opened_at
+                        || (self.first_seen_ms() <= other.seen_at.timestamp_millis()
+                            && other.first_seen_ms() <= self.seen_at.timestamp_millis())
+                }
+                _ => false,
+            }
+    }
+}
+
 impl Trail {
     /// The same instance until its reset has passed, its figure went down
     /// (which only a reset does, a banked one included), or the reading's
@@ -800,8 +830,9 @@ impl WindowHistory {
                 }
             }
         }
-        let closed = peers.iter().flat_map(|p| &p.closed).cloned();
-        for record in ended.into_iter().chain(closed) {
+        ended.extend(peers.iter().flat_map(|p| &p.closed).cloned());
+        ended.sort_by_key(|c| (c.opened_at, c.resets_at, c.seen_at));
+        for record in ended {
             self.close(record);
         }
     }
@@ -812,22 +843,13 @@ impl WindowHistory {
         if record.account_digest.is_none() {
             return;
         }
-        let nominal = |c: &ClosedWindow| {
-            c.resets_at - c.opened_at == chrono::Duration::minutes(i64::from(c.window_minutes))
-        };
-        let same = |c: &ClosedWindow| {
-            c.account_digest == record.account_digest
-                && c.provider == record.provider
-                && c.window == record.window
-                && near(c.resets_at, record.resets_at, record.window_minutes)
-                && near(c.opened_at, record.opened_at, record.window_minutes)
-                && (c.opened_at == record.opened_at
-                    || (nominal(c) && nominal(&record))
-                    || (c.opened_at < record.seen_at && record.opened_at < c.seen_at))
-        };
-        if let Some(kept) = self.closed.iter_mut().find(|c| same(c)) {
+        if let Some(kept) = self.closed.iter_mut().find(|c| c.same_instance(&record)) {
             add_plans(&mut kept.plans, &record.plans);
-            if record.seen_at > kept.seen_at {
+            if (record.opened_at, record.resets_at) < (kept.opened_at, kept.resets_at) {
+                kept.opened_at = record.opened_at;
+                kept.resets_at = record.resets_at;
+            }
+            if (record.seen_at, record.used) > (kept.seen_at, kept.used) {
                 kept.used = record.used;
                 kept.seen_at = record.seen_at;
             }

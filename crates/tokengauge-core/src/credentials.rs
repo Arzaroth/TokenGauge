@@ -468,8 +468,10 @@ pub(crate) fn fetch_provider(
             Ok(Some(CredentialState::NoPlan))
         );
         if !no_plan
-            && let Some(payload) = carried(provider, entry, previous, now, max_age, in_use_max_age)
+            && let Some(mut payload) =
+                carried(provider, entry, previous, now, max_age, in_use_max_age)
         {
+            payload.credential.carried = true;
             slots.push(Some(stored(payload, entry, reader)));
             continue;
         }

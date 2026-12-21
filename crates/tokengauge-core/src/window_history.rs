@@ -625,7 +625,11 @@ fn for_each_reading(
             .login_method
             .as_deref()
             .map(str::trim)
-            .filter(|name| !name.is_empty() && matches!(provider.as_str(), "codex" | "claude"))
+            .filter(|name| {
+                !payload.credential.carried
+                    && !name.is_empty()
+                    && matches!(provider.as_str(), "codex" | "claude")
+            })
             .map(|name| Plan {
                 at: at.timestamp_millis(),
                 name: name.to_owned(),

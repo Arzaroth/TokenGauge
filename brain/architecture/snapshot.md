@@ -95,7 +95,10 @@ is what ages the snapshot out and triggers the next fetch.
 If the [window history update](../decisions/DEC-20261221-246543-window-history-writers.md)
 fails, `write_cache_full` still saves the current quota snapshot and bumps
 the revision when possible. It returns the history error to the caller.
-The fleet view cannot publish the unsaved copy.
+On a failed replacement, `window_history::apply_saved_pace` uses the last
+saved local trail for the same account and window. With no match it
+estimates pace from the current figure alone and keeps any opening the
+payload already carried. It discards the derived fleet view when possible.
 
 **Rendering is not fetching.** Reset countdowns are measured when `panel.rs`
 builds the row, so every frontend re-renders on a short cycle while visible

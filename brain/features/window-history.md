@@ -99,7 +99,9 @@ from the start of the window, including before the first fetch.
 The next snapshot write merges matching observations. Replays are
 idempotent. Keep the private input as the recovery source. Current
 writers [lock the history](../decisions/DEC-20261221-246543-window-history-writers.md)
-during updates. Older writers can still replace an import and the
+before loading peer data and keep the lock through the update. If the
+write fails, the current quota stays visible and a detected refill cannot
+change the displayed opening until history records it. Older writers can still replace an import and the
 next write can replay it. To retire the input, stop all writers,
 wait for in-flight refreshes to finish, verify the observations in local
 history and archive the input privately. Normal fleet rules apply to

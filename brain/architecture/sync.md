@@ -333,15 +333,18 @@ Each cycle that rebuilds costs, before `write_cache_full`:
 1. Pull peers conditionally and merge them into the store, then fold every
    device a peer's `adopted` names (`settle_adoptions`) and drop the peers
    whose object vanished (`drop_vanished`, below).
-2. Rewrite the fleet view from this machine's window history and every
-   peer's `windows` the store holds (`window_history::refresh_fleet_view`),
-   from the store rather than from what was just pulled, so peers the store
-   dropped leave the view with it.
-3. Bucket local events, leaving out what a peer counted first (above). After
-   the pull, so a source that dropped a moved session hands it back in the
-   same cycle rather than one later.
-4. Publish only if the content hash changed, so an idle machine writes
+2. Bucket local events, leaving out what a peer counted first. Pulling
+   first lets a source that dropped a moved session hand it back in the
+   same cycle.
+3. Publish only if the content hash changed, so an idle machine writes
    nothing. A listing that lacked our own object puts it back here.
+4. Save the store. On success, `sync::run::refresh_scoped` rebuilds the
+   fleet view under the history lock with the saved peer windows. A
+   snapshot writer takes that same lock before reading peers from disk
+   (`window_history::record_snapshot`). A writer already holding the
+   lock finishes before sync rebuilds the view. A waiting writer sees
+   the newly saved store. Neither needs to acquire the store lock while
+   holding the history lock.
 5. Feed the store into `build_report` as synthetic events beside local ones.
 
 The merged `CostInfo` lands in the snapshot where the local one did, so every

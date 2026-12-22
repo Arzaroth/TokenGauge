@@ -119,20 +119,27 @@ pub(crate) fn login() -> Login {
 }
 
 /// `agy usage` renews its own token on the way to printing the quota. Without a
-/// usable login it exits 1 and never prompts or opens a browser.
+/// usable login it exits 1 and never prompts or opens a browser. Its output is
+/// discarded, since a server it leaves running would hold a pipe open.
 fn run_agy_usage() {
     let Some(agy) = selvedge::proc::installed("agy") else {
         return;
     };
     let mut usage = Command::new(agy);
-    usage.arg("usage").stdin(Stdio::null());
+    usage
+        .arg("usage")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         usage.creation_flags(CREATE_NO_WINDOW);
     }
-    let _ = crate::fetch::run_with_timeout(usage, RENEWAL_TIMEOUT);
+    if let Ok(mut child) = usage.spawn() {
+        let _ = crate::fetch::wait_with_timeout(&mut child, RENEWAL_TIMEOUT);
+    }
 }
 
 /// The login, renewed first when it has lapsed. The lock is held across the

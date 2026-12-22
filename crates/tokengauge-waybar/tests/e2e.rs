@@ -539,7 +539,8 @@ fn the_snapshot_and_waybar_name_a_failed_provider_once() {
 }
 
 /// A lapsed agy sign-in is renewed by agy itself, unattended. The stand-in
-/// leaves the token lapsed, so the fetch stops there and asks no server.
+/// leaves the token lapsed, so the fetch stops there and asks no server. It also
+/// leaves a process behind with its output open, which the fetch must not wait on.
 #[cfg(unix)]
 #[test]
 fn a_lapsed_antigravity_login_runs_agy_usage_once() {
@@ -556,15 +557,21 @@ fn a_lapsed_antigravity_login_runs_agy_usage_once() {
     )
     .expect("a lapsed sign-in");
     let agy = bin.join("agy");
-    std::fs::write(&agy, "#!/bin/sh\necho \"$@\" >> \"$HOME/agy-args\"\n").expect("the stand-in");
+    std::fs::write(
+        &agy,
+        "#!/bin/sh\necho \"$@\" >> \"$HOME/agy-args\"\n/bin/sleep 15 &\n",
+    )
+    .expect("the stand-in");
     std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("executable");
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
     command
         .env("PATH", machine.root.join("empty"))
         .env_remove("AGY_DIR");
+    let started = std::time::Instant::now();
     let (code, stdout, stderr) = machine.run_in(command, &["--json"]);
     assert_eq!(code, 0, "{stderr}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
     let snapshot: Value = serde_json::from_str(&stdout).expect("json");
     assert_eq!(
         snapshot["errors"][0]["display"],

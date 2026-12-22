@@ -88,6 +88,17 @@ PRs check mapped contracts and compare security findings with the merge base.
 security issues. It also lists source changes since each mapped page was edited.
 Review those candidates against the tests before changing the documentation.
 
+## CI caches
+
+[CI](../../.github/workflows/ci.yml) restores compiled third-party crates and
+always compiles the workspace crates. Only `master` saves the cache, when a
+manifest, the lockfile, the toolchain or the workflow changes and on a schedule
+twice a week. A pull request that changes dependencies restores the closest
+`master` cache and compiles the difference on each push. A new Rust version starts
+cold until it merges. To rebuild a suspect cache, delete it with
+`gh cache delete` and run the CI workflow on `master`.
+See [DEC-20261222-cea3da](../decisions/DEC-20261222-cea3da-ci-shared-dependency-cache.md).
+
 ## PR comparison
 
 The read-only evidence job runs on relevant changes, including drafts.

@@ -34,6 +34,9 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   **live** `auth.json` under `auth.json.lock` (remuda takes the same lock). It
   runs inside a margin before the token's `exp`, so a refresh that fails serves
   the token it has until that `exp` (`still_alive`).
+- Antigravity's token is renewed by its owner: a fetch that finds it lapsed runs
+  `agy usage` and reads the store again (`renewed_login`,
+  [DEC-20261222-c255d4](../decisions/DEC-20261222-c255d4-agy-renews-its-own-token.md)).
 
 ## Live Codex usage rejections
 

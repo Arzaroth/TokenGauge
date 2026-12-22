@@ -14,8 +14,9 @@ Consult the relevant section of [GUIDE.md](GUIDE.md) for detailed constraints.
 One Rust core drives Waybar, Plasma, GNOME, Quickshell, tray and TUI.
 User-visible behaviour reaches all six. Keep panel layout in the core and
 translate user-facing text. Regenerate panel fixtures when the wire shape changes.
-Never refresh or mutate provider credentials. Keep login matching compatible
-with Remuda and Inferfolio. Preserve unknown prices and per-device freshness.
+Never refresh or mutate provider credentials. The one approved exception runs
+`agy usage` so agy renews its own ([DEC-20261222-c255d4](brain/decisions/DEC-20261222-c255d4-agy-renews-its-own-token.md)).
+Keep login matching compatible with Remuda and Inferfolio. Preserve unknown prices and per-device freshness.
 Use a scratch cache and config for daemon tests. Run tray checks on Windows and
 macOS and the GNOME shell suite for popup layout changes.
 

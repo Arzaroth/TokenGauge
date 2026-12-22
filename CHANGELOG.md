@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linux-only signal, so a Mac never refreshed in the background or synced with
   its fleet.
 
+- Antigravity no longer reads as signed out while `agy` is signed in. `agy`
+  renamed its keyring entry and token file, and TokenGauge now reads both names.
+- Antigravity figures stay live without opening `agy`. Its access token lasts an
+  hour, and TokenGauge now runs `agy usage` in the background when it lapses so
+  `agy` renews it.
+
 ## [0.68.0] - 2026-12-20
 
 ### Added

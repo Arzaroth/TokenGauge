@@ -102,6 +102,8 @@ impl Machine {
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("CLAUDE_CONFIG_DIR", self.root.join("claude"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
+            // `secret-tool` reaches the real keyring over the session bus.
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
             // The keychain walk is compiled out on Linux and the file is not
             // there, but an inherited token would make "not signed in" a lie.
             .env_remove("TOKENGAUGE_CLAUDE_OAUTH_TOKEN")

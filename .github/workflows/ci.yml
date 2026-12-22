@@ -203,14 +203,10 @@ jobs:
             ~/.cargo/git
           key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build
-        run: cargo build --workspace
-
       - name: Build (both architectures)
-        run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --workspace --target "$target"
-          done
+        run: >-
+          cargo build --workspace
+          --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       # The release job packages the same way, signed; this is the check that
       # the bundle and the DMG still build before a tag finds out.
@@ -219,11 +215,13 @@ jobs:
           brew install librsvg
           PROFILE=debug scripts/package-macos.sh v0.0.0-ci
 
+      # Naming the runner's own target shares the arm64 build above. Without
+      # --target, Cargo compiles every dependency again in a second directory.
       - name: Test
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-features --target aarch64-apple-darwin
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --target aarch64-apple-darwin -- -D warnings
 
   coverage:
     runs-on: ubuntu-latest

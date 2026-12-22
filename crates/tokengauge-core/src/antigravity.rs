@@ -2,11 +2,13 @@
 //! (`v1internal:loadCodeAssist`, then `v1internal:retrieveUserQuotaSummary`).
 //!
 //! The sign-in is `agy`'s: in the Secret Service keyring where there is one,
-//! otherwise its `antigravity-oauth-token-unified` file, each also
-//! under its older name without `unified`. It is only read. A lapsed access token is reported,
-//! because `agy` owns renewing it.
+//! otherwise its `antigravity-oauth-token-unified` file, each also under its
+//! older name without `unified`. It is only read. `agy` owns renewing it, so a
+//! lapsed access token is renewed by running `agy usage`.
 use std::path::PathBuf;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
@@ -22,6 +24,8 @@ use crate::{
 const API_BASE: &str = "https://daily-cloudcode-pa.googleapis.com";
 const SESSION_MINUTES: u32 = 300;
 const WEEK_MINUTES: u32 = 10_080;
+const RENEWAL_TIMEOUT: Duration = Duration::from_secs(20);
+const RENEWAL_RETRY: Duration = Duration::from_secs(15 * 60);
 
 const KEYRING_USERS: [&str; 2] = ["antigravity-unified", "antigravity"];
 const SIGN_IN_FILES: [&str; 2] = ["antigravity-oauth-token-unified", "antigravity-oauth-token"];
@@ -35,7 +39,7 @@ fn sign_in_dir() -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn keyring_sign_in(user: &str) -> Option<String> {
-    let mut lookup = std::process::Command::new("secret-tool");
+    let mut lookup = Command::new("secret-tool");
     lookup.args(["lookup", "service", "gemini", "username", user]);
     let output = crate::fetch::run_with_timeout(lookup, Duration::from_secs(3)).ok()?;
     output
@@ -112,6 +116,44 @@ pub(crate) fn login() -> Login {
         .iter()
         .filter_map(|user| keyring_sign_in(user));
     first_fresh(keyring.chain(files), Utc::now())
+}
+
+/// `agy usage` renews its own token on the way to printing the quota. Without a
+/// usable login it exits 1 and never prompts or opens a browser.
+fn run_agy_usage() {
+    let Some(agy) = selvedge::proc::installed("agy") else {
+        return;
+    };
+    let mut usage = Command::new(agy);
+    usage.arg("usage").stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        usage.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = crate::fetch::run_with_timeout(usage, RENEWAL_TIMEOUT);
+}
+
+/// The login, renewed first when it has lapsed. The lock is held across the
+/// renewal so an overlapping fetch waits for it instead of starting another.
+fn renewed_login(
+    read: impl Fn() -> Login,
+    renew: impl FnOnce(),
+    failed_at: &Mutex<Option<Instant>>,
+    now: Instant,
+) -> Login {
+    let mut failed_at = failed_at.lock().unwrap_or_else(|e| e.into_inner());
+    let found = read();
+    if found != Login::Lapsed
+        || failed_at.is_some_and(|at| now.saturating_duration_since(at) < RENEWAL_RETRY)
+    {
+        return found;
+    }
+    renew();
+    let found = read();
+    *failed_at = (found == Login::Lapsed).then_some(now);
+    found
 }
 
 #[derive(Deserialize)]
@@ -390,7 +432,8 @@ fn post<T: DeserializeOwned>(
 }
 
 pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
-    let token = match login() {
+    static FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+    let token = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now()) {
         Login::Fresh(token) => token,
         Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
         Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
@@ -593,5 +636,43 @@ mod tests {
         );
         assert_eq!(read(vec![raw("old", -60), "{}".into()]), Login::Lapsed);
         assert_eq!(read(vec!["{}".into()]), Login::Absent);
+    }
+
+    #[test]
+    fn a_lapsed_login_is_renewed_and_a_failed_renewal_waits() {
+        let renewals = std::cell::Cell::new(0);
+        let store = std::cell::RefCell::new(raw_login(-60));
+        let failed_at = Mutex::new(None);
+        let start = Instant::now();
+        let ask = |after: Duration, renewed: Option<i64>| {
+            renewed_login(
+                || first_fresh(std::iter::once(store.borrow().clone()), Utc::now()),
+                || {
+                    renewals.set(renewals.get() + 1);
+                    if let Some(minutes) = renewed {
+                        *store.borrow_mut() = raw_login(minutes);
+                    }
+                },
+                &failed_at,
+                start + after,
+            )
+        };
+        assert_eq!(ask(Duration::ZERO, None), Login::Lapsed);
+        assert_eq!(ask(RENEWAL_RETRY / 2, Some(60)), Login::Lapsed);
+        assert_eq!(renewals.get(), 1, "a failure is not retried at once");
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(renewals.get(), 2, "a live token is left alone");
+        *store.borrow_mut() = raw_login(-1);
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(renewals.get(), 3, "a success clears the wait");
+        *store.borrow_mut() = "{}".into();
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Absent);
+        assert_eq!(renewals.get(), 3, "no login is nothing to renew");
+    }
+
+    fn raw_login(minutes: i64) -> String {
+        let expiry = (Utc::now() + chrono::Duration::minutes(minutes)).to_rfc3339();
+        format!(r#"{{"token":{{"access_token":"a","expiry":"{expiry}"}}}}"#)
     }
 }

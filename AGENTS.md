@@ -21,7 +21,8 @@ macOS and the GNOME shell suite for popup layout changes.
 
 ## Completion
 
-- Preserve layered commits with bracketed branch subjects and at most 149 files per branch.
+- Preserve layered commits with bracketed branch subjects.
+  Keep each branch within the [reviewer file limits](.repo/reviewers.json).
 - Correct affected brain pages in the same branch. Cite implementation and tests.
   Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
   explain why in a commit body with `Brain-unchanged: path.md | reason`.

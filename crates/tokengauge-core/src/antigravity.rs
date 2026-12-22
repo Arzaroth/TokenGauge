@@ -2,8 +2,9 @@
 //! (`v1internal:loadCodeAssist`, then `v1internal:retrieveUserQuotaSummary`).
 //!
 //! The sign-in is `agy`'s: in the Secret Service keyring where there is one,
-//! otherwise its `antigravity-oauth-token` file. It is only read. A lapsed access
-//! token is reported, because `agy` owns renewing it.
+//! otherwise its `antigravity-oauth-token-unified` file, each also
+//! under its older name without `unified`. It is only read. A lapsed access token is reported,
+//! because `agy` owns renewing it.
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -22,18 +23,20 @@ const API_BASE: &str = "https://daily-cloudcode-pa.googleapis.com";
 const SESSION_MINUTES: u32 = 300;
 const WEEK_MINUTES: u32 = 10_080;
 
-fn sign_in_file() -> Option<PathBuf> {
-    let dir = std::env::var_os("AGY_DIR")
+const KEYRING_USERS: [&str; 2] = ["antigravity-unified", "antigravity"];
+const SIGN_IN_FILES: [&str; 2] = ["antigravity-oauth-token-unified", "antigravity-oauth-token"];
+
+fn sign_in_dir() -> Option<PathBuf> {
+    std::env::var_os("AGY_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| Some(dirs::home_dir()?.join(".gemini").join("antigravity-cli")))?;
-    Some(dir.join("antigravity-oauth-token"))
+        .or_else(|| Some(dirs::home_dir()?.join(".gemini").join("antigravity-cli")))
 }
 
 #[cfg(target_os = "linux")]
-fn keyring_sign_in() -> Option<String> {
+fn keyring_sign_in(user: &str) -> Option<String> {
     let mut lookup = std::process::Command::new("secret-tool");
-    lookup.args(["lookup", "service", "gemini", "username", "antigravity"]);
+    lookup.args(["lookup", "service", "gemini", "username", user]);
     let output = crate::fetch::run_with_timeout(lookup, Duration::from_secs(3)).ok()?;
     output
         .status
@@ -43,7 +46,7 @@ fn keyring_sign_in() -> Option<String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn keyring_sign_in() -> Option<String> {
+fn keyring_sign_in(_user: &str) -> Option<String> {
     None
 }
 
@@ -87,15 +90,28 @@ fn parse_login(raw: &str, now: DateTime<Utc>) -> Option<Login> {
     })
 }
 
+/// `agy` writes the keyring or the file depending on the session (a login over
+/// SSH gets the file), so either can hold a lapsed token beside a live one.
+fn first_fresh(stores: impl Iterator<Item = String>, now: DateTime<Utc>) -> Login {
+    let mut found = Login::Absent;
+    for login in stores.filter_map(|raw| parse_login(&raw, now)) {
+        if matches!(login, Login::Fresh(_)) {
+            return login;
+        }
+        found = login;
+    }
+    found
+}
+
 pub(crate) fn login() -> Login {
-    let now = Utc::now();
-    keyring_sign_in()
-        .and_then(|raw| parse_login(&raw, now))
-        .or_else(|| {
-            let raw = std::fs::read_to_string(sign_in_file()?).ok()?;
-            parse_login(&raw, now)
-        })
-        .unwrap_or(Login::Absent)
+    let dir = sign_in_dir();
+    let files = SIGN_IN_FILES
+        .iter()
+        .filter_map(|name| std::fs::read_to_string(dir.as_ref()?.join(name)).ok());
+    let keyring = KEYRING_USERS
+        .iter()
+        .filter_map(|user| keyring_sign_in(user));
+    first_fresh(keyring.chain(files), Utc::now())
 }
 
 #[derive(Deserialize)]
@@ -559,5 +575,23 @@ mod tests {
             Some(Login::Fresh("b".into()))
         );
         assert_eq!(parse_login(r#"{"token":{}}"#, now), None);
+    }
+
+    #[test]
+    fn a_live_token_is_found_behind_a_lapsed_or_unreadable_store() {
+        let now = Utc::now();
+        let raw = |token: &str, minutes: i64| {
+            let expiry = (now + chrono::Duration::minutes(minutes)).to_rfc3339();
+            format!(
+                r#"{{"token":{{"access_token":"{token}","expiry":"{expiry}"}},"unified":true}}"#
+            )
+        };
+        let read = |stores: Vec<String>| first_fresh(stores.into_iter(), now);
+        assert_eq!(
+            read(vec![raw("old", -60), "{}".into(), raw("new", 30)]),
+            Login::Fresh("new".into())
+        );
+        assert_eq!(read(vec![raw("old", -60), "{}".into()]), Login::Lapsed);
+        assert_eq!(read(vec!["{}".into()]), Login::Absent);
     }
 }

@@ -2,6 +2,19 @@ name: CI
 
 on:
   pull_request:
+  # A pull request can restore caches from its base branch but not from another
+  # pull request, so master has to build them. It runs when the cache key
+  # changes, and often enough that GitHub's seven-day expiry never empties it.
+  push:
+    branches: [master]
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
+  schedule:
+    - cron: '23 3 * * 1,4'
+  workflow_dispatch:
 
 # Least privilege: CI only needs to read the repository.
 permissions:
@@ -27,13 +40,11 @@ jobs:
       - name: Format check
         run: cargo fmt --all -- --check
 
-      - name: Cache Cargo
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Cache compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.lock') }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Build
         run: cargo build --workspace
@@ -144,13 +155,11 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      - name: Cache Cargo
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Cache compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.lock') }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       # Windows builds the cross-platform crates plus tokengauge-tray, whose
       # GUI deps are gated to Windows and macOS and so cannot be type-checked
@@ -195,13 +204,11 @@ jobs:
           rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-      - name: Cache Cargo
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Cache compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.lock') }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Build (both architectures)
         run: >-
@@ -234,11 +241,9 @@ jobs:
       - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad
         with:
           tool: cargo-llvm-cov@0.9.1
-      - name: Restore Cargo downloads
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Cache compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.lock') }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: .repo/coverage

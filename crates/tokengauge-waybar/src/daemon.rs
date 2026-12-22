@@ -332,6 +332,7 @@ pub(crate) fn run_daemon(config: TokenGaugeConfig, config_path: PathBuf) -> Resu
     }
 
     // Signal-driven immediate fetch (preserves backward compat with pkill -RTMIN+8)
+    #[cfg(target_os = "linux")]
     {
         let signal_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         // SIGRTMIN+8 on Linux glibc = 42. Preserves backward compat with the

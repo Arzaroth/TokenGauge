@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The daemon starts on macOS. It exited at launch because it registered a
+  Linux-only signal, so a Mac never refreshed in the background or synced with
+  its fleet.
 - A waiting snapshot now picks up newly saved fleet plans. If window
   history cannot be saved, the snapshot keeps current usage and derives
   pace and opening from the last saved local readings.

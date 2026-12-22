@@ -612,6 +612,9 @@ plans_total = "weighted"
 split_bars = true
 # The language the panel reads in: "auto" follows the locale, or "en" or "fr".
 language = "auto"
+# Project the pace with known usage offers, such as Claude's half-rate holidays.
+# Turn it off for an account the offer leaves out.
+usage_promotions = true
 ```
 
 The CLI's own login is asked on every refresh. A credential it is not signed

@@ -136,6 +136,9 @@ trail has. With no history at all the line runs from there to the reading, so
 the burn is the window's average since it opened, the rate the pace always
 assumed. `perHour` is not rounded.
 
+When a [usage promotion](usage-promotions.md) began or ended within the stretch,
+`perHour` is what the same work burns at the rate in force at the reading.
+
 ## Sources
 
 - [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `refill_backfills_start_at_the_first_confirmed_reading`, `a_corrected_deadline_cannot_turn_a_refill_into_a_scheduled_window`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)

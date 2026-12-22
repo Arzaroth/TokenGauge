@@ -148,18 +148,18 @@ fn renewed_login(
     read: impl Fn() -> Login,
     renew: impl FnOnce(),
     failed_at: &Mutex<Option<Instant>>,
-    now: Instant,
+    clock: impl Fn() -> Instant,
 ) -> Login {
     let mut failed_at = failed_at.lock().unwrap_or_else(|e| e.into_inner());
     let found = read();
     if found != Login::Lapsed
-        || failed_at.is_some_and(|at| now.saturating_duration_since(at) < RENEWAL_RETRY)
+        || failed_at.is_some_and(|at| clock().saturating_duration_since(at) < RENEWAL_RETRY)
     {
         return found;
     }
     renew();
     let found = read();
-    *failed_at = (found == Login::Lapsed).then_some(now);
+    *failed_at = (found == Login::Lapsed).then(clock);
     found
 }
 
@@ -440,7 +440,7 @@ fn post<T: DeserializeOwned>(
 
 pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
     static FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
-    let token = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now()) {
+    let token = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now) {
         Login::Fresh(token) => token,
         Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
         Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
@@ -651,23 +651,29 @@ mod tests {
         let store = std::cell::RefCell::new(raw_login(-60));
         let failed_at = Mutex::new(None);
         let start = Instant::now();
+        let took = Duration::from_secs(20);
         let ask = |after: Duration, renewed: Option<i64>| {
+            let clock = std::cell::Cell::new(start + after);
             renewed_login(
                 || first_fresh(std::iter::once(store.borrow().clone()), Utc::now()),
                 || {
                     renewals.set(renewals.get() + 1);
+                    clock.set(clock.get() + took);
                     if let Some(minutes) = renewed {
                         *store.borrow_mut() = raw_login(minutes);
                     }
                 },
                 &failed_at,
-                start + after,
+                || clock.get(),
             )
         };
         assert_eq!(ask(Duration::ZERO, None), Login::Lapsed);
-        assert_eq!(ask(RENEWAL_RETRY / 2, Some(60)), Login::Lapsed);
-        assert_eq!(renewals.get(), 1, "a failure is not retried at once");
-        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Lapsed);
+        assert_eq!(renewals.get(), 1, "the wait starts when the renewal fails");
+        assert_eq!(
+            ask(RENEWAL_RETRY + took, Some(60)),
+            Login::Fresh("a".into())
+        );
         assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
         assert_eq!(renewals.get(), 2, "a live token is left alone");
         *store.borrow_mut() = raw_login(-1);

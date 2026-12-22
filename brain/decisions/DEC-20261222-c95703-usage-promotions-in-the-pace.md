@@ -12,7 +12,7 @@
 
 **Why** The provider already counts at the offer's rate, so rescaling a figure would count it twice. Only a line drawn across an end of the offer is wrong. Keeping `perHour` at the current rate leaves its meaning unchanged for remuda. No recorded window overlaps a past offer, so coding one would change nothing.
 
-**Where** `crates/tokengauge-core/src/promotions.rs#PROMOTIONS` `crates/tokengauge-core/src/promotions.rs#Meter` `crates/tokengauge-core/src/pace.rs#UsagePace.metered` `crates/tokengauge-core/src/window_history.rs#burn` `crates/tokengauge-core/src/config.rs#PanelConfig` `crates/tokengauge-core/src/rows.rs#window_pace` `crates/tokengauge-core/src/lib.rs`
+**Where** `crates/tokengauge-core/src/promotions.rs#PROMOTIONS` `crates/tokengauge-core/src/promotions.rs#Meter` `crates/tokengauge-core/src/pace.rs#UsagePace.metered` `crates/tokengauge-core/src/window_history.rs#burn` `crates/tokengauge-core/src/config.rs#PanelConfig` `crates/tokengauge-core/src/rows.rs#window_pace` `crates/tokengauge-core/src/lib.rs` `crates/tokengauge-waybar/src/main.rs`
 
 **Tests** `crates/tokengauge-core/src/promotions.rs#the_holiday_offer_runs_between_its_published_instants` `crates/tokengauge-core/src/pace.rs#work_left_after_an_offer_fills_the_window_at_the_full_rate` `crates/tokengauge-core/src/pace.rs#steady_work_is_on_track_across_the_end_of_an_offer` `crates/tokengauge-core/src/window_history.rs#a_burn_measured_across_the_end_of_an_offer_is_at_the_rate_in_force`
 

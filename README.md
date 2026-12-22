@@ -613,7 +613,7 @@ split_bars = true
 # The language the panel reads in: "auto" follows the locale, or "en" or "fr".
 language = "auto"
 # Project the pace with known usage offers, such as Claude's half-rate holidays.
-# Turn it off for an account the offer leaves out.
+# Turn it off for an account the offer leaves out. Not in the settings panes.
 usage_promotions = true
 ```
 

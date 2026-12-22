@@ -20,7 +20,8 @@ included where the plan covers it, from 2026-12-21 19:00 UTC to 2027-01-04
 - **Eligibility is assumed for every Claude plan but Free.** Nothing read
   reports the offer. Usage-based Enterprise and accounts opened after the cutoff are left out by
   Anthropic and cannot be told apart here. `usage_promotions = false` under
-  `[panel]` turns the adjustment off, also if an offer ends early.
+  `[panel]`, or `--set-panel usage_promotions=false`, turns the adjustment off,
+  also if an offer ends early. The burn follows at the next fetch.
 - A unit test reads no offer from the table, or its result would change with
   the date. It passes a `Meter` of its own.
 

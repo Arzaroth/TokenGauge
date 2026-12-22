@@ -584,6 +584,7 @@ pub const PANEL_KEYS: &[(&str, &[&str])] = &[
     ("plans_total", &["weighted", "absolute"]),
     ("split_bars", &["true", "false"]),
     ("language", &["auto", "en", "fr"]),
+    ("usage_promotions", &["true", "false"]),
 ];
 
 /// Set one `[panel]` key. Validated against [`PANEL_KEYS`] before anything is
@@ -677,6 +678,7 @@ mod tests {
         config_set_panel(&path, "active_credential_only", "true").unwrap();
         config_set_panel(&path, "plans_total", "absolute").unwrap();
         config_set_panel(&path, "split_bars", "false").unwrap();
+        config_set_panel(&path, "usage_promotions", "false").unwrap();
         assert!(config_set_panel(&path, "plans_total", "true").is_err());
         assert!(config_set_panel(&path, "colour", "red").is_err());
 
@@ -686,6 +688,7 @@ mod tests {
         assert!(config.panel.active_credential_only);
         assert_eq!(config.panel.plans_total, PlansTotal::Absolute);
         assert!(!config.panel.split_bars);
+        assert!(!config.panel.usage_promotions);
         assert!(config.unknown_config_keys().is_empty());
 
         let _ = fs::remove_dir_all(&dir);

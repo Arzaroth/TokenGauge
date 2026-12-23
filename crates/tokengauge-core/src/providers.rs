@@ -23,7 +23,7 @@ use chrono::Utc;
 use crate::credentials::StoreReader;
 use crate::{
     ProviderPayload, ProvidersConfig, antigravity, claude, codex, copilot, cursor, deepseek, glm,
-    grok, kimi, minimax, muse, opencode, openrouter,
+    grok, kimi, minimax, mistral, muse, opencode, openrouter,
 };
 
 /// Whether a provider's credentials are currently available, and where from.
@@ -283,6 +283,22 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         enabled_in: |c| c.minimax,
     },
     ProviderMeta {
+        id: "mistral",
+        label: "Mistral",
+        cli: None,
+        glyph: "\u{f06a9}",
+        urls: ProviderUrls {
+            dashboard: Some("https://admin.mistral.ai/subscription"),
+            status: Some("https://status.mistral.ai"),
+        },
+        windows: ("5-hour", "Weekly", "Monthly"),
+        natively_read: false,
+        fetch: |timeout, _| mistral::fetch(timeout),
+        store: None,
+        auth: mistral_auth,
+        enabled_in: |c| c.mistral,
+    },
+    ProviderMeta {
         id: "muse",
         label: "Muse",
         cli: Some("muse"),
@@ -441,6 +457,7 @@ pub const PROVIDERS: &[&str] = &[
     "antigravity",
     "deepseek",
     "minimax",
+    "mistral",
     "muse",
     "openrouter",
     "opencode",
@@ -866,6 +883,27 @@ fn minimax_auth() -> AuthStatus {
     }
 }
 
+fn mistral_auth() -> AuthStatus {
+    let hint = "set MISTRAL_API_KEY, or save a key in Vibe, opencode or pi";
+    match crate::mistral::api_key() {
+        Ok(Some(_)) => AuthStatus {
+            ok: true,
+            detail: "key found".to_string(),
+            hint: "",
+        },
+        Ok(None) => AuthStatus {
+            ok: false,
+            detail: "no key".to_string(),
+            hint,
+        },
+        Err(e) => AuthStatus {
+            ok: false,
+            detail: e.to_string(),
+            hint,
+        },
+    }
+}
+
 fn muse_auth() -> AuthStatus {
     if crate::muse::access_token().is_some() {
         AuthStatus {
@@ -1180,6 +1218,7 @@ mod tests {
                 "antigravity" => config.antigravity = Some(true),
                 "deepseek" => config.deepseek = Some(true),
                 "minimax" => config.minimax = Some(true),
+                "mistral" => config.mistral = Some(true),
                 "muse" => config.muse = Some(true),
                 "local" => config.local = Some(true),
                 other => panic!("{other} has no field in this test - add it with the row"),

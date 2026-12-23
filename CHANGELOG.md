@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mistral: the Vibe allowance as 5-hour, weekly and monthly gauges, and the API
+  allowance beside them. It reads `MISTRAL_API_KEY`, or the key Vibe, opencode
+  or pi saved. Turn it on with `mistral = true`.
 - Window history includes the plans seen on Codex and Claude, so Remuda can
   separate weeks across a plan change. Dated local observations can fill gaps.
 

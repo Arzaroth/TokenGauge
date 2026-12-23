@@ -20,6 +20,7 @@ its live `auth.json`.
 | Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token-unified` | Session, Weekly + other model groups | no | no | vs Pro |
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
+| Mistral | `MISTRAL_API_KEY`, Vibe's saved key (`$VIBE_HOME/.env`, then the Secret Service entry `ai.mistral.vibe` on Linux), opencode's, pi's | 5-hour, Weekly, Monthly (Vibe) + API monthly | no | no | none |
 | Muse | `MUSE_AUTH_PATH`, `~/.config/muse/auth.json` (`muse login`) | Session, Weekly | no | no | none |
 | Local | none | none | Pi, Codex and OpenCode | no | none |
 
@@ -125,6 +126,12 @@ Notes:
   included allowance and a reset ahead, the pool is the Included gauge on a
   7-day window and the two monthly pools are dropped (`SandUsage::shared_pool`).
   Asked only when no member budget answered; any failure keeps the summary.
+- **Mistral** asks the beta `GET /v1/billing/budget` with an ordinary API key in
+  `x-api-key`. Its monthly gauge is `vibe_budget` itself; `5h` and `week` come
+  from `vibe_budget.windows`, the fullest one where two share a name
+  (`counts_for` user, seat or customer). A budget of zero is an allowance the
+  plan does not have, so it draws nothing. Vibe's browser sign-in stores no API
+  key and is not read; neither are its macOS and Windows keyring entries.
 - **Grok period.** The pool's `window_minutes` comes from cli-chat-proxy's
   `/v1/billing?format=credits` (`config.currentPeriod.type`, or the legacy
   monthly fields), best effort; a failure keeps 10080.
@@ -157,6 +164,6 @@ Notes:
 ## Sources
 
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
-- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax}.rs`
+- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax,mistral}.rs`
 - [`crates/tokengauge-core/src/provider.rs`](../../crates/tokengauge-core/src/provider.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`ProvidersConfig`)
 - Inferfolio's `src/brands.rs` and `assets/providers/`

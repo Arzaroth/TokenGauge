@@ -42,6 +42,11 @@ pub fn model_to_provider(model: &str) -> Option<&'static str> {
         Some("grok")
     } else if lower.starts_with("glm") {
         Some("glm")
+    } else if ["mistral", "ministral", "magistral", "devstral", "codestral"]
+        .iter()
+        .any(|family| lower.starts_with(family))
+    {
+        Some("mistral")
     } else {
         None
     }

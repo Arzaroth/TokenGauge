@@ -468,8 +468,10 @@ pub(crate) fn fetch_provider(
             Ok(Some(CredentialState::NoPlan))
         );
         if !no_plan
-            && let Some(payload) = carried(provider, entry, previous, now, max_age, in_use_max_age)
+            && let Some(mut payload) =
+                carried(provider, entry, previous, now, max_age, in_use_max_age)
         {
+            payload.credential.carried = true;
             slots.push(Some(stored(payload, entry, reader)));
             continue;
         }
@@ -1370,10 +1372,18 @@ pub(crate) mod tests {
         // Weighed as the store reads now, not as it read when it was asked.
         let mut seated = recent.clone();
         seated.credential.plan_weight = Some(6.25);
+        seated.usage.as_mut().unwrap().login_method = Some("Claude Team".into());
         let (payloads, _) = fetch_provider("claude", &FAKE, &config, &[seated], live_payload);
         let perso = named(&payloads, "perso");
         assert_eq!(perso.source.as_deref(), Some("carried"));
         assert_eq!(perso.credential.plan_weight, Some(5.0));
+        let cache = store.join("carried-cache.json");
+        crate::window_history::record(&cache, &mut [perso.clone()], &[], now).unwrap();
+        let history = crate::window_history::WindowHistory::read(
+            &crate::window_history::history_path(&cache),
+        )
+        .unwrap();
+        assert!(history.trails[0].plans.is_empty());
 
         // The same name, re-captured for another account, is asked afresh.
         let mut other = recent.clone();

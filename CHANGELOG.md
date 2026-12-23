@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Window history includes the plans seen on Codex and Claude, so Remuda can
+  separate weeks across a plan change. Dated local observations can fill gaps.
+
 ### Fixed
 
 - The daemon starts on macOS. It exited at launch because it registered a
   Linux-only signal, so a Mac never refreshed in the background or synced with
   its fleet.
-
+- A waiting snapshot now picks up newly saved fleet plans. If window
+  history cannot be saved, the snapshot keeps current usage and derives
+  pace and opening from the last saved local readings.
 - Antigravity no longer reads as signed out while `agy` is signed in. `agy`
   renamed its keyring entry and token file, and TokenGauge now reads both names.
 - Antigravity figures stay live without opening `agy`. Its access token lasts an

@@ -88,7 +88,7 @@ pub(crate) fn refresh_scoped(
         // keeps the slot if it already claimed it.
         match open_fleet(config, &device, &mut store, &mut status) {
             Ok(opened) => {
-                if let Err(e) = pull(config, &device, &mut store, now, &mut status, &opened) {
+                if let Err(e) = pull(&device, &mut store, now, &mut status, &opened) {
                     status.error.get_or_insert(format!("{e:#}"));
                 }
                 fleet = Some(opened);
@@ -138,6 +138,12 @@ pub(crate) fn refresh_scoped(
     store.prune(now);
     if let Err(e) = store::save(&config.cache_file, &store) {
         status.error.get_or_insert(format!("{e:#}"));
+    } else if config.sync.enabled {
+        crate::window_history::refresh_fleet_view(
+            &config.cache_file,
+            &store.peer_windows(&device.id),
+            now,
+        );
     }
 
     if !config.sync.enabled {
@@ -376,7 +382,6 @@ fn publish(
 }
 
 fn pull(
-    config: &TokenGaugeConfig,
     device: &DeviceRecord,
     store: &mut FleetStore,
     now: DateTime<Utc>,
@@ -461,12 +466,6 @@ fn pull(
     if same_target && own_listed {
         store.drop_vanished(&device.id, &listed, |id| key.object_name(id));
     }
-
-    crate::window_history::refresh_fleet_view(
-        &config.cache_file,
-        &store.peer_windows(&device.id),
-        now,
-    );
 
     store.last_pull_ms = Some(now.timestamp_millis());
     Ok(())

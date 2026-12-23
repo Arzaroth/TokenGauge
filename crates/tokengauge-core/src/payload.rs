@@ -273,6 +273,8 @@ fn whole_as_integer<S: serde::Serializer>(w: &Option<f64>, s: S) -> Result<S::Ok
 /// exactly that.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct CredentialInfo {
+    #[serde(skip)]
+    pub carried: bool,
     /// The store name, `<name>` in `<store>/<provider>/<name>.json`. `None`
     /// for a live login no stored credential matches.
     #[serde(
@@ -771,6 +773,7 @@ mod tests {
         let mut payload =
             ProviderPayload::live("claude", "store", UsageSnapshot::at(chrono::Utc::now()));
         payload.credential = CredentialInfo {
+            carried: false,
             name: Some("work".into()),
             active: Some(false),
             state: Some(CredentialState::Expired),

@@ -547,7 +547,7 @@ fn burn(trail: &Trail, reading: &Reading, meter: &Meter) -> Option<Burn> {
     if hours <= 0.0 {
         return None;
     }
-    let points: Vec<(i64, u8)> = std::iter::once((start, 0))
+    let seen: Vec<(i64, u8)> = std::iter::once((start, 0))
         .chain(
             trail
                 .samples
@@ -557,9 +557,16 @@ fn burn(trail: &Trail, reading: &Reading, meter: &Meter) -> Option<Burn> {
         )
         .chain([(at, reading.used)])
         .collect();
-    let points = meter.undiscounted(&points);
-    let risen = points.last()?.1 - used_at(&points, from);
-    let per_hour = risen.max(0.0) / hours * meter.rate_at(reading.at);
+    let risen = |points: &[(i64, f64)]| Some(points.last()?.1 - used_at(points, from));
+    let raw: Vec<(i64, f64)> = seen.iter().map(|&(t, used)| (t, used.into())).collect();
+    // A fall is a refill, not work: scaled apart from the rise before it, the
+    // two could add up to a burn.
+    let work = if risen(&raw)? > 0.0 {
+        risen(&meter.undiscounted(&seen))?.max(0.0)
+    } else {
+        0.0
+    };
+    let per_hour = work / hours * meter.rate_at(reading.at);
     Some(Burn {
         per_hour,
         over_minutes: u32::try_from((at - from) / 60_000).unwrap_or(u32::MAX),
@@ -1161,6 +1168,9 @@ mod tests {
         // Still inside it, the burn is the percent's own.
         let inside = [(12, 12), (36, 36)];
         assert!((per_hour(&inside, &meter) - 1.0).abs() < 1e-9);
+        // A refill the trail has not been closed on is no burn.
+        let refilled = [(25, 20), (47, 80), (49, 0)];
+        assert_eq!(per_hour(&refilled, &meter), 0.0);
     }
 
     struct Machine {

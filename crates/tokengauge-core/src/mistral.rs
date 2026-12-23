@@ -119,23 +119,15 @@ impl Budget {
 }
 
 fn to_payload(resp: BudgetResponse, source: &str) -> Result<ProviderPayload> {
-    let answered: Vec<Option<Budget>> = [&resp.vibe_budget, &resp.api_budget]
-        .into_iter()
-        .flatten()
-        .map(|value| Budget::deserialize(value).ok())
-        .collect();
-    let refused =
-        |budget: &Option<Budget>| budget.as_ref().and_then(Budget::granted) == Some(false);
-    if !answered.is_empty() && answered.iter().all(refused) {
+    let read = |value: Option<serde_json::Value>| serde_json::from_value::<Budget>(value?).ok();
+    let granted = |budget: &Option<Budget>| budget.as_ref().and_then(Budget::granted);
+    let (vibe, api) = (read(resp.vibe_budget), read(resp.api_budget));
+    if granted(&vibe) == Some(false) && granted(&api) == Some(false) {
         return Err(no_plan("Mistral"));
     }
-    let granted = |value: Option<serde_json::Value>| {
-        serde_json::from_value::<Budget>(value?)
-            .ok()
-            .filter(|budget| budget.granted() == Some(true))
-    };
-    let vibe = granted(resp.vibe_budget);
-    let api = granted(resp.api_budget).and_then(|budget| budget.month());
+    let included = |budget: &Budget| budget.granted() == Some(true);
+    let vibe = vibe.filter(included);
+    let api = api.filter(included).and_then(|budget| budget.month());
     let mut usage = UsageSnapshot::at(Utc::now());
     if let Some(vibe) = &vibe {
         usage.primary = vibe.named("5h", SESSION_MINUTES);
@@ -262,12 +254,14 @@ mod tests {
         };
         for body in [
             r#"{"api_budget": {"included": false}, "vibe_budget": {"included": false}}"#,
-            r#"{"vibe_budget": {"initial_budget": 0, "usage_percentage": 0}}"#,
+            r#"{"api_budget": {"initial_budget": 0}, "vibe_budget": {"initial_budget": 0}}"#,
         ] {
             assert!(error(body).contains("has no plan"), "{body}");
         }
         for body in [
             "{}",
+            r#"{"vibe_budget": {"included": false}}"#,
+            r#"{"api_budget": null, "vibe_budget": {"included": false}}"#,
             r#"{"api_budget": {"included": false}, "vibe_budget": "none"}"#,
             r#"{"api_budget": {"included": false}, "vibe_budget": {"usage_percentage": 0}}"#,
         ] {

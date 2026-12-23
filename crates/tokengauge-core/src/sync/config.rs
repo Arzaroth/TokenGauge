@@ -38,7 +38,12 @@ impl SyncProvidersConfig {
                 "claude" => self.claude.unwrap_or(true),
                 "codex" => self.codex.unwrap_or(true),
                 "local" => self.local.unwrap_or(true),
-                _ => true,
+                other => self
+                    .unknown
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(other))
+                    .and_then(|(_, value)| value.as_bool())
+                    .unwrap_or(true),
             })
             .map(|name| name.to_lowercase())
             .collect()
@@ -247,6 +252,16 @@ pub fn config_set_sync_provider(path: &Path, name: &str, enabled: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_without_its_own_field_can_be_left_out() {
+        let config: SyncProvidersConfig =
+            toml::from_str("mistral = false\nkimi = true\ngrok = \"no\"").unwrap();
+        assert_eq!(
+            config.resolve(&["claude", "mistral", "kimi", "grok"]),
+            ["claude", "kimi", "grok"]
+        );
+    }
 
     fn config_with(tag: &str, contents: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

@@ -26,6 +26,7 @@ use super::jsonl::{self, FileEvents, LineBuffer};
 use super::{Firsts, Source, TokenCounts, UsageEvent, dedup_key, first_seen, modified_cutoff};
 use crate::model_to_provider;
 
+const PROVIDER: &str = "mistral";
 /// What Vibe runs when the session pins no model.
 const DEFAULT_MODEL: &str = "mistral-medium-3.5";
 
@@ -100,7 +101,7 @@ struct Meta {
 impl Meta {
     /// The model by a name that says whose it is: an alias is the user's to
     /// choose. `None` is a model of someone else's, run through Vibe.
-    fn model(&self) -> Option<(&'static str, String)> {
+    fn model(&self) -> Option<String> {
         let config = self.config.as_ref();
         let named: Vec<&str> = ["active_model", "model_name"]
             .iter()
@@ -114,7 +115,8 @@ impl Meta {
         };
         named
             .into_iter()
-            .find_map(|name| Some((model_to_provider(name)?, name.to_string())))
+            .find(|name| model_to_provider(name) == Some(PROVIDER))
+            .map(str::to_string)
     }
 }
 
@@ -204,11 +206,12 @@ pub fn read_events(
             }
         }
         for dir in sessions {
-            if !touched(&dir, cutoff) {
-                continue;
-            }
             let mut file = FileEvents::default();
-            match read_session(&dir, since, seen, &mut file) {
+            let read = touched(&dir, cutoff).and_then(|touched| match touched {
+                true => read_session(&dir, since, seen, &mut file),
+                false => Ok(()),
+            });
+            match read {
                 Ok(()) => file.commit(seen, firsts, &mut events),
                 Err(_) => gaps.push(dir),
             }
@@ -220,7 +223,15 @@ pub fn read_events(
 fn folders(dir: &Path, gaps: &mut Vec<PathBuf>) -> Vec<PathBuf> {
     match files(dir) {
         Ok(mut found) => {
-            found.retain(|path| path.is_dir());
+            found.retain(|path| match std::fs::metadata(path) {
+                Ok(found) => found.is_dir(),
+                Err(e) => {
+                    if e.kind() != io::ErrorKind::NotFound {
+                        gaps.push(path.clone());
+                    }
+                    false
+                }
+            });
             found
         }
         Err(_) => {
@@ -243,22 +254,25 @@ fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-fn touched(session: &Path, cutoff: Option<SystemTime>) -> bool {
+fn touched(session: &Path, cutoff: Option<SystemTime>) -> io::Result<bool> {
     let Some(cutoff) = cutoff else {
-        return true;
+        return Ok(true);
     };
-    ["meta.json", "CURRENT", "journal"].iter().any(|name| {
-        std::fs::metadata(session.join(name))
-            .and_then(|m| m.modified())
-            .is_ok_and(|modified| modified >= cutoff)
-    })
+    for name in ["meta.json", "CURRENT", "journal"] {
+        match std::fs::metadata(session.join(name)).and_then(|m| m.modified()) {
+            Ok(modified) if modified >= cutoff => return Ok(true),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(false)
 }
 
-/// `None` for a file Vibe rotated away since it was listed, or one that is not
-/// what it should be.
+/// `None` for a file Vibe rotated away since it was listed. One that is not what
+/// it should be is an error: taken as empty, it would erase what was counted.
 fn json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     match std::fs::read(path) {
-        Ok(raw) => Ok(serde_json::from_slice(&raw).ok()),
+        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -271,9 +285,15 @@ fn read_session(
     file: &mut FileEvents,
 ) -> io::Result<()> {
     let Some(meta) = json::<Meta>(&dir.join("meta.json"))? else {
-        return Ok(());
+        return match points(dir)?
+            .iter()
+            .any(|(_, total)| *total != Total::default())
+        {
+            true => Err(io::ErrorKind::InvalidData.into()),
+            false => Ok(()),
+        };
     };
-    let Some((provider, model)) = meta.model() else {
+    let Some(model) = meta.model() else {
         return Ok(());
     };
     let session = meta
@@ -319,7 +339,7 @@ fn read_session(
                     continue;
                 }
                 file.events.push(UsageEvent {
-                    provider,
+                    provider: PROVIDER,
                     model: model.clone(),
                     date,
                     at: time,
@@ -525,7 +545,7 @@ mod tests {
                 .unwrap()
                 .model()
         };
-        let mistral = |name: &str| Some(("mistral", name.to_string()));
+        let mistral = |name: &str| Some(name.to_string());
         assert_eq!(
             model(json!({"active_model": "work", "model_name": "devstral-latest"})),
             mistral("devstral-latest")
@@ -533,9 +553,32 @@ mod tests {
         assert_eq!(model(json!({"active_model": ""})), mistral(DEFAULT_MODEL));
         assert_eq!(model(Value::Null), mistral(DEFAULT_MODEL));
         assert_eq!(
-            model(json!({"active_model": "llama", "model_name": "llama3"})),
-            None
+            model(json!({"active_model": "claude-work", "model_name": "pixtral-large-latest"})),
+            mistral("pixtral-large-latest")
         );
+        for other in ["llama3", "claude-sonnet-5"] {
+            assert_eq!(model(json!({"active_model": other})), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_read_is_a_gap_and_an_empty_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("active")).unwrap();
+        std::fs::create_dir_all(dir.path().join("unified/new/journal")).unwrap();
+        three_days(dir.path());
+        let (whole, gaps) = read(dir.path());
+        assert!(!whole.is_empty() && gaps.is_empty(), "{gaps:?}");
+
+        let torn = unified(dir.path(), "torn", json!({}));
+        write(torn.join("meta.json"), "{\"session_id\": ");
+        let bare = dir.path().join("unified/bare");
+        let kept = json!({"snapshot": state(NOON, 10, 1, 0)}).to_string();
+        write(bare.join("generations/1/projection-state.json"), &kept);
+        write(bare.join("CURRENT"), "1");
+        let (events, gaps) = read(dir.path());
+        assert_eq!(events.len(), whole.len());
+        assert_eq!(gaps, [bare, torn]);
     }
 
     #[test]
@@ -552,7 +595,6 @@ mod tests {
         let dir = root.path().join("session_20261024_120000_0c3e1f4a");
         write(dir.join("meta.json"), &meta("parent", 4945));
         write(dir.join("agents/one/meta.json"), &meta("child", 3000));
-        write(root.path().join("unified/broken/meta.json"), "{");
         let (events, gaps) = read(root.path());
         assert!(gaps.is_empty());
         let mut inputs: Vec<_> = events.iter().map(|e| e.tokens.input).collect();

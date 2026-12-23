@@ -110,7 +110,7 @@ pub struct Args {
     set_primary: Option<String>,
     /// Set one `[panel]` option, then reload the daemon:
     /// `active_credential_only=true|false`, `plans_total=weighted|absolute`, `language=auto|en|fr`,
-    /// `split_bars=true|false`.
+    /// `split_bars=true|false`, `usage_promotions=true|false`.
     #[arg(long, value_name = "KEY=VALUE")]
     set_panel: Option<String>,
     /// Download the latest matching release from GitHub and replace the

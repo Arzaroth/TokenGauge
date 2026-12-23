@@ -55,7 +55,7 @@ Sources of truth: `Cargo.toml` (workspace), `crates/*/Cargo.toml`,
 
 ## Packaging
 
-GitHub Actions (`ci.yml` on pull requests, `release.yml` on `v*` tags): Linux
+GitHub Actions (`ci.yml` on pull requests and to refresh caches on `master`, `release.yml` on `v*` tags): Linux
 x86_64/aarch64 tarballs with compiled frontend payloads, a Windows zip and a
 per-user WiX MSI, macOS per-arch tarballs and a signed, notarized universal DMG.
 See [operations.md](operations.md).

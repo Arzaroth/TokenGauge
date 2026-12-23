@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::payload::{Burn, ProviderPayload, UsageSnapshot, UsageWindow};
+use crate::promotions::Meter;
 use crate::statefiles::write_atomic;
 
 /// A weekly window fetched every ten minutes changes at most about a thousand
@@ -534,8 +535,9 @@ const HOUR_MS: f64 = 3_600_000.0;
 /// How fast `trail` has been filling over the last seventh of its window (an
 /// hour at least): the last day of a week, the last hour of five, or since the
 /// window opened when that is sooner. A window is empty when it opens, so its
-/// start is a sample every trail has.
-fn burn(trail: &Trail, reading: &Reading) -> Option<Burn> {
+/// start is a sample every trail has. A rise from before an offer began or
+/// ended counts for what the same work moves the figure by at the reading.
+fn burn(trail: &Trail, reading: &Reading, meter: &Meter) -> Option<Burn> {
     let minutes = i64::from(reading.minutes);
     let start = trail.opened_ms(reading);
     let at = reading.at.timestamp_millis();
@@ -545,8 +547,26 @@ fn burn(trail: &Trail, reading: &Reading) -> Option<Burn> {
     if hours <= 0.0 {
         return None;
     }
-    let used = used_at(&trail.samples, (start, 0), from);
-    let per_hour = (f64::from(reading.used) - used).max(0.0) / hours;
+    let seen: Vec<(i64, u8)> = std::iter::once((start, 0))
+        .chain(
+            trail
+                .samples
+                .iter()
+                .copied()
+                .filter(|(t, _)| *t > start && *t < at),
+        )
+        .chain([(at, reading.used)])
+        .collect();
+    let risen = |points: &[(i64, f64)]| Some(points.last()?.1 - used_at(points, from));
+    let raw: Vec<(i64, f64)> = seen.iter().map(|&(t, used)| (t, used.into())).collect();
+    // A fall is a refill, not work: scaled apart from the rise before it, the
+    // two could add up to a burn.
+    let work = if risen(&raw)? > 0.0 {
+        risen(&meter.undiscounted(&seen))?.max(0.0)
+    } else {
+        0.0
+    };
+    let per_hour = work / hours * meter.rate_at(reading.at);
     Some(Burn {
         per_hour,
         over_minutes: u32::try_from((at - from) / 60_000).unwrap_or(u32::MAX),
@@ -555,18 +575,17 @@ fn burn(trail: &Trail, reading: &Reading) -> Option<Burn> {
 
 /// The figure at `at`: held between two equal samples, and on a straight line
 /// between two that differ, the move falling somewhere nobody saw.
-fn used_at(samples: &[(i64, u8)], origin: (i64, u8), at: i64) -> f64 {
-    let points = std::iter::once(&origin).chain(samples.iter().filter(|(t, _)| *t > origin.0));
-    let mut before = origin;
+fn used_at(points: &[(i64, f64)], at: i64) -> f64 {
+    let mut before = points[0];
     for &(t, used) in points {
         if t > at {
             let (t0, u0) = before;
             let share = (at - t0) as f64 / (t - t0) as f64;
-            return f64::from(u0) + (f64::from(used) - f64::from(u0)) * share;
+            return u0 + (used - u0) * share;
         }
         before = (t, used);
     }
-    f64::from(before.1)
+    before.1
 }
 
 /// Every window a usage snapshot reports, by the name its trail goes by.
@@ -665,7 +684,7 @@ fn record_locked(
     for_each_reading(
         payloads,
         now,
-        |provider, credential, name, _, reading, plan| {
+        |provider, credential, name, _, reading, plan, _| {
             seen.push(history.observe(provider, credential, name, &reading, plan));
         },
     );
@@ -685,21 +704,25 @@ fn record_locked(
     }
     let view = active.with_fleet(peers, now);
     let mut seen = seen.into_iter();
-    for_each_reading(payloads, now, |_, (_, account), _, window, reading, _| {
-        let Some(index) = seen.next() else {
-            return;
-        };
-        let own = &active.trails[index];
-        let trail = view
-            .trails
-            .get(index)
-            .filter(|t| near(t.resets_at, own.resets_at, own.window_minutes))
-            .unwrap_or(own);
-        let ours = own.same_account(account);
-        window.burn = ours.then(|| burn(trail, &reading)).flatten();
-        let opened = trail.opened_at.filter(|at| ours && *at <= reading.at);
-        window.opened_at = opened.map(|at| at.to_rfc3339()).or(window.opened_at.take());
-    });
+    for_each_reading(
+        payloads,
+        now,
+        |_, (_, account), _, window, reading, _, meter| {
+            let Some(index) = seen.next() else {
+                return;
+            };
+            let own = &active.trails[index];
+            let trail = view
+                .trails
+                .get(index)
+                .filter(|t| near(t.resets_at, own.resets_at, own.window_minutes))
+                .unwrap_or(own);
+            let ours = own.same_account(account);
+            window.burn = ours.then(|| burn(trail, &reading, meter)).flatten();
+            let opened = trail.opened_at.filter(|at| ours && *at <= reading.at);
+            window.opened_at = opened.map(|at| at.to_rfc3339()).or(window.opened_at.take());
+        },
+    );
     write_view(cache_file, &history, peers, now);
     Ok(())
 }
@@ -708,7 +731,7 @@ fn apply_saved_pace(payloads: &mut [ProviderPayload], now: DateTime<Utc>, saved:
     for_each_reading(
         payloads,
         now,
-        |provider, credential, name, window, reading, _| {
+        |provider, credential, name, window, reading, _, meter| {
             let matching = saved.trails.iter().find(|t| {
                 t.provider == provider
                     && t.credential.as_deref() == credential.0
@@ -720,14 +743,14 @@ fn apply_saved_pace(payloads: &mut [ProviderPayload], now: DateTime<Utc>, saved:
                     && t.opened_at.is_none_or(|at| at <= reading.at)
             });
             if let Some(trail) = matching {
-                window.burn = burn(trail, &reading);
+                window.burn = burn(trail, &reading, meter);
                 if let Some(at) = trail.opened_at {
                     window.opened_at = Some(at.to_rfc3339());
                 }
             } else {
                 let mut initial = Trail::new(provider, credential, name, &reading);
                 initial.observe(&reading, None);
-                window.burn = burn(&initial, &reading);
+                window.burn = burn(&initial, &reading, meter);
             }
         },
     );
@@ -743,9 +766,11 @@ fn for_each_reading(
         &mut UsageWindow,
         Reading,
         Option<Plan>,
+        &Meter,
     ),
 ) {
     for payload in payloads.iter_mut().filter(|p| !p.stale) {
+        let meter = Meter::of(payload);
         let provider = payload.provider.clone();
         let credential = payload.credential.name.clone();
         let account = payload.credential.account_digest.clone();
@@ -781,6 +806,7 @@ fn for_each_reading(
                     window,
                     reading,
                     plan.clone(),
+                    &meter,
                 );
             }
         }
@@ -1104,6 +1130,47 @@ mod tests {
                 ..Default::default()
             },
         }
+    }
+
+    /// The same work, two points an hour at the full rate, over a week whose
+    /// first two days are at half rate.
+    #[test]
+    fn a_burn_measured_across_the_end_of_an_offer_is_at_the_rate_in_force() {
+        let start = Utc::now();
+        let at = |hours: i64| start + Duration::hours(hours);
+        let meter = Meter::new(vec![crate::promotions::Offer {
+            from_ms: at(-24).timestamp_millis(),
+            until_ms: at(48).timestamp_millis(),
+            rate: 0.5,
+        }]);
+        let trail = |samples: &[(i64, u8)]| {
+            let reading = Reading {
+                used: samples.last().unwrap().1,
+                minutes: 10080,
+                resets_at: at(168),
+                at: at(samples.last().unwrap().0),
+            };
+            let mut trail = Trail::new("claude", (None, None), "secondary", &reading);
+            trail.samples = samples
+                .iter()
+                .map(|(h, used)| (at(*h).timestamp_millis(), *used))
+                .collect();
+            (trail, reading)
+        };
+        let per_hour = |samples: &[(i64, u8)], meter: &Meter| {
+            let (trail, reading) = trail(samples);
+            burn(&trail, &reading, meter).unwrap().per_hour
+        };
+        // One point an hour at half rate, two once it ended.
+        let across = [(36, 36), (48, 48), (60, 72)];
+        assert!((per_hour(&across, &meter) - 2.0).abs() < 1e-9);
+        assert!((per_hour(&across, &Meter::default()) - 1.5).abs() < 1e-9);
+        // Still inside it, the burn is the percent's own.
+        let inside = [(12, 12), (36, 36)];
+        assert!((per_hour(&inside, &meter) - 1.0).abs() < 1e-9);
+        // A refill the trail has not been closed on is no burn.
+        let refilled = [(25, 20), (47, 80), (49, 0)];
+        assert_eq!(per_hour(&refilled, &meter), 0.0);
     }
 
     struct Machine {
@@ -2133,7 +2200,11 @@ mod tests {
         );
         let later = now + Duration::minutes(10);
         let next = window(10, reset, 300);
-        let expected = burn(&before.trails[0], &Reading::of(&next, later).unwrap());
+        let expected = burn(
+            &before.trails[0],
+            &Reading::of(&next, later).unwrap(),
+            &Meter::default(),
+        );
         let mut payloads = [payload(Some("work"), later, next)];
         payloads[0].credential.account_digest = Some("a".into());
         let _lock = lock_history(&m.cache).unwrap();

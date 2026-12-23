@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Antigravity figures stay live without opening `agy`. Its access token lasts an
   hour, and TokenGauge now runs `agy usage` in the background when it lapses so
   `agy` renews it.
+- The pace allows for Claude's holiday offer, which counts usage at half rate
+  until January 4, 00:00 UTC. A window that resets after the offer ends is
+  projected at the full rate from then on, instead of at the halved one. Set
+  `usage_promotions = false` under `[panel]` if your account is left out.
 
 ## [0.68.0] - 2026-12-20
 

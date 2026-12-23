@@ -276,6 +276,9 @@ pub struct PanelConfig {
     /// The language the panel reads in. `auto` follows the locale.
     #[serde(deserialize_with = "or_default")]
     pub language: crate::i18n::LanguageSetting,
+    /// Allow for a provider's dated offers ([`crate::promotions`]) in the pace.
+    #[serde(deserialize_with = "or_true")]
+    pub usage_promotions: bool,
     #[serde(flatten)]
     pub unknown: HashMap<String, toml::Value>,
 }
@@ -310,6 +313,7 @@ impl Default for PanelConfig {
             plans_total: PlansTotal::default(),
             split_bars: true,
             language: crate::i18n::LanguageSetting::default(),
+            usage_promotions: true,
             unknown: HashMap::new(),
         }
     }
@@ -374,6 +378,7 @@ pub fn load_config(path: Option<PathBuf>) -> Result<TokenGaugeConfig> {
         .with_context(|| format!("failed to parse config at {}", path.display()))?;
 
     crate::i18n::apply(config.panel.language);
+    crate::promotions::apply(config.panel.usage_promotions);
 
     // Apply defaults for empty values
     if config.cache_file.as_os_str().is_empty() {
@@ -467,6 +472,9 @@ overview = true
 # split_bars = true
 # The language the panel reads in: "auto" follows the locale, or "en" or "fr".
 # language = "auto"
+# Project the pace with known usage offers, such as Claude's half-rate
+# holidays. Turn it off for an account the offer leaves out.
+# usage_promotions = true
 
 [providers]
 # OAuth providers - set to true/false to enable/disable
@@ -576,6 +584,7 @@ pub const PANEL_KEYS: &[(&str, &[&str])] = &[
     ("plans_total", &["weighted", "absolute"]),
     ("split_bars", &["true", "false"]),
     ("language", &["auto", "en", "fr"]),
+    ("usage_promotions", &["true", "false"]),
 ];
 
 /// Set one `[panel]` key. Validated against [`PANEL_KEYS`] before anything is
@@ -669,6 +678,7 @@ mod tests {
         config_set_panel(&path, "active_credential_only", "true").unwrap();
         config_set_panel(&path, "plans_total", "absolute").unwrap();
         config_set_panel(&path, "split_bars", "false").unwrap();
+        config_set_panel(&path, "usage_promotions", "false").unwrap();
         assert!(config_set_panel(&path, "plans_total", "true").is_err());
         assert!(config_set_panel(&path, "colour", "red").is_err());
 
@@ -678,6 +688,7 @@ mod tests {
         assert!(config.panel.active_credential_only);
         assert_eq!(config.panel.plans_total, PlansTotal::Absolute);
         assert!(!config.panel.split_bars);
+        assert!(!config.panel.usage_promotions);
         assert!(config.unknown_config_keys().is_empty());
 
         let _ = fs::remove_dir_all(&dir);
@@ -697,6 +708,9 @@ mod tests {
             toml::from_str("[panel]\nplans_total = \"absolute\"\nsplit_bars = false\n").unwrap();
         assert_eq!(config.panel.plans_total, PlansTotal::Absolute);
         assert!(!config.panel.split_bars);
+        assert!(config.panel.usage_promotions);
+        let config: TokenGaugeConfig = toml::from_str("[panel]\nusage_promotions = false").unwrap();
+        assert!(!config.panel.usage_promotions);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::payload::Burn;
+use crate::promotions::Meter;
 
 /// Hide pace until this fraction of the window has elapsed - early-window
 /// numbers are noise.
@@ -98,6 +99,28 @@ impl UsagePace {
         now: DateTime<Utc>,
         burn: Option<&Burn>,
     ) -> Option<Self> {
+        Self::metered(
+            used_percent,
+            window_minutes,
+            resets_at,
+            opened_at,
+            now,
+            burn,
+            &Meter::default(),
+        )
+    }
+
+    /// [`UsagePace::for_window`], with steady work moving the percent as
+    /// `meter` says it does.
+    pub(crate) fn metered(
+        used_percent: u8,
+        window_minutes: Option<u32>,
+        resets_at: Option<&str>,
+        opened_at: Option<&str>,
+        now: DateTime<Utc>,
+        burn: Option<&Burn>,
+        meter: &Meter,
+    ) -> Option<Self> {
         let minutes = window_minutes.filter(|m| *m > 0)?;
         let reset = DateTime::parse_from_rfc3339(resets_at?)
             .ok()?
@@ -119,19 +142,29 @@ impl UsagePace {
             return None;
         }
 
-        let expected = (elapsed / duration_secs * 100.0).clamp(0.0, 100.0);
+        let now_ms = now.timestamp_millis();
+        let opened_ms = now_ms - (elapsed * 1000.0) as i64;
+        let reset_ms = now_ms + (time_until_reset * 1000.0) as i64;
+        let spent_secs = meter.metered_ms(opened_ms, now_ms) / 1000.0;
+        let left_secs = meter.metered_ms(now_ms, reset_ms) / 1000.0;
+
+        let expected = (spent_secs / (spent_secs + left_secs) * 100.0).clamp(0.0, 100.0);
         let actual = f64::from(used_percent).clamp(0.0, 100.0);
         let delta = actual - expected;
 
-        let rate = burn.map_or(actual / elapsed, |b| b.per_hour / 3600.0); // percent per second
+        // Percent per second outside any offer.
+        let rate = burn.map_or(actual / spent_secs, |b| {
+            b.per_hour / 3600.0 / meter.rate_at(now)
+        });
         let (eta_seconds, will_last_to_reset) = if actual >= 100.0 {
             (Some(0), false)
         } else if rate > 0.0 {
             let candidate = (100.0 - actual) / rate;
-            if candidate >= time_until_reset {
+            if candidate >= left_secs {
                 (None, true)
             } else {
-                (Some(candidate.round() as i64), false)
+                let eta = meter.elapsed_ms(now_ms, candidate * 1000.0) / 1000.0;
+                (Some(eta.round() as i64), false)
             }
         } else {
             // No usage yet: it lasts to reset by definition.
@@ -141,7 +174,7 @@ impl UsagePace {
         Some(Self {
             stage: stage_for_delta(delta),
             delta_percent: delta,
-            projected_percent: (actual + rate * time_until_reset).clamp(0.0, 100.0),
+            projected_percent: (actual + rate * left_secs).clamp(0.0, 100.0),
             eta_seconds,
             will_last_to_reset,
             early: elapsed < duration_secs * EARLY_FRACTION && actual <= 50.0,
@@ -171,7 +204,70 @@ fn format_eta(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::promotions::Offer;
     use chrono::Duration;
+
+    /// Half rate from `from` to `until`, in hours from `now`.
+    fn half_rate(now: DateTime<Utc>, from: i64, until: i64) -> Meter {
+        Meter::new(vec![Offer {
+            from_ms: (now + Duration::hours(from)).timestamp_millis(),
+            until_ms: (now + Duration::hours(until)).timestamp_millis(),
+            rate: 0.5,
+        }])
+    }
+
+    fn weekly(
+        used: u8,
+        hours_left: i64,
+        now: DateTime<Utc>,
+        burn: f64,
+        meter: &Meter,
+    ) -> UsagePace {
+        let burn = Burn {
+            per_hour: burn,
+            over_minutes: 1440,
+        };
+        let reset = at(now, hours_left * 60);
+        UsagePace::metered(
+            used,
+            Some(10080),
+            Some(&reset),
+            None,
+            now,
+            Some(&burn),
+            meter,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn work_left_after_an_offer_fills_the_window_at_the_full_rate() {
+        let now = Utc::now();
+        let pace = weekly(30, 120, now, 0.4, &half_rate(now, -200, 72));
+        assert_eq!(pace.badge(), "ends ~97%");
+        // The same burn with the reset inside the offer.
+        let inside = weekly(30, 120, now, 0.4, &half_rate(now, -200, 200));
+        assert_eq!(inside.badge(), "ends ~78%");
+    }
+
+    #[test]
+    fn a_run_out_past_the_end_of_an_offer_comes_sooner() {
+        let now = Utc::now();
+        // 30 points by the end of the offer, the other 20 at twice the speed.
+        let pace = weekly(50, 120, now, 0.5, &half_rate(now, -200, 60));
+        assert_eq!(pace.eta_seconds, Some(80 * 3600));
+        assert!(!pace.will_last_to_reset);
+    }
+
+    #[test]
+    fn steady_work_is_on_track_across_the_end_of_an_offer() {
+        let now = Utc::now();
+        // Half the week at half rate, then half at full: a third by now.
+        let pace = weekly(33, 84, now, 33.0 / 84.0, &half_rate(now, -84, 0));
+        assert_eq!(pace.stage, PaceStage::OnTrack);
+        let plain = weekly(33, 84, now, 33.0 / 84.0, &Meter::default());
+        assert!(plain.stage.is_behind());
+    }
 
     fn at(now: DateTime<Utc>, mins_until_reset: i64) -> String {
         (now + Duration::minutes(mins_until_reset)).to_rfc3339()

@@ -41,7 +41,8 @@ account starts its own trail.
 - **A closed window leaves a record**: when a window of a day or longer ends,
   early or when due, `closed` gains its `provider`, `credential`, `window`,
   `windowMinutes`, `openedAt` (the trail's, else a whole window before its
-  reset), the `resetsAt` it was due at, `used`, the last
+  reset), `refilled: true` for an in-place refill, the `resetsAt` it was
+  due at, `used`, the last
   figure seen, `seenAt`, when it was seen, and `samples`, the trail up to
   then, with the `accountDigest` when there was one. A record is kept a year
   after its reset, its `samples` eight weeks: enough for remuda to learn
@@ -66,6 +67,55 @@ account starts its own trail.
   from the view ([../architecture/sync.md](../architecture/sync.md#window-trails),
   [DEC-0008](../decisions/DEC-0008-window-trails-ride-on-the-fleet-contribution.md)).
 
+## Plan history
+
+Codex and Claude report a plan in `loginMethod`. Each trail and closed
+window can carry `plans`, with the first and last observation of each run
+of the same name and nominal weight. `at` is the fetch time in Unix
+milliseconds. A run's last observation keeps the intermediate timestamps
+in `between`. A later backfill or fleet merge can then recover the run
+boundaries even if the new evidence falls between two equal readings.
+Stale, carried and out-of-order readings cannot change the plan.
+A change alone has no effect on the meter or its reset. Old data may
+lack this field. The plan observations survive sample expiry.
+
+For a missing plan, put an array of dated observations in
+`tokengauge-window-plans.json` beside the snapshot. Each item must match
+the provider, account digest, window and reset, and fall between the
+opening and last reading. Use only evidence for that account.
+
+For an in-place refill, `openedAt` is the last reading before the drop.
+The importer skips the uncertain gap until the first reading after the
+drop. Once the samples expire, only evidence at the final reading can
+be added to that refill. Scheduled windows can still accept evidence
+from the start of the window, including before the first fetch.
+
+```json
+[{"provider":"codex","accountDigest":"example","window":"secondary",
+  "resetsAt":"2026-10-12T00:00:00Z",
+  "plan":{"at":1791162000000,"name":"ChatGPT Plus","weight":1}}]
+```
+
+The next snapshot write merges matching observations. Replays are
+idempotent. Keep the private input as the recovery source. Current
+writers [lock the history](../decisions/DEC-20261221-246543-window-history-writers.md)
+before loading peer data and keep the lock through the update. If the
+write fails, the current quota stays visible and a detected refill cannot
+change the displayed opening until history records it. Older writers can still replace an import and the
+next write can replay it. To retire the input, stop all writers,
+wait for in-flight refreshes to finish, verify the observations in local
+history and archive the input privately. Normal fleet rules apply to
+the resulting history.
+
+Before rolling back, stop the daemon and all other writers using this
+cache. Back up `tokengauge-window-history.json` and any backfill input
+privately. An older writer can drop all plan fields when it rewrites
+history. Run the older version with its snapshot in a different directory.
+Changing just the snapshot filename shares the same history file.
+Keep the older writer disconnected from fleet sync to avoid replacing
+this device's shared observations. Switch back to the original directory
+after upgrading. See [the decision](../decisions/DEC-20261220-7dacca-window-plan-history.md).
+
 ## The burn
 
 At the same write, each window a fresh payload reports with a figure, a
@@ -88,6 +138,6 @@ assumed. `perHour` is not rounded.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`record`, `Trail`, `burn`, `fold`, `SharedWindows`, `plans_follow_fresh_readings_and_resets`, `backfill_matches_account_and_window_once`, `refill_backfills_start_at_the_first_confirmed_reading`, `a_corrected_deadline_cannot_turn_a_refill_into_a_scheduled_window`, `late_plan_evidence_restores_the_original_run_boundaries`, `fleet_plans_preserve_interleaved_readings_in_either_order`)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`write_cache_full`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`UsageWindow.burn`, `Burn`)

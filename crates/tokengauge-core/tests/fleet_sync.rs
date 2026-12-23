@@ -1209,6 +1209,7 @@ fn a_peers_limit_windows_reach_the_fleet_view_and_only_ours_reach_the_folder() {
     let reset = chrono::DateTime::from_timestamp(now.timestamp() + 2 * 86_400, 0).unwrap();
     let ms = |hours_ago: i64| (now - Duration::hours(hours_ago)).timestamp_millis();
     let trail = |credential: Option<&str>, samples: &[(i64, u8)]| Trail {
+        plans: Vec::new(),
         provider: "claude".into(),
         credential: credential.map(str::to_owned),
         account_digest: Some("acct".into()),
@@ -1238,6 +1239,14 @@ fn a_peers_limit_windows_reach_the_fleet_view_and_only_ours_reach_the_folder() {
     let dir = root.join("shared").join("v1");
     std::fs::create_dir_all(&dir).expect("shared dir");
     std::fs::write(dir.join(&name), key.seal(&name, &body).expect("seal")).expect("write");
+
+    let store = sync::store::store_path(&config.cache_file);
+    std::fs::create_dir(&store).unwrap();
+    let failed = sync::refresh(&config, &[], since, &[]);
+    assert!(failed.status.error.is_some());
+    assert_eq!(failed.store.peer_windows("local").len(), 1);
+    assert!(!fleet_view_path(&config.cache_file).exists());
+    std::fs::remove_dir(store).unwrap();
 
     let status = sync::refresh(&config, &[], since, &[]).status;
     assert_eq!(status.error, None);

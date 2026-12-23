@@ -11,7 +11,7 @@ use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
 use serde::Deserialize;
 
-use crate::provider::{check_status, lenient_list, saved_api_key};
+use crate::provider::{check_status, lenient_list, no_plan, saved_api_key};
 use crate::{ExtraRateWindow, ProviderPayload, UsageSnapshot, UsageWindow, http_client, pct_u8};
 
 const BUDGET_URL: &str = "https://api.mistral.ai/v1/billing/budget";
@@ -98,14 +98,9 @@ fn window(
 impl Budget {
     /// A plan without the allowance reports a budget of nothing at 0%, which
     /// would draw as one with everything left.
-    fn granted(value: Option<serde_json::Value>) -> Option<Self> {
-        serde_json::from_value::<Self>(value?)
-            .ok()
-            .filter(|budget| {
-                budget
-                    .included
-                    .unwrap_or_else(|| budget.initial_budget.is_some_and(|amount| amount > 0.0))
-            })
+    fn granted(&self) -> Option<bool> {
+        self.included
+            .or_else(|| self.initial_budget.map(|amount| amount > 0.0))
     }
 
     fn month(&self) -> Option<UsageWindow> {
@@ -124,8 +119,23 @@ impl Budget {
 }
 
 fn to_payload(resp: BudgetResponse, source: &str) -> Result<ProviderPayload> {
-    let vibe = Budget::granted(resp.vibe_budget);
-    let api = Budget::granted(resp.api_budget).and_then(|budget| budget.month());
+    let answered: Vec<Option<Budget>> = [&resp.vibe_budget, &resp.api_budget]
+        .into_iter()
+        .flatten()
+        .map(|value| Budget::deserialize(value).ok())
+        .collect();
+    let refused =
+        |budget: &Option<Budget>| budget.as_ref().and_then(Budget::granted) == Some(false);
+    if !answered.is_empty() && answered.iter().all(refused) {
+        return Err(no_plan("Mistral"));
+    }
+    let granted = |value: Option<serde_json::Value>| {
+        serde_json::from_value::<Budget>(value?)
+            .ok()
+            .filter(|budget| budget.granted() == Some(true))
+    };
+    let vibe = granted(resp.vibe_budget);
+    let api = granted(resp.api_budget).and_then(|budget| budget.month());
     let mut usage = UsageSnapshot::at(Utc::now());
     if let Some(vibe) = &vibe {
         usage.primary = vibe.named("5h", SESSION_MINUTES);
@@ -240,6 +250,28 @@ mod tests {
             r#"{"vibe_budget": {"initial_budget": 0, "usage_percentage": 0}}"#,
         ] {
             assert!(to_payload(serde_json::from_str(body).unwrap(), "api").is_err());
+        }
+    }
+
+    #[test]
+    fn a_plan_without_either_allowance_is_told_from_an_unreadable_answer() {
+        let error = |body: &str| {
+            to_payload(serde_json::from_str(body).unwrap(), "api")
+                .unwrap_err()
+                .to_string()
+        };
+        for body in [
+            r#"{"api_budget": {"included": false}, "vibe_budget": {"included": false}}"#,
+            r#"{"vibe_budget": {"initial_budget": 0, "usage_percentage": 0}}"#,
+        ] {
+            assert!(error(body).contains("has no plan"), "{body}");
+        }
+        for body in [
+            "{}",
+            r#"{"api_budget": {"included": false}, "vibe_budget": "none"}"#,
+            r#"{"api_budget": {"included": false}, "vibe_budget": {"usage_percentage": 0}}"#,
+        ] {
+            assert!(!error(body).contains("has no plan"), "{body}");
         }
     }
 

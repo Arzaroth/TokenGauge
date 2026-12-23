@@ -48,7 +48,7 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 | Muse | CLI | `muse = true` | `muse login` (`MUSE_AUTH_PATH`, or `~/.config/muse/auth.json`) |
 | Local | Self-hosted | `local = true` | No login required. Reads Pi, Codex and OpenCode transcripts. |
 | MiniMax | API key | `minimax = true` | `MINIMAX_API_KEY` (`MINIMAX_REGION=cn` for China), or the key opencode or pi saved |
-| Mistral | API key | `mistral = true` | `MISTRAL_API_KEY`, or the key Vibe (`$VIBE_HOME/.env`, or the Secret Service keyring on Linux), opencode or pi saved. Vibe's browser sign-in is not read |
+| Mistral | Vibe CLI or API key | `mistral = true` | `MISTRAL_API_KEY`, or Vibe's login (saved key or browser sign-in), or the key opencode or pi saved |
 
 All providers are read-only: TokenGauge never refreshes a token. Codex refreshes its own, and `agy` does when TokenGauge runs `agy usage`. For CLI-backed credentials, re-run the respective CLI (`claude`, `kimi`, `grok login`, `cursor-agent`) when a token expires. For env-key providers, update the variable instead: `KIMI_CODE_API_KEY` for Kimi (when set, it takes precedence over the CLI token), `Z_AI_API_KEY` (legacy `ZAI_API_TOKEN`) for GLM, `OPENROUTER_API_KEY` for OpenRouter and `OPENCODE_API_KEY` for opencode Go (when set, it takes precedence over the key opencode stored).
 

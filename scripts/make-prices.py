@@ -77,6 +77,9 @@ PREFIXES = (
     ("magistral", "mistral"),
     ("devstral", "mistral"),
     ("codestral", "mistral"),
+    ("pixtral", "mistral"),
+    ("voxtral", "mistral"),
+    ("open-mistral", "mistral"),
 )
 
 

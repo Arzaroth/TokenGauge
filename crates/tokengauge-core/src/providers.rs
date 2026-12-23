@@ -292,7 +292,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
             status: Some("https://status.mistral.ai"),
         },
         windows: ("5-hour", "Weekly", "Monthly"),
-        natively_read: false,
+        natively_read: true,
         fetch: |timeout, _| mistral::fetch(timeout),
         store: None,
         auth: mistral_auth,
@@ -1315,7 +1315,7 @@ mod tests {
     fn only_the_transcript_backed_providers_claim_to_be_native() {
         assert_eq!(
             natively_read(),
-            vec!["codex", "claude", "kimi", "grok", "local"]
+            vec!["codex", "claude", "kimi", "grok", "mistral", "local"]
         );
     }
 }

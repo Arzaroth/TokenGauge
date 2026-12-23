@@ -40,7 +40,7 @@ struct TokenFile {
     entries: HashMap<String, String>,
 }
 
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os("VIBE_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)

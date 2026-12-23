@@ -3,7 +3,7 @@
 //!
 //! It takes an API key or the access token of Vibe's browser sign-in. A key
 //! wins, as it does in Vibe: `MISTRAL_API_KEY`, then the one Vibe saved.
-mod vibe;
+pub(crate) mod vibe;
 
 use std::time::Duration;
 

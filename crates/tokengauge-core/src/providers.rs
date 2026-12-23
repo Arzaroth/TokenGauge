@@ -884,16 +884,20 @@ fn minimax_auth() -> AuthStatus {
 }
 
 fn mistral_auth() -> AuthStatus {
-    let hint = "set MISTRAL_API_KEY, or save a key in Vibe, opencode or pi";
-    match crate::mistral::api_key() {
-        Ok(Some(_)) => AuthStatus {
+    use crate::mistral::Credential;
+    let hint = "sign in with `vibe`, or set MISTRAL_API_KEY";
+    match crate::mistral::credential() {
+        Ok(Some(found)) => AuthStatus {
             ok: true,
-            detail: "key found".to_string(),
+            detail: match found {
+                Credential::Key(_) => "key found".to_string(),
+                Credential::Login(_) => "Vibe sign-in found".to_string(),
+            },
             hint: "",
         },
         Ok(None) => AuthStatus {
             ok: false,
-            detail: "no key".to_string(),
+            detail: "no login".to_string(),
             hint,
         },
         Err(e) => AuthStatus {

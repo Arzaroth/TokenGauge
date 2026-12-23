@@ -1,9 +1,10 @@
 //! Mistral's included allowances (`GET /v1/billing/budget`, beta): one for Vibe,
 //! with shorter windows inside its month, and one for the API.
 //!
-//! The key is `MISTRAL_API_KEY`, then the one Vibe saved, then opencode's or
-//! pi's. Vibe's browser sign-in keeps no API key and is not read.
-use std::path::{Path, PathBuf};
+//! It takes an API key or the access token of Vibe's browser sign-in. A key
+//! wins, as it does in Vibe: `MISTRAL_API_KEY`, then the one Vibe saved.
+mod vibe;
+
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
@@ -14,71 +15,43 @@ use crate::provider::{check_status, lenient_list, saved_api_key};
 use crate::{ExtraRateWindow, ProviderPayload, UsageSnapshot, UsageWindow, http_client, pct_u8};
 
 const BUDGET_URL: &str = "https://api.mistral.ai/v1/billing/budget";
-const KEY_VAR: &str = "MISTRAL_API_KEY";
 const SAVED_AS: &[&str] = &["mistral"];
 const SESSION_MINUTES: u32 = 300;
 const WEEK_MINUTES: u32 = 10_080;
 
-fn vibe_env_path() -> Option<PathBuf> {
-    let home = std::env::var_os("VIBE_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| Some(dirs::home_dir()?.join(".vibe")))?;
-    Some(home.join(".env"))
+pub(crate) enum Credential {
+    Key(String),
+    Login(String),
 }
 
-fn key_in_env_file(text: &str) -> Option<String> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let (name, value) = line
-                .strip_prefix("export ")
-                .unwrap_or(line)
-                .split_once('=')?;
-            (name.trim() == KEY_VAR).then(|| unquoted(value.trim()).to_string())
-        })
-        .rfind(|key| !key.is_empty())
-}
-
-fn unquoted(value: &str) -> &str {
-    ['\'', '"']
-        .into_iter()
-        .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
-        .unwrap_or(value)
-}
-
-#[cfg(target_os = "linux")]
-fn keyring_key() -> Option<String> {
-    let mut lookup = std::process::Command::new("secret-tool");
-    lookup.args(["lookup", "service", "ai.mistral.vibe", "username", KEY_VAR]);
-    let output = crate::fetch::run_with_timeout(lookup, Duration::from_secs(3)).ok()?;
-    let key = String::from_utf8(output.stdout).ok()?.trim().to_string();
-    (output.status.success() && !key.is_empty()).then_some(key)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn keyring_key() -> Option<String> {
-    None
-}
-
-fn vibe_key(env_file: Option<&Path>) -> Option<String> {
-    env_file
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| key_in_env_file(&text))
-}
-
-pub(crate) fn api_key() -> Result<Option<String>> {
-    let from_env = std::env::var(KEY_VAR)
+pub(crate) fn credential() -> Result<Option<Credential>> {
+    let from_env = std::env::var(vibe::KEY_VAR)
         .ok()
         .map(|key| key.trim().to_string())
         .filter(|key| !key.is_empty());
-    if let Some(key) = from_env
-        .or_else(|| vibe_key(vibe_env_path().as_deref()))
-        .or_else(keyring_key)
-    {
-        return Ok(Some(key));
+    if let Some(key) = from_env.or_else(vibe::api_key) {
+        return Ok(Some(Credential::Key(key)));
     }
-    Ok(saved_api_key(SAVED_AS)?.map(|(key, _)| key))
+    let login = vibe::login();
+    choose(login, Utc::now().timestamp() as f64, || {
+        Ok(saved_api_key(SAVED_AS)?.map(|(key, _)| key))
+    })
+}
+
+fn choose(
+    login: Option<vibe::Login>,
+    now: f64,
+    saved: impl FnOnce() -> Result<Option<String>>,
+) -> Result<Option<Credential>> {
+    let lapsed = login.as_ref().is_some_and(|login| !login.live(now));
+    if let Some(login) = login.filter(|_| !lapsed) {
+        return Ok(Some(Credential::Login(login.access_token)));
+    }
+    match saved()? {
+        Some(key) => Ok(Some(Credential::Key(key))),
+        None if lapsed => Err(anyhow!("Mistral sign-in expired - run `vibe`")),
+        None => Ok(None),
+    }
 }
 
 #[derive(Deserialize)]
@@ -89,6 +62,8 @@ struct BudgetResponse {
 
 #[derive(Deserialize)]
 struct Budget {
+    /// Takes over from `initial_budget`, which Mistral removes on 2027-01-15.
+    included: Option<bool>,
     initial_budget: Option<f64>,
     usage_percentage: Option<f64>,
     reset_at: Option<String>,
@@ -126,7 +101,11 @@ impl Budget {
     fn granted(value: Option<serde_json::Value>) -> Option<Self> {
         serde_json::from_value::<Self>(value?)
             .ok()
-            .filter(|budget| budget.initial_budget.is_some_and(|amount| amount > 0.0))
+            .filter(|budget| {
+                budget
+                    .included
+                    .unwrap_or_else(|| budget.initial_budget.is_some_and(|amount| amount > 0.0))
+            })
     }
 
     fn month(&self) -> Option<UsageWindow> {
@@ -144,7 +123,7 @@ impl Budget {
     }
 }
 
-fn to_payload(resp: BudgetResponse) -> Result<ProviderPayload> {
+fn to_payload(resp: BudgetResponse, source: &str) -> Result<ProviderPayload> {
     let vibe = Budget::granted(resp.vibe_budget);
     let api = Budget::granted(resp.api_budget).and_then(|budget| budget.month());
     let mut usage = UsageSnapshot::at(Utc::now());
@@ -169,21 +148,27 @@ fn to_payload(resp: BudgetResponse) -> Result<ProviderPayload> {
     {
         return Err(anyhow!("Mistral returned no included allowance"));
     }
-    Ok(ProviderPayload::live("mistral", "api", usage))
+    Ok(ProviderPayload::live("mistral", source, usage))
 }
 
 pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
-    let key = api_key()?.ok_or_else(|| anyhow!("Mistral key missing - set MISTRAL_API_KEY"))?;
-    let response = http_client(timeout)?
-        .get(BUDGET_URL)
-        .header("x-api-key", key)
-        .send()
-        .context("Mistral budget request failed")?;
-    check_status(response.status(), "Mistral", "check MISTRAL_API_KEY")?;
+    let credential = credential()?
+        .ok_or_else(|| anyhow!("Mistral login missing - run `vibe` or set MISTRAL_API_KEY"))?;
+    let request = http_client(timeout)?.get(BUDGET_URL);
+    let (request, source, hint) = match credential {
+        Credential::Key(key) => (
+            request.header("x-api-key", key),
+            "api",
+            "check MISTRAL_API_KEY",
+        ),
+        Credential::Login(token) => (request.bearer_auth(token), "oauth", "run `vibe`"),
+    };
+    let response = request.send().context("Mistral budget request failed")?;
+    check_status(response.status(), "Mistral", hint)?;
     let body = response
         .json()
         .context("Mistral returned an unreadable budget")?;
-    Ok(vec![to_payload(body)?])
+    Ok(vec![to_payload(body, source)?])
 }
 
 #[cfg(test)]
@@ -191,7 +176,7 @@ mod tests {
     use super::*;
 
     fn usage(body: &str) -> UsageSnapshot {
-        to_payload(serde_json::from_str(body).unwrap())
+        to_payload(serde_json::from_str(body).unwrap(), "api")
             .unwrap()
             .usage
             .unwrap()
@@ -247,20 +232,39 @@ mod tests {
             r#"{"api_budget": null, "vibe_budget": "none"}"#,
             r#"{"vibe_budget": {"initial_budget": 0, "usage_percentage": 0}}"#,
         ] {
-            assert!(to_payload(serde_json::from_str(body).unwrap()).is_err());
+            assert!(to_payload(serde_json::from_str(body).unwrap(), "api").is_err());
         }
     }
 
     #[test]
-    fn vibes_env_file_gives_up_its_key() {
-        for (text, key) in [
-            ("MISTRAL_API_KEY=abc\n", Some("abc")),
-            ("# c\nOTHER=1\nexport MISTRAL_API_KEY='a b'\n", Some("a b")),
-            ("MISTRAL_API_KEY=old\nMISTRAL_API_KEY=\"new\"", Some("new")),
-            ("MISTRAL_API_KEY=\nMISTRAL_API_KEY_2=x", None),
-        ] {
-            assert_eq!(key_in_env_file(text).as_deref(), key, "{text}");
-        }
-        assert_eq!(vibe_key(Some(Path::new("/nonexistent/.env"))), None);
+    fn included_decides_once_the_amount_is_gone() {
+        let usage = usage(
+            r#"{"api_budget": {"included": false, "initial_budget": 5, "usage_percentage": 0},
+                "vibe_budget": {"included": true, "usage_percentage": 12}}"#,
+        );
+        assert_eq!(usage.tertiary.unwrap().used_percent, Some(12));
+        assert!(usage.extra_rate_windows.is_empty());
+    }
+
+    #[test]
+    fn a_lapsed_sign_in_yields_to_a_saved_key() {
+        let login = || {
+            serde_json::from_str(
+                r#"{"audience": "https://api.mistral.ai", "access_token": "t", "expires_at": 100}"#,
+            )
+            .ok()
+        };
+        let key = || Ok(Some("k".to_string()));
+        assert!(matches!(
+            choose(login(), 99.0, key),
+            Ok(Some(Credential::Login(token))) if token == "t"
+        ));
+        assert!(matches!(
+            choose(login(), 100.0, key),
+            Ok(Some(Credential::Key(key))) if key == "k"
+        ));
+        let err = choose(login(), 100.0, || Ok(None)).err().unwrap();
+        assert!(err.to_string().contains("expired"), "{err}");
+        assert!(matches!(choose(None, 0.0, || Ok(None)), Ok(None)));
     }
 }

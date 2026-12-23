@@ -46,6 +46,7 @@ selvedge = { workspace = true }
 libc = "0.2"
 
 [dev-dependencies]
+aes-gcm = "0.10"
 # The cost fixture test builds dates and reads the ccusage golden.
 chrono = { workspace = true }
 serde_json = { workspace = true }
@@ -57,6 +58,8 @@ serde_json = { workspace = true }
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
 [target.'cfg(windows)'.dependencies]
+# Vibe seals its browser sign-in with a key from Credential Manager.
+aes-gcm = "0.10"
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 
 [features]

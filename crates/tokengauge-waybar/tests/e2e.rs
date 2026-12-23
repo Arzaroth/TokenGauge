@@ -102,6 +102,8 @@ impl Machine {
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("CLAUDE_CONFIG_DIR", self.root.join("claude"))
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
+            // `secret-tool` reaches the real keyring over the session bus.
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
             // The keychain walk is compiled out on Linux and the file is not
             // there, but an inherited token would make "not signed in" a lie.
             .env_remove("TOKENGAUGE_CLAUDE_OAUTH_TOKEN")
@@ -533,6 +535,51 @@ fn the_snapshot_and_waybar_name_a_failed_provider_once() {
             .matches("antigravity")
             .count(),
         1
+    );
+}
+
+/// A lapsed agy sign-in is renewed by agy itself, unattended. The stand-in
+/// leaves the token lapsed, so the fetch stops there and asks no server. It also
+/// leaves a process behind with its output open, which the fetch must not wait on.
+#[cfg(unix)]
+#[test]
+fn a_lapsed_antigravity_login_runs_agy_usage_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let machine = Machine::with(&[("antigravity", true)], None, "daily");
+    let store = machine.root.join(".gemini/antigravity-cli");
+    let bin = machine.root.join(".local/bin");
+    std::fs::create_dir_all(&store).expect("agy's directory");
+    std::fs::create_dir_all(&bin).expect("~/.local/bin");
+    std::fs::write(
+        store.join("antigravity-oauth-token-unified"),
+        r#"{"token":{"access_token":"a","expiry":"2026-01-01T00:00:00Z"}}"#,
+    )
+    .expect("a lapsed sign-in");
+    let agy = bin.join("agy");
+    std::fs::write(
+        &agy,
+        "#!/bin/sh\necho \"$@\" >> \"$HOME/agy-args\"\n/bin/sleep 15 &\n",
+    )
+    .expect("the stand-in");
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("executable");
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    command
+        .env("PATH", machine.root.join("empty"))
+        .env_remove("AGY_DIR");
+    let started = std::time::Instant::now();
+    let (code, stdout, stderr) = machine.run_in(command, &["--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let snapshot: Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(
+        snapshot["errors"][0]["display"],
+        "Antigravity sign-in expired - run `agy`"
+    );
+    assert_eq!(
+        std::fs::read_to_string(machine.root.join("agy-args")).expect("agy ran"),
+        "usage\n"
     );
 }
 

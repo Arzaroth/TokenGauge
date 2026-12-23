@@ -816,7 +816,7 @@ fn antigravity_auth() -> AuthStatus {
         crate::antigravity::Login::Lapsed => AuthStatus {
             ok: false,
             detail: "agy sign-in expired".to_string(),
-            hint: "run `agy`, which renews it",
+            hint: "the next refresh renews it; run `agy` if it stays expired",
         },
         crate::antigravity::Login::Absent => AuthStatus {
             ok: false,

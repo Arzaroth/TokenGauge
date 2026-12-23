@@ -21,7 +21,7 @@ use crate::*;
 use anyhow::{Context, anyhow};
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Child, Command, ExitStatus, Output};
 use std::thread;
 
 /// A blocking HTTP client with the per-request timeout wired to the config's
@@ -164,27 +164,27 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Resul
         buf
     });
 
+    let status = wait_with_timeout(&mut child, timeout)?;
+    Ok(Output {
+        status,
+        stdout: stdout_handle.join().unwrap_or_default(),
+        stderr: stderr_handle.join().unwrap_or_default(),
+    })
+}
+
+/// Wait for a child to exit, killing it at the timeout.
+pub(crate) fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
     let deadline = Instant::now() + timeout;
     loop {
-        match child.try_wait().context("subprocess wait failed")? {
-            Some(status) => {
-                let stdout = stdout_handle.join().unwrap_or_default();
-                let stderr = stderr_handle.join().unwrap_or_default();
-                return Ok(Output {
-                    status,
-                    stdout,
-                    stderr,
-                });
-            }
-            None => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(anyhow!("timeout after {:?}", timeout));
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
+        if let Some(status) = child.try_wait().context("subprocess wait failed")? {
+            return Ok(status);
         }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(anyhow!("timeout after {:?}", timeout));
+        }
+        thread::sleep(Duration::from_millis(50));
     }
 }
 

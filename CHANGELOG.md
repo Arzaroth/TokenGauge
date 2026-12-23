@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A waiting snapshot now picks up newly saved fleet plans. If window
   history cannot be saved, the snapshot keeps current usage and derives
   pace and opening from the last saved local readings.
+- Antigravity no longer reads as signed out while `agy` is signed in. `agy`
+  renamed its keyring entry and token file, and TokenGauge now reads both names.
+- Antigravity figures stay live without opening `agy`. Its access token lasts an
+  hour, and TokenGauge now runs `agy usage` in the background when it lapses so
+  `agy` renews it.
 - The pace allows for Claude's holiday offer, which counts usage at half rate
   until January 4, 00:00 UTC. A window that resets after the offer ends is
   projected at the full rate from then on, instead of at the halved one. Set

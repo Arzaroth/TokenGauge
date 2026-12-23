@@ -23,8 +23,9 @@ config writer as `--set-panel overview=true` or `overview=false`.
 ## Bar selection
 
 `panel::bar_percent` prefers the configured window and falls back to the
-other window only when the preferred reading is absent, then to the third one,
-so a plan with only a monthly allowance still has a figure. Zero counts.
+other window only when the preferred reading is absent, then to the third one
+and last to the fullest extra window, so a plan with only a monthly allowance
+still has a figure. Zero counts.
 `highest_provider` identifies the first row with the greatest percentage.
 A pin takes priority, even for Local or an enabled provider with an error.
 The pin is a provider id. Each row's `provider` is its display label, which

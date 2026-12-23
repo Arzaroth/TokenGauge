@@ -20,7 +20,7 @@ its live `auth.json`.
 | Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token-unified` | Session, Weekly + other model groups | no | no | vs Pro |
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
-| Mistral | `MISTRAL_API_KEY`, Vibe's saved key (`$VIBE_HOME/.env`, then the keyring entry `ai.mistral.vibe`), Vibe's browser sign-in, opencode's key, pi's | 5-hour, Weekly, Monthly (Vibe) + API monthly | no | no | none |
+| Mistral | `MISTRAL_API_KEY`, Vibe's saved key (`$VIBE_HOME/.env`, then the keyring entry `ai.mistral.vibe`), Vibe's browser sign-in, opencode's key, pi's | 5-hour, Weekly, Monthly (Vibe) + API monthly | yes | no | none |
 | Muse | `MUSE_AUTH_PATH`, `~/.config/muse/auth.json` (`muse login`) | Session, Weekly | no | no | none |
 | Local | none | none | Pi, Codex and OpenCode | no | none |
 

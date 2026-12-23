@@ -1,7 +1,7 @@
 //! Mistral's included allowances (`GET /v1/billing/budget`, beta): one for Vibe,
 //! with shorter windows inside its month, and one for the API.
 //!
-//! It takes an API key or the access token of Vibe's browser sign-in. A key
+//! It takes an API key or the ID token of Vibe's browser sign-in. A key
 //! wins, as it does in Vibe: `MISTRAL_API_KEY`, then the one Vibe saved.
 pub(crate) mod vibe;
 
@@ -21,7 +21,7 @@ const WEEK_MINUTES: u32 = 10_080;
 
 pub(crate) enum Credential {
     Key(String),
-    Login(String),
+    Login(vibe::Login),
 }
 
 pub(crate) fn credential() -> Result<Option<Credential>> {
@@ -45,7 +45,7 @@ fn choose(
 ) -> Result<Option<Credential>> {
     let lapsed = login.as_ref().is_some_and(|login| !login.live(now));
     if let Some(login) = login.filter(|_| !lapsed) {
-        return Ok(Some(Credential::Login(login.access_token)));
+        return Ok(Some(Credential::Login(login)));
     }
     match saved()? {
         Some(key) => Ok(Some(Credential::Key(key))),
@@ -161,7 +161,14 @@ pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
             "api",
             "check MISTRAL_API_KEY",
         ),
-        Credential::Login(token) => (request.bearer_auth(token), "oauth", "run `vibe`"),
+        Credential::Login(login) => (
+            login.tenant_headers().into_iter().fold(
+                request.bearer_auth(&login.id_token),
+                |request, (name, id)| request.header(name, id),
+            ),
+            "oauth",
+            "run `vibe`",
+        ),
     };
     let response = request.send().context("Mistral budget request failed")?;
     check_status(response.status(), "Mistral", hint)?;
@@ -247,17 +254,40 @@ mod tests {
     }
 
     #[test]
+    fn a_free_plan_draws_its_month_alone() {
+        let usage = usage(
+            r#"{"vibe_budget": {"usage_percentage": 0.0, "initial_budget": 8.5, "included": true,
+                    "currency": "EUR", "reset_at": "2027-01-06T00:00:00Z", "payg_enabled": false,
+                    "windows": [{"name": "month", "counts_for": "customer", "amount": 8.5,
+                        "used": 0.0, "usage_percentage": 0.0, "included": true,
+                        "resets_at": "2027-01-06T00:00:00Z"}]},
+                "api_budget": {"usage_percentage": 0.0, "initial_budget": 0.0, "included": false,
+                    "currency": "EUR", "reset_at": "2027-01-06T00:00:00Z", "payg_enabled": false,
+                    "windows": [{"name": "month", "counts_for": "customer", "amount": 0.0,
+                        "used": 0.0, "usage_percentage": 0.0, "included": false,
+                        "resets_at": "2027-01-06T00:00:00Z"}]},
+                "merged": false, "usage_percentage": 0.0, "initial_budget": 0.0,
+                "currency": "EUR", "reset_at": "2027-01-06T00:00:00Z"}"#,
+        );
+        let month = usage.tertiary.unwrap();
+        assert_eq!(month.used_percent, Some(0));
+        assert_eq!(month.resets_at.as_deref(), Some("2027-01-06T00:00:00Z"));
+        assert!(usage.primary.is_none() && usage.secondary.is_none());
+        assert!(usage.extra_rate_windows.is_empty());
+    }
+
+    #[test]
     fn a_lapsed_sign_in_yields_to_a_saved_key() {
         let login = || {
             serde_json::from_str(
-                r#"{"audience": "https://api.mistral.ai", "access_token": "t", "expires_at": 100}"#,
+                r#"{"audience": "https://api.mistral.ai", "id_token": "t", "id_token_expires_at": 100}"#,
             )
             .ok()
         };
         let key = || Ok(Some("k".to_string()));
         assert!(matches!(
             choose(login(), 99.0, key),
-            Ok(Some(Credential::Login(token))) if token == "t"
+            Ok(Some(Credential::Login(login))) if login.id_token == "t"
         ));
         assert!(matches!(
             choose(login(), 100.0, key),

@@ -3,4 +3,5 @@ set -euo pipefail
 python3 .repo/stack.py
 python3 .repo/decisions.py check
 python3 .repo/brain.py
+python3 .repo/reviewers.py
 .repo/lint

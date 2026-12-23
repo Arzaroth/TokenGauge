@@ -172,8 +172,10 @@ remuda's refresh period, or `refresh_secs` while its 5-hour window is past 10%,
 which means another machine or tool is spending from it; `in_use` in
 `credentials.rs`), when one of its windows has reset, or when its name now
 holds another account (`accountDigest`) or its text now says it has no plan;
-otherwise its payload is carried
-unchanged with its own `usage.updatedAt`. A stored credential with an expired
+otherwise the carried payload retains its usage, plan label and
+`usage.updatedAt`. The current sidecar can update the panel weight.
+An in-memory `carried` flag prevents the history writer from pairing
+that weight with an older plan observation. A stored credential with an expired
 access token is the `expired` state, not an error: remuda's timer refreshes
 inactive credentials every 30 minutes, so expiry means that timer has not run.
 An API key never expires; a refused key is an error.
@@ -260,7 +262,7 @@ test config turns the store off (`CredentialsConfig::off()`, or
 ## Sources
 
 - [Codex usage requests](../../crates/tokengauge-core/src/codex.rs) (`fetch_live`, `usage_for`), [evidence publication](../../crates/tokengauge-core/src/codex/rejection.rs) (`Observation`) and [loopback and filesystem tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
-- [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, store walk, permission checks)
+- [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, `an_inactive_credential_is_carried_until_it_is_due`, store walk, permission checks)
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META[].store`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs), [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs)

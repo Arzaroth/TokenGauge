@@ -3769,6 +3769,7 @@ mod tests {
         use crate::window_history::Trail;
         let now = hour("2026-08-25T12").start();
         let trail = |resets_at: DateTime<Utc>| Trail {
+            plans: Vec::new(),
             provider: "claude".into(),
             credential: None,
             account_digest: Some("acct".into()),

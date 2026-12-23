@@ -333,15 +333,18 @@ Each cycle that rebuilds costs, before `write_cache_full`:
 1. Pull peers conditionally and merge them into the store, then fold every
    device a peer's `adopted` names (`settle_adoptions`) and drop the peers
    whose object vanished (`drop_vanished`, below).
-2. Rewrite the fleet view from this machine's window history and every
-   peer's `windows` the store holds (`window_history::refresh_fleet_view`),
-   from the store rather than from what was just pulled, so peers the store
-   dropped leave the view with it.
-3. Bucket local events, leaving out what a peer counted first (above). After
-   the pull, so a source that dropped a moved session hands it back in the
-   same cycle rather than one later.
-4. Publish only if the content hash changed, so an idle machine writes
+2. Bucket local events, leaving out what a peer counted first. Pulling
+   first lets a source that dropped a moved session hand it back in the
+   same cycle.
+3. Publish only if the content hash changed, so an idle machine writes
    nothing. A listing that lacked our own object puts it back here.
+4. Save the store. On success, `sync::run::refresh_scoped` rebuilds the
+   fleet view under the history lock with the saved peer windows. A
+   snapshot writer takes that same lock before reading peers from disk
+   (`window_history::record_snapshot`). A writer already holding the
+   lock finishes before sync rebuilds the view. A waiting writer sees
+   the newly saved store. Neither needs to acquire the store lock while
+   holding the history lock.
 5. Feed the store into `build_report` as synthetic events beside local ones.
 
 The merged `CostInfo` lands in the snapshot where the local one did, so every
@@ -452,6 +455,12 @@ dropped once a trail's reset has passed), and they are folded with this
 machine's history into `tokengauge-window-fleet.json`, the fleet view, at
 every snapshot write and every cycle (`WindowHistory::fold` on a copy):
 
+- Optional `plans` observations travel with trails and closed windows. The
+  fleet expands the intermediate timestamps in `between` before splitting
+  on refills and groups equal consecutive observations inside each instance.
+  A plan through the refill boundary stays with the preceding instance even
+  if its usage sample was compressed away. A peer with no plan history
+  contributes no plan evidence.
 - A peer trail joins a local trail of the same provider, account and window.
   A login no local trail holds is not taken in: remuda reads trails by name.
 - **Same instance** (reset instants within a twentieth of the window, an hour
@@ -460,10 +469,21 @@ every snapshot write and every cycle (`WindowHistory::fold` on a copy):
   is a refill neither saw: the instance opens at the last sample before it.
 - **A later instance** replaces the local trail under the local name, closing
   it; an earlier one is history already.
-- **A closed window** is filed once per instance (account, window, reset and
-  opening alike); whichever machine saw it last keeps its figure, and the
-  samples of both are joined. One for an
-  account this machine holds takes the local name.
+- **A closed window** matches on provider, account, window and duration,
+  with the same time tolerance for the opening and reset. A closed
+  window marked `refilled` stays a refill even if a corrected reset
+  makes its opening look scheduled. For older records without that
+  marker, an opening equal to reset minus duration indicates a scheduled
+  window. Two scheduled windows can match even when one
+  machine stopped reporting before the other opening. A scheduled window
+  stays separate from a refill. Two refills need the same opening or
+  overlapping ranges of actual readings. Without samples, only the final
+  reading is known. Matching uses the original observations from each
+  machine. A peer can connect two groups through a shared opening and
+  overlapping readings. The fleet keeps the earliest opening together with
+  its reset, joins samples and plans, and keeps the latest figure. For
+  simultaneous readings it keeps the higher figure. A local account
+  retains its local name.
 
 The view is what the burn, the pace and remuda's drain chart read. It is never
 published: a machine shares its own history only, as it shares its own token
@@ -496,7 +516,7 @@ past the printed hours leaves them out again; an adoption moves the record
 ## Sources
 
 - `crates/tokengauge-core/src/sync/{mod,contribution,fleet,hour,crypto,transport,s3,run,report,store,config}.rs` (`adopt`, `settle_adoptions`, `drop_vanished`, `store::lock`, `merge_local`, `KeySet`, `left_out`, `release_left_out`, `LeftOut`, `session_prints`, `PrintSet`)
-- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `record`, `refresh_fleet_view`)
+- [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `WindowHistory::fold_closed`, `original_refill_openings_still_match_after_an_earlier_peer_joins`, `a_peer_refill_preserves_plans_between_compressed_usage_samples`, `nominal_reset_drift_never_absorbs_a_refill_in_any_peer_order`, `overlapping_refill_estimates_need_overlapping_readings`, `nearby_closed_refills_stay_separate_despite_reset_jitter`, `record`, `refresh_fleet_view`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`native_costs`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)
 - [`crates/tokengauge-core/src/device.rs`](../../crates/tokengauge-core/src/device.rs), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs), [`crates/tokengauge-core/src/statefiles.rs`](../../crates/tokengauge-core/src/statefiles.rs) (`redo_backfill`)
 - [`crates/tokengauge-waybar/src/sync_cli.rs`](../../crates/tokengauge-waybar/src/sync_cli.rs), [`crates/tokengauge-tui/src/sync_view.rs`](../../crates/tokengauge-tui/src/sync_view.rs)

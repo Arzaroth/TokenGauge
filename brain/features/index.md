@@ -17,6 +17,7 @@ all six surfaces unless the doc records the exception. Back to the root map:
 | [Fleet sync](fleet-sync.md) | Fleet-wide cost and tokens, TOKENS BY DEVICE, setup screen and commands | `sync/`, `sync_cli.rs`, `sync_view.rs` |
 | [Banked resets](banked-resets.md) | Claude limit resets granted to spend later, in the note under the credential's limits title | `claude.rs`, `panel.rs` |
 | [Pace](pace.md) | Projected usage at reset per window (`ends ~16%`, `empty in 2h`), at the window's recent burn | `pace.rs` |
+| [Usage promotions](usage-promotions.md) | Dated offers that change how fast a window fills, allowed for in the pace | `promotions.rs` |
 | [Window history](window-history.md) | Each window's trail since it opened, and the burn read off it | `window_history.rs` |
 | [Notifications](notifications.md) | Threshold alerts per window, active plan only | `waybar/src/snapshot.rs`, `launch.rs` |
 | [remuda's page](remuda-page.md) | Header button that opens `remuda serve`'s page via `remuda open` | `remuda.rs`, `launch.rs` |

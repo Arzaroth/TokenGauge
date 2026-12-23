@@ -30,6 +30,7 @@ pub fn bar_percent(row: &ProviderRow, window: &crate::WaybarWindow) -> Option<u8
         crate::WaybarWindow::Daily => row.session_used.or(row.weekly_used),
         crate::WaybarWindow::Weekly => row.weekly_used.or(row.session_used),
     }
+    .or(row.tertiary_used)
 }
 
 pub fn highest_usage<'a>(rows: &'a [ProviderRow], window: &crate::WaybarWindow) -> Option<&'a str> {
@@ -2032,6 +2033,18 @@ mod tests {
         assert_eq!(bar_percent(&a, &Daily), a.weekly_used);
         b.weekly_used = a.weekly_used;
         assert_eq!(highest_usage(&[a, b], &Weekly), Some("Claude"));
+    }
+
+    #[test]
+    fn the_bar_shows_the_third_window_only_when_it_is_alone() {
+        use crate::WaybarWindow::{Daily, Weekly};
+        let mut row = row();
+        row.tertiary_used = Some(99);
+        row.session_used = None;
+        assert_eq!(bar_percent(&row, &Daily), row.weekly_used);
+        row.weekly_used = None;
+        assert_eq!(bar_percent(&row, &Daily), Some(99));
+        assert_eq!(bar_percent(&row, &Weekly), Some(99));
     }
 
     #[test]

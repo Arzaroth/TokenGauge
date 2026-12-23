@@ -63,7 +63,7 @@ All providers are read-only: TokenGauge never refreshes a token. Codex refreshes
 - **Antigravity**: session and weekly limits. TokenGauge only reads `agy`'s sign-in. Its access token lapses within the hour, and TokenGauge then runs `agy usage` in the background so `agy` renews it. The plan reads Pro, Ultra 5x or Ultra 20x, weighed 1, 5 and 20 against Pro.
 - **DeepSeek**: the prepaid balance.
 - **MiniMax**: Token Plan session and weekly limits.
-- **Mistral**: the monthly Vibe allowance, with its 5-hour and weekly windows when the plan has them, and the monthly API allowance. The key needs Mistral's `see_org_inference_usage` permission to report the whole organization. Spend and token history come from Vibe's own session logs.
+- **Mistral**: the monthly Vibe allowance, with its 5-hour and weekly windows when the plan has them, and the monthly API allowance. The key needs Mistral's `see_org_inference_usage` permission to report the whole organization. With Vibe's browser sign-in the figures update while you use Vibe and stay at the last reading otherwise, because that sign-in lapses after 15 minutes; an API key keeps them current. Spend and token history come from Vibe's own session logs.
 - **Muse**: session and weekly limits on a subscription. Pay-as-you-go accounts have no windows to show.
 
 ## Installation

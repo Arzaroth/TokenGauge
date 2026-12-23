@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allowance beside them. It reads `MISTRAL_API_KEY`, Vibe's login (a saved key
   or the browser sign-in), or the key opencode or pi saved. Turn it on with
   `mistral = true`. Spend and token history are read from Vibe's session logs.
+  A browser sign-in is good for 15 minutes after Vibe last renewed it, and the
+  last figures then stay up until you use Vibe again. A key has no such limit.
 - Window history includes the plans seen on Codex and Claude, so Remuda can
   separate weeks across a plan change. Dated local observations can fill gaps.
 
 ### Fixed
 
+- The bar shows the monthly percentage for a plan that has no 5-hour or weekly
+  window. It was blank.
 - The daemon starts on macOS. It exited at launch because it registered a
   Linux-only signal, so a Mac never refreshed in the background or synced with
   its fleet.

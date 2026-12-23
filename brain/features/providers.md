@@ -127,7 +127,10 @@ Notes:
   7-day window and the two monthly pools are dropped (`SandUsage::shared_pool`).
   Asked only when no member budget answered; any failure keeps the summary.
 - **Mistral** asks the beta `GET /v1/billing/budget`, with an API key in
-  `x-api-key` or the access token of Vibe's browser sign-in as a bearer. Its monthly gauge is `vibe_budget` itself; `5h` and `week` come
+  `x-api-key` or the ID token of Vibe's browser sign-in as a bearer, plus the
+  bundle's `tenant` in `x-external-organization-id` and
+  `x-external-workspace-id`. The access token, or no organization, is a 401.
+  Its monthly gauge is `vibe_budget` itself; `5h` and `week` come
   from `vibe_budget.windows`, the fullest one where two share a name
   (`counts_for` user, seat or customer). `included: false` is an
   allowance the plan does not have, so it draws nothing. Without that field a
@@ -135,8 +138,9 @@ Notes:
   The sign-in is a token bundle in the keyring entry `ai.mistral.vibe.oidc` or
   `$VIBE_HOME/oidc_tokens.json`. Windows seals it with AES-GCM in
   `oidc_tokens.sealed.json` and keeps the key in Credential Manager. The latest
-  to expire wins. A lapsed one asks for `vibe`, which renews it: the refresh
-  token rotates, so it is never spent here.
+  to expire wins. The ID token lives 15 minutes and Vibe renews it only when it
+  needs it, so away from Vibe the last figures go stale and the error asks for
+  `vibe`. The refresh token rotates, so it is never spent here.
 - **Grok period.** The pool's `window_minutes` comes from cli-chat-proxy's
   `/v1/billing?format=credits` (`config.currentPeriod.type`, or the legacy
   monthly fields), best effort; a failure keeps 10080.

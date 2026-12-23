@@ -80,6 +80,9 @@ CI and release builds use [the workspace toolchain](../../rust-toolchain.toml).
 Keep the local mise pin in sync with its channel. Linux CI enforces at least 88% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
 
 The gate fails if the branch has no commits beyond the comparison base.
+It also fails if the branch exceeds a file limit in
+[reviewers.json](../../.repo/reviewers.json). See
+[DEC-20261222-80e67e](../decisions/DEC-20261222-80e67e-reviewer-file-limits.md).
 On a fork, fetch the upstream target and set `BASE_REF` to that ref.
 For a full scan without a branch diff, use `mise run audit`.
 

@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::credentials::{LiveLogin, LoginTokens};
-use crate::provider::check_status;
+use crate::provider::{RateLimited, check_status};
 use crate::{
     BankedKind, BankedResets, CredentialState, CreditLimit, CreditLimitKind, CreditUnit, Credits,
     ExtraRateWindow, ProviderPayload, ResetKind, UsageSnapshot, UsageWindow, http_client, pct_u8,
@@ -399,6 +399,16 @@ pub(crate) fn live_login() -> LiveLogin {
     }
 }
 
+/// The account of the login a fetch would send, told without opening it: on
+/// macOS that can be a keychain prompt.
+pub(crate) fn live_account_id() -> Option<String> {
+    let source = match load_from_env() {
+        Some(_) => ENV_TOKEN,
+        None => "",
+    };
+    live_account(source, &claude_json_path())
+}
+
 /// `.claude.json` describes Claude Code's own login, so it names the account
 /// of a token read from Claude Code's own stores and of nothing else.
 fn live_account(source: &str, claude_json: &Path) -> Option<String> {
@@ -570,12 +580,16 @@ struct CedarEmber {
     eligible: Option<bool>,
     ineligible_reason: Option<String>,
     at_limit: Option<bool>,
+    #[serde(default)]
+    next_grant_id: Value,
     #[serde(default, deserialize_with = "crate::provider::null_as_default")]
     grants: Vec<Value>,
 }
 
 #[derive(Deserialize)]
 struct Grant {
+    #[serde(default)]
+    id: Value,
     resets_left: Option<f64>,
     paused: Option<bool>,
     usable_now: Option<bool>,
@@ -615,6 +629,16 @@ impl Grant {
     /// Every limit the grant resets is at 0%, so spending it clears nothing.
     fn idle(&self) -> bool {
         !self.percent_used.is_empty() && self.percent_used.values().all(|p| p.as_f64() == Some(0.0))
+    }
+
+    /// Its id, in the only shape Claude Code sends back.
+    fn id(&self) -> Option<&str> {
+        self.id.as_str().filter(|id| {
+            (1..=40).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        })
     }
 
     fn left(&self) -> u32 {
@@ -685,6 +709,12 @@ fn banked_resets(rest: &Map<String, Value>) -> Option<BankedResets> {
                     all
                 }),
             idle: same.iter().all(|g| g.idle()),
+            grant_id: same
+                .iter()
+                .filter(|g| !g.idle())
+                .filter_map(|g| g.id())
+                .min_by_key(|id| Some(*id) != block.next_grant_id.as_str())
+                .map(str::to_owned),
         });
     }
     Some(BankedResets {
@@ -1115,6 +1145,9 @@ fn usage_for(
         return check_status(status, "Claude", unauthorized_hint)
             .and_then(|()| Err(anyhow!("Claude HTTP 403")));
     }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(RateLimited::answered("Claude", resp.headers(), Utc::now()).into());
+    }
     check_status(status, "Claude", unauthorized_hint)?;
 
     let body: UsageResponse = resp.json().context("Claude usage JSON was invalid")?;
@@ -1475,6 +1508,7 @@ mod tests {
                     expires_at: Some("2026-10-22T16:00:00+00:00".into()),
                     clears: Vec::new(),
                     idle: false,
+                    grant_id: Some("opus55-launch-team-20260921".into()),
                 }],
                 client_too_old: false,
             })
@@ -1497,6 +1531,7 @@ mod tests {
                 expires_at: Some("2027-03-09T07:59:00+00:00".into()),
                 clears: vec!["seven_day_overage_included".into()],
                 idle: true,
+                grant_id: None,
             }]
         );
     }
@@ -1518,6 +1553,36 @@ mod tests {
         ]));
         assert!(!idle(vec![weekly("a", serde_json::json!({}))]));
         assert!(!idle(vec![weekly("a", Value::Null)]));
+    }
+
+    #[test]
+    fn a_kind_names_the_grant_a_spend_should_send() {
+        let weekly = |id: Value, used: u32| {
+            grant(serde_json::json!({"id": id, "type": "weekly",
+                                     "percent_used": {"seven_day": used}}))
+        };
+        let named = |next: Value, grants: Vec<Value>| {
+            let mut block = block(false, grants);
+            block["next_grant_id"] = next;
+            banked(block).unwrap().kinds[0].grant_id.clone()
+        };
+        let both = || vec![weekly("a".into(), 5), weekly("b".into(), 5)];
+        assert_eq!(named("b".into(), both()).as_deref(), Some("b"));
+        for next in [Value::Null, "elsewhere".into(), 7.into()] {
+            assert_eq!(named(next, both()).as_deref(), Some("a"));
+        }
+        let idle_next = vec![weekly("a".into(), 5), weekly("b".into(), 0)];
+        assert_eq!(named("b".into(), idle_next).as_deref(), Some("a"));
+        assert_eq!(named("a".into(), vec![weekly("a".into(), 0)]), None);
+        for id in [
+            Value::Null,
+            7.into(),
+            "".into(),
+            "a/../b".into(),
+            "x".repeat(41).into(),
+        ] {
+            assert_eq!(named(id.clone(), vec![weekly(id, 5)]), None);
+        }
     }
 
     #[test]
@@ -1618,6 +1683,7 @@ mod tests {
                     expires_at: Some("2026-10-22T17:00:00+02:00".into()),
                     clears: Vec::new(),
                     idle: false,
+                    grant_id: Some("a".into()),
                 },
                 BankedKind {
                     kind: ResetKind::Fable,
@@ -1625,6 +1691,7 @@ mod tests {
                     expires_at: Some("2027-03-09T07:59:00+00:00".into()),
                     clears: Vec::new(),
                     idle: false,
+                    grant_id: Some("f".into()),
                 },
             ]
         );

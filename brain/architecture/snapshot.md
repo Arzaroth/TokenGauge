@@ -22,6 +22,7 @@ own:
 | `tokengauge-codex-401.json` | [Live Codex OAuth rejections](credentials.md#live-codex-usage-rejections) for Remuda, private to this machine |
 | `tokengauge-codex-401.lock` | Serializes evidence updates and counts resets across writers |
 | `tokengauge-codex-401.reset` | Private v1 flag for a pending reset, kept idle after consumption |
+| `tokengauge-holds.json` | the accounts a 429 said to leave alone and until when ([credentials.md](credentials.md)), private to this machine |
 | `tokengauge-notify-state.json` | which notification thresholds already fired |
 | `tokengauge-window-plans.json` | private replay source for [plan backfill and rollback](../features/window-history.md#plan-history), read on snapshot writes |
 | `tokengauge-window-history.lock` | Serializes window history updates and fleet view rebuilds |

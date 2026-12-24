@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::credentials::{LiveLogin, LoginTokens};
-use crate::provider::check_status;
+use crate::provider::{RateLimited, check_status};
 use crate::{
     BankedKind, BankedResets, CredentialState, CreditLimit, CreditLimitKind, CreditUnit, Credits,
     ExtraRateWindow, ProviderPayload, ResetKind, UsageSnapshot, UsageWindow, http_client, pct_u8,
@@ -1134,6 +1134,9 @@ fn usage_for(
         }
         return check_status(status, "Claude", unauthorized_hint)
             .and_then(|()| Err(anyhow!("Claude HTTP 403")));
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(RateLimited::answered("Claude", resp.headers(), now).into());
     }
     check_status(status, "Claude", unauthorized_hint)?;
 

@@ -152,6 +152,58 @@ pub(crate) fn fake_jwt(claims: &str) -> String {
     format!("header.{payload}.signature")
 }
 
+/// The longest a `Retry-After` is taken at its word.
+const LONGEST_HOLD: chrono::Duration = chrono::Duration::hours(1);
+
+/// A 429, with when the provider said to ask again.
+#[derive(Debug)]
+pub(crate) struct RateLimited {
+    provider: String,
+    pub(crate) retry_at: Option<DateTime<Utc>>,
+}
+
+impl RateLimited {
+    pub(crate) fn answered(
+        provider: &str,
+        headers: &reqwest::header::HeaderMap,
+        now: DateTime<Utc>,
+    ) -> Self {
+        let after = headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim);
+        let retry_at = after.and_then(|after| match after.parse::<u32>() {
+            Ok(secs) => Some(now + chrono::Duration::seconds(secs.into())),
+            Err(_) => Some(
+                DateTime::parse_from_rfc2822(after)
+                    .ok()?
+                    .with_timezone(&Utc),
+            ),
+        });
+        Self {
+            provider: provider.to_owned(),
+            retry_at: retry_at
+                .filter(|at| *at > now)
+                .map(|at| at.min(now + LONGEST_HOLD)),
+        }
+    }
+
+    pub(crate) fn held(provider: &str, retry_at: DateTime<Utc>) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            retry_at: Some(retry_at),
+        }
+    }
+}
+
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} rate-limited - try again shortly", self.provider)
+    }
+}
+
+impl std::error::Error for RateLimited {}
+
 pub(crate) fn check_status(
     status: reqwest::StatusCode,
     provider: &str,
@@ -170,7 +222,11 @@ pub(crate) fn check_status(
         ));
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        return Err(anyhow!("{provider} rate-limited - try again shortly"));
+        return Err(RateLimited {
+            provider: provider.to_owned(),
+            retry_at: None,
+        }
+        .into());
     }
     if !status.is_success() {
         return Err(anyhow!("{provider} HTTP {}", status.as_u16()));
@@ -327,6 +383,32 @@ impl ProviderPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_429_is_waited_out_as_long_as_it_asks_and_an_hour_at_most() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 24, 1, 0, 0).unwrap();
+        let retry = |after: Option<&str>| {
+            let mut headers = reqwest::header::HeaderMap::new();
+            if let Some(after) = after {
+                headers.insert(reqwest::header::RETRY_AFTER, after.parse().unwrap());
+            }
+            let limited = RateLimited::answered("Claude", &headers, now);
+            assert!(limited.to_string().starts_with("Claude rate-limited"));
+            limited.retry_at.map(|at| (at - now).num_seconds())
+        };
+        assert_eq!(retry(Some("300")), Some(300));
+        assert_eq!(retry(Some("Thu, 24 Dec 2026 01:02:00 GMT")), Some(120));
+        assert_eq!(retry(Some("86400")), Some(3600));
+        for none in [
+            None,
+            Some("0"),
+            Some("-5"),
+            Some("soon"),
+            Some("Thu, 24 Dec 2026 00:59:00 GMT"),
+        ] {
+            assert_eq!(retry(none), None, "{none:?}");
+        }
+    }
 
     #[test]
     fn a_number_is_read_whether_it_arrived_quoted_or_not() {

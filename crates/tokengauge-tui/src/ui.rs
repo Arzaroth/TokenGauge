@@ -1277,6 +1277,7 @@ mod tests {
                 credential: None,
                 active: false,
                 account_digest: None,
+                retry_at: None,
             });
             let failed = screen(|frame| draw(frame, &mut state, false));
             assert!(failed.contains("Errors only - no usable provider data"));

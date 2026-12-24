@@ -753,6 +753,7 @@ pub(crate) mod tests {
             credential: None,
             active: false,
             account_digest: None,
+            retry_at: None,
         });
         assert!(card.contains("quota &lt; 0 &amp; rising"), "{card}");
         assert!(card.contains("A &amp; B &lt;span"), "{card}");
@@ -804,6 +805,7 @@ pub(crate) mod tests {
             credential: None,
             active: false,
             account_digest: None,
+            retry_at: None,
         });
         assert!(
             card.starts_with("<tt>") && card.ends_with("</tt>"),

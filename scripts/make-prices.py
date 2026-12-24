@@ -72,6 +72,14 @@ PREFIXES = (
     ("moonshot", "kimi"),
     ("grok", "grok"),
     ("glm", "glm"),
+    ("mistral", "mistral"),
+    ("ministral", "mistral"),
+    ("magistral", "mistral"),
+    ("devstral", "mistral"),
+    ("codestral", "mistral"),
+    ("pixtral", "mistral"),
+    ("voxtral", "mistral"),
+    ("open-mistral", "mistral"),
 )
 
 
@@ -87,6 +95,7 @@ VENDOR_PREFIXES = {
     "glm": ("zai/", "z-ai/", "openrouter/z-ai/"),
     "grok": ("xai/", "x-ai/", "openrouter/x-ai/"),
     "kimi": ("moonshot/", "moonshotai/", "openrouter/moonshotai/"),
+    "mistral": ("mistral/", "openrouter/mistralai/"),
 }
 
 

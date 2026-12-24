@@ -432,6 +432,7 @@ fn vendor_prefixes(model: &str) -> &'static [&'static str] {
         Some("glm") => &["zai/", "z-ai/", "openrouter/z-ai/"],
         Some("grok") => &["xai/", "x-ai/", "openrouter/x-ai/"],
         Some("kimi") => &["moonshot/", "moonshotai/", "openrouter/moonshotai/"],
+        Some("mistral") => &["mistral/", "openrouter/mistralai/"],
         _ => &[],
     }
 }

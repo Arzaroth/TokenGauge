@@ -11,7 +11,7 @@
 //! once, and a shared temporary has them overwrite each other's half-written
 //! file.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -320,25 +320,39 @@ pub fn notify_state_path(cache_file: &Path) -> PathBuf {
     parent.join("tokengauge-notify-state.json")
 }
 
+/// Readers added after the marker, each covered by a line of its own. A marker
+/// that does not name one was written before it could read anything.
+const LATER_READERS: [&str; 2] = ["local", "mistral"];
+
 /// Marks that the one-time history backfill has been attempted.
 ///
-/// Timestamp-only markers predate Local and cover the original readers.
+/// Timestamp-only markers cover the original readers, `cloud`.
 pub fn backfill_marker_path(cache_file: &Path) -> PathBuf {
     let parent = cache_file.parent().unwrap_or_else(|| Path::new("."));
     parent.join("tokengauge-backfilled")
 }
 
-fn backfill_coverage(cache_file: &Path) -> (bool, bool) {
-    let Ok(stamp) = fs::read_to_string(backfill_marker_path(cache_file)) else {
-        return (false, false);
+fn backfill_groups(providers: &[&str]) -> BTreeSet<String> {
+    let group = |name: &&str| match LATER_READERS.contains(name) {
+        true => name.to_string(),
+        false => "cloud".to_string(),
     };
-    let local = stamp.lines().any(|line| line == "local");
-    (!local || stamp.lines().any(|line| line == "cloud"), local)
+    match providers.is_empty() {
+        true => BTreeSet::from(["cloud".to_string()]),
+        false => providers.iter().map(group).collect(),
+    }
+}
+
+fn backfill_coverage(cache_file: &Path) -> BTreeSet<String> {
+    let Ok(stamp) = fs::read_to_string(backfill_marker_path(cache_file)) else {
+        return BTreeSet::new();
+    };
+    let groups: Vec<&str> = stamp.lines().skip(1).collect();
+    backfill_groups(&groups)
 }
 
 pub fn backfill_done(cache_file: &Path, providers: &[&str]) -> bool {
-    let (cloud, local) = backfill_coverage(cache_file);
-    (cloud || providers == ["local"]) && (local || !providers.contains(&"local"))
+    backfill_groups(providers).is_subset(&backfill_coverage(cache_file))
 }
 
 pub fn mark_backfilled(cache_file: &Path, providers: &[&str]) {
@@ -346,13 +360,12 @@ pub fn mark_backfilled(cache_file: &Path, providers: &[&str]) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ok();
     }
-    let (cloud, local) = backfill_coverage(cache_file);
+    let mut covered = backfill_coverage(cache_file);
+    covered.extend(backfill_groups(providers));
     let mut stamp = chrono::Utc::now().to_rfc3339();
-    if cloud || providers != ["local"] {
-        stamp.push_str("\ncloud");
-    }
-    if local || providers.contains(&"local") {
-        stamp.push_str("\nlocal");
+    for group in covered {
+        stamp.push('\n');
+        stamp.push_str(&group);
     }
     fs::write(&path, stamp).ok();
     fs::remove_file(backfill_retry_path(cache_file)).ok();
@@ -534,6 +547,11 @@ pub(crate) mod tests {
         fs::write(backfill_marker_path(&cache), "2026-01-01").unwrap();
         assert!(backfill_done(&cache, &["codex"]));
         assert!(!backfill_done(&cache, &["codex", "local"]));
+        fs::write(backfill_marker_path(&cache), "2026-01-01\ncloud\nlocal").unwrap();
+        assert!(backfill_done(&cache, &["codex", "local"]));
+        assert!(!backfill_done(&cache, &["codex", "mistral"]));
+        mark_backfilled(&cache, &["mistral"]);
+        assert!(backfill_done(&cache, &["codex", "local", "mistral"]));
         let _ = fs::remove_dir_all(&root);
     }
 

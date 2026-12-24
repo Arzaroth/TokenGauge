@@ -107,8 +107,8 @@ See `compacted_openbot_history_needs_a_full_day_on_each_receiver`,
 
 ## Who takes part
 
-Claude, Codex, Kimi, Grok and Local have native transcript readers. Enabling
-Local includes its buckets in fleet sync by default. To keep them on the
+Claude, Codex, Kimi, Grok, Mistral and Local have native transcript readers.
+Enabling Local includes its buckets in fleet sync by default. To keep them on the
 current machine, set `local = false` under `[sync.providers]` before enabling
 Local. Published data omits the whole-day fingerprint on dates that include
 excluded providers. Other providers lack per-call events for sync.

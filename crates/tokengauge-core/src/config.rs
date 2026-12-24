@@ -36,6 +36,7 @@ pub struct ProvidersConfig {
     pub copilot: Option<bool>,
     pub deepseek: Option<bool>,
     pub minimax: Option<bool>,
+    pub mistral: Option<bool>,
     pub antigravity: Option<bool>,
     pub muse: Option<bool>,
     pub local: Option<bool>,

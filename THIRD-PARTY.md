@@ -102,6 +102,6 @@ go stale: `git shortlog -sn`, or the
 
 ## Provider brand marks
 
-Anthropic, OpenAI, xAI, Moonshot, Z.ai, Cursor, GitHub, Google, DeepSeek, MiniMax, Meta, OpenRouter and the rest remain
+Anthropic, OpenAI, xAI, Moonshot, Z.ai, Cursor, GitHub, Google, DeepSeek, MiniMax, Mistral AI, Meta, OpenRouter and the rest remain
 the property of their owners. Their names and marks identify which service a
 row describes and nothing more.

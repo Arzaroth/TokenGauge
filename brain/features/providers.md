@@ -20,6 +20,7 @@ its live `auth.json`.
 | Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token-unified` | Session, Weekly + other model groups | no | no | vs Pro |
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
+| Mistral | `MISTRAL_API_KEY`, Vibe's saved key (`$VIBE_HOME/.env`, then the keyring entry `ai.mistral.vibe`), Vibe's browser sign-in, opencode's key, pi's | 5-hour, Weekly, Monthly (Vibe) + API monthly | yes | no | none |
 | Muse | `MUSE_AUTH_PATH`, `~/.config/muse/auth.json` (`muse login`) | Session, Weekly | no | no | none |
 | Local | none | none | Pi, Codex and OpenCode | no | none |
 
@@ -125,6 +126,21 @@ Notes:
   included allowance and a reset ahead, the pool is the Included gauge on a
   7-day window and the two monthly pools are dropped (`SandUsage::shared_pool`).
   Asked only when no member budget answered; any failure keeps the summary.
+- **Mistral** asks the beta `GET /v1/billing/budget`, with an API key in
+  `x-api-key` or the ID token of Vibe's browser sign-in as a bearer, plus the
+  bundle's `tenant` in `x-external-organization-id` and
+  `x-external-workspace-id`. The access token, or no organization, is a 401.
+  Its monthly gauge is `vibe_budget` itself; `5h` and `week` come
+  from `vibe_budget.windows`, the fullest one where two share a name
+  (`counts_for` user, seat or customer). `included: false` is an
+  allowance the plan does not have, so it draws nothing. Without that field a
+  budget of zero means the same; Mistral removes `initial_budget` on 2027-01-15.
+  The sign-in is a token bundle in the keyring entry `ai.mistral.vibe.oidc` or
+  `$VIBE_HOME/oidc_tokens.json`. Windows seals it with AES-GCM in
+  `oidc_tokens.sealed.json` and keeps the key in Credential Manager. The latest
+  to expire wins. The ID token lives 15 minutes and Vibe renews it only when it
+  needs it, so away from Vibe the last figures go stale and the error asks for
+  `vibe`. The refresh token rotates, so it is never spent here.
 - **Grok period.** The pool's `window_minutes` comes from cli-chat-proxy's
   `/v1/billing?format=credits` (`config.currentPeriod.type`, or the legacy
   monthly fields), best effort; a failure keeps 10080.
@@ -157,6 +173,7 @@ Notes:
 ## Sources
 
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
-- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax}.rs`
+- `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax,mistral}.rs`
+- `crates/tokengauge-core/src/mistral/vibe.rs`
 - [`crates/tokengauge-core/src/provider.rs`](../../crates/tokengauge-core/src/provider.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`ProvidersConfig`)
 - Inferfolio's `src/brands.rs` and `assets/providers/`

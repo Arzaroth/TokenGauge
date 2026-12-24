@@ -421,6 +421,7 @@ impl Default for TokenGaugeConfig {
                 copilot: None,
                 deepseek: None,
                 minimax: None,
+                mistral: None,
                 antigravity: None,
                 muse: None,
                 local: None,

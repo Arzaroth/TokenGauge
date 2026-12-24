@@ -22,6 +22,7 @@ pub struct SyncProvidersConfig {
     pub claude: Option<bool>,
     pub codex: Option<bool>,
     pub local: Option<bool>,
+    pub mistral: Option<bool>,
     #[serde(flatten)]
     pub unknown: HashMap<String, toml::Value>,
 }
@@ -38,6 +39,7 @@ impl SyncProvidersConfig {
                 "claude" => self.claude.unwrap_or(true),
                 "codex" => self.codex.unwrap_or(true),
                 "local" => self.local.unwrap_or(true),
+                "mistral" => self.mistral.unwrap_or(true),
                 _ => true,
             })
             .map(|name| name.to_lowercase())
@@ -247,6 +249,21 @@ pub fn config_set_sync_provider(path: &Path, name: &str, enabled: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mistral_can_be_left_out_and_put_back() {
+        let path = config_with("mistral", "");
+        for (on, synced) in [(false, vec!["claude"]), (true, vec!["claude", "mistral"])] {
+            config_set_sync_provider(&path, "Mistral", on).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let config: crate::TokenGaugeConfig = toml::from_str(&text).unwrap();
+            assert_eq!(
+                config.sync.providers.resolve(&["claude", "mistral"]),
+                synced
+            );
+            assert!(config.unknown_config_keys().is_empty());
+        }
+    }
 
     fn config_with(tag: &str, contents: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

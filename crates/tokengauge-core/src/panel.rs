@@ -30,6 +30,11 @@ pub fn bar_percent(row: &ProviderRow, window: &crate::WaybarWindow) -> Option<u8
         crate::WaybarWindow::Daily => row.session_used.or(row.weekly_used),
         crate::WaybarWindow::Weekly => row.weekly_used.or(row.session_used),
     }
+    .or(row.tertiary_used)
+    .or_else(|| {
+        let extra = row.extra_windows.iter().filter(|w| !w.placeholder);
+        extra.filter_map(|w| w.used).max()
+    })
 }
 
 pub fn highest_usage<'a>(rows: &'a [ProviderRow], window: &crate::WaybarWindow) -> Option<&'a str> {
@@ -2032,6 +2037,32 @@ mod tests {
         assert_eq!(bar_percent(&a, &Daily), a.weekly_used);
         b.weekly_used = a.weekly_used;
         assert_eq!(highest_usage(&[a, b], &Weekly), Some("Claude"));
+    }
+
+    #[test]
+    fn the_bar_shows_a_later_window_only_when_no_earlier_one_is_there() {
+        use crate::WaybarWindow::{Daily, Weekly};
+        let mut row = row();
+        row.tertiary_used = Some(99);
+        row.session_used = None;
+        assert_eq!(bar_percent(&row, &Daily), row.weekly_used);
+        row.weekly_used = None;
+        assert_eq!(bar_percent(&row, &Daily), Some(99));
+        assert_eq!(bar_percent(&row, &Weekly), Some(99));
+        let extra = |used, placeholder| crate::ExtraWindowRow {
+            title: "API monthly".into(),
+            used,
+            reset: String::new(),
+            pace: None,
+            placeholder,
+            resets_at: None,
+        };
+        row.extra_windows = vec![extra(Some(20), false), extra(Some(40), false)];
+        assert_eq!(bar_percent(&row, &Daily), Some(99));
+        row.tertiary_used = None;
+        assert_eq!(bar_percent(&row, &Daily), Some(40));
+        row.extra_windows = vec![extra(Some(40), true), extra(None, false)];
+        assert_eq!(bar_percent(&row, &Daily), None);
     }
 
     #[test]

@@ -51,6 +51,7 @@ pub mod i18n;
 mod kimi;
 pub mod launch;
 mod minimax;
+mod mistral;
 mod muse;
 mod opencode;
 mod openrouter;

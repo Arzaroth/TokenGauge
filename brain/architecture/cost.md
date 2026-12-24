@@ -17,6 +17,7 @@ are read, not shelled out for"). User-facing figures:
 | `openbot.rs` | Optional `TOKENGAUGE_OPENBOT_USAGE` file for background Codex calls |
 | `kimi_cli.rs` | `~/.kimi-code/sessions/**/wire.jsonl` and `~/.kimi/sessions` (`KIMI_DATA_DIR` overrides) |
 | `grok_cli.rs` | `~/.grok/sessions/**/updates.jsonl` |
+| `vibe_cli.rs` | Mistral Vibe sessions under `$VIBE_HOME/logs/session` (or `[session_logging] save_dir`): `unified/<id>/` since Vibe 2.25, `session_*/meta.json` before |
 | `local.rs` | Pi sessions under `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and OpenCode's read-only SQLite `message` and `session_message` tables |
 
 The [OpenBot exporter](../../scripts/export-openbot.py) reads the live database
@@ -74,7 +75,17 @@ read behind the backfill (see [../features/spend-history.md](../features/spend-h
 names) leans on an mtime filter that a deep read defeats, so the deep read
 never runs on a poll.
 
-Claude, Codex, Kimi and Grok share the line buffer in `cost/jsonl.rs`.
+Vibe keeps no lasting per-call count. Its journal rotates, and what stays is the
+session's running total at a few dated points, in the kept generations and the
+journal's tail. [vibe_cli.rs](../../crates/tokengauge-core/src/cost/vibe_cli.rs)
+spreads each increase evenly over the replies made between two points, which
+`chunks/` still dates. The session total is exact and so are the turns still in
+the journal; an older turn's own share is an estimate, which can move tokens
+between days only for a session resumed on another day. A turn's key is its
+time, so it survives the rotation. See
+[the decision](../decisions/DEC-20261223-a76986-mistral-history-from-running-totals.md).
+
+Claude, Codex, Kimi, Grok and Vibe share the line buffer in `cost/jsonl.rs`.
 Each reader reuses one string for its whole scan. A file contributes its
 events, dedup keys, earliest session times and any cumulative counters only
 after EOF. A malformed JSON record is still skipped individually. See

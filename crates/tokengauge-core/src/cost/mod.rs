@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Days, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,7 @@ mod local;
 mod openbot;
 pub mod pricing;
 pub mod remuda;
+pub mod vibe_cli;
 
 /// Where cost figures come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -132,6 +133,15 @@ pub(crate) fn jsonl_files(root: &Path, since: NaiveDate, gaps: &mut Vec<PathBuf>
     })
 }
 
+/// The oldest a file can have been written and still hold an event of `since`.
+fn modified_cutoff(since: NaiveDate) -> Option<SystemTime> {
+    since
+        .checked_sub_days(Days::new(1))
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .and_then(|dt| Local.from_local_datetime(&dt).single())
+        .map(|dt| UNIX_EPOCH + Duration::from_secs(dt.timestamp().max(0) as u64))
+}
+
 /// [`jsonl_files`], for the files `keep` names.
 pub(crate) fn transcript_files(
     root: &Path,
@@ -139,12 +149,7 @@ pub(crate) fn transcript_files(
     gaps: &mut Vec<PathBuf>,
     keep: impl Fn(&Path) -> bool,
 ) -> Vec<PathBuf> {
-    let cutoff = since
-        .checked_sub_days(Days::new(1))
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .and_then(|dt| Local.from_local_datetime(&dt).single())
-        .map(|dt| UNIX_EPOCH + Duration::from_secs(dt.timestamp().max(0) as u64));
-
+    let cutoff = modified_cutoff(since);
     let mut files = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -420,6 +425,7 @@ pub struct Roots {
     pub codex: Vec<PathBuf>,
     pub kimi: Vec<PathBuf>,
     pub grok: Vec<PathBuf>,
+    pub mistral: Vec<PathBuf>,
     pub openbot: Option<PathBuf>,
     /// remuda's store, whose ledger and proxy log say which login spent what.
     /// Not a transcript tree, so not in [`Roots::all`].
@@ -434,6 +440,7 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
+            mistral: vibe_cli::roots(),
             openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
@@ -454,6 +461,7 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
+        out.extend(self.mistral.iter().cloned());
         out
     }
 }
@@ -475,6 +483,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
     let mut codex_seen = HashSet::new();
     let mut kimi_seen = HashSet::new();
     let mut grok_seen = HashSet::new();
+    let mut mistral_seen = HashSet::new();
     let mut firsts = Firsts::new();
     let mut gaps = Vec::new();
     let mut events = claude_code::read_events(
@@ -504,6 +513,13 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &roots.grok,
         since,
         &mut grok_seen,
+        &mut firsts,
+        &mut gaps,
+    ));
+    events.extend(vibe_cli::read_events(
+        &roots.mistral,
+        since,
+        &mut mistral_seen,
         &mut firsts,
         &mut gaps,
     ));

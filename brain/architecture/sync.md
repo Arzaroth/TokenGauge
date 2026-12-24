@@ -419,7 +419,9 @@ retention:
    Against an older peer, identical per-day `n` and digest on two devices mean
    the same event set: the day is kept from the device with the smaller id and
    `--doctor` names the pair, and a partial overlap is not caught. Escape
-   hatch: `[sync.providers] claude = false`.
+   hatch: `[sync.providers] claude = false`. Codex, Local and
+   Mistral have the same switch
+   ([`SyncProvidersConfig`](../../crates/tokengauge-core/src/sync/config.rs)).
 2. **Clock skew is a non-issue**: buckets come from transcript timestamps and no
    merge orders by time.
 3. **A peer model with no local price** counts tokens and no money.

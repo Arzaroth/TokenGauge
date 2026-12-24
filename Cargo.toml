@@ -24,7 +24,7 @@ license = "MIT OR WTFPL"
 anyhow = "1.0"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive", "env"] }
-inferfolio = { git = "https://github.com/Arzaroth/inferfolio", rev = "667f42cb90216ee2119f4c4ffed33213f84c72a1" }
+inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.2.2" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # The updater and the payload installer, shared with TailGauge. Off by

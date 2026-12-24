@@ -112,6 +112,13 @@ def attribute(key):
     return provider if any(key == prefix + bare for prefix in prefixes) else None
 
 
+def resolves(table, key):
+    """Whether `PriceTable::or_vendored` would find `key`'s model in `table`."""
+    bare = key.rsplit("/", 1)[-1]
+    prefixes = VENDOR_PREFIXES.get(model_to_provider(bare), ())
+    return any(name in table for name in (key, bare, *(p + bare for p in prefixes)))
+
+
 def get_json(url):
     request = urllib.request.Request(url)
     token = os.environ.get("GITHUB_TOKEN")
@@ -245,9 +252,9 @@ def main():
     # (`moonshot/kimi-k2-thinking`, 2026-10). The last price this table
     # carried stands, as `PriceTable::or_vendored` keeps it at runtime.
     if OUT.exists():
-        listed = {name.rsplit("/", 1)[-1] for name in current}
+        upstream = dict(current)
         for name, entry in json.loads(OUT.read_text()).items():
-            if name.rsplit("/", 1)[-1] not in listed:
+            if not resolves(upstream, name):
                 current[name] = entry
         current = dict(sorted(current.items()))
 

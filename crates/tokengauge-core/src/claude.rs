@@ -1136,7 +1136,7 @@ fn usage_for(
             .and_then(|()| Err(anyhow!("Claude HTTP 403")));
     }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err(RateLimited::answered("Claude", resp.headers(), now).into());
+        return Err(RateLimited::answered("Claude", resp.headers(), Utc::now()).into());
     }
     check_status(status, "Claude", unauthorized_hint)?;
 

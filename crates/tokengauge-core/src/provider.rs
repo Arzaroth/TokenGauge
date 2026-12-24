@@ -172,13 +172,16 @@ impl RateLimited {
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
             .map(str::trim);
-        let retry_at = after.and_then(|after| match after.parse::<u32>() {
-            Ok(secs) => Some(now + chrono::Duration::seconds(secs.into())),
-            Err(_) => Some(
+        let retry_at = after.and_then(|after| {
+            if !after.is_empty() && after.bytes().all(|b| b.is_ascii_digit()) {
+                let secs = after.parse::<u32>().unwrap_or(u32::MAX);
+                return Some(now + chrono::Duration::seconds(secs.into()));
+            }
+            Some(
                 DateTime::parse_from_rfc2822(after)
                     .ok()?
                     .with_timezone(&Utc),
-            ),
+            )
         });
         Self {
             provider: provider.to_owned(),
@@ -398,7 +401,9 @@ mod tests {
         };
         assert_eq!(retry(Some("300")), Some(300));
         assert_eq!(retry(Some("Thu, 24 Dec 2026 01:02:00 GMT")), Some(120));
-        assert_eq!(retry(Some("86400")), Some(3600));
+        for long in ["86400", "4294967296", "99999999999999999999999"] {
+            assert_eq!(retry(Some(long)), Some(3600), "{long}");
+        }
         for none in [
             None,
             Some("0"),

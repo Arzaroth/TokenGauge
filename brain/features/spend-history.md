@@ -67,8 +67,9 @@ A normal fetch covers the current month and the last seven days.
 `cost::read_history` reaches back through the store's retention period.
 `sync::backfill` saves this history on the first fetch and writes
 `tokengauge-backfilled` even if it finds no events. The marker records
-`cloud` and `local` coverage separately. Legacy timestamps cover cloud
-readers only. Enabling a missing group triggers one more deep read.
+`cloud`, `local` and `mistral` coverage separately (`statefiles::LATER_READERS`).
+Legacy timestamps cover cloud readers only. Enabling a missing group triggers
+one more deep read.
 
 When a transcript exists but cannot be read, `TranscriptRead.gaps` records it.
 The store merges the available data and defers the next attempt for an hour

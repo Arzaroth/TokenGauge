@@ -113,10 +113,15 @@ def attribute(key):
 
 
 def resolves(table, key):
-    """Whether `PriceTable::or_vendored` would find `key`'s model in `table`."""
+    """Whether `table` prices `key`, or its model under another vendor path.
+
+    `mistral/glm-5-2` is not one of GLM's paths, so a GLM price does not stand
+    in for it.
+    """
     bare = key.rsplit("/", 1)[-1]
     prefixes = VENDOR_PREFIXES.get(model_to_provider(bare), ())
-    return any(name in table for name in (key, bare, *(p + bare for p in prefixes)))
+    paths = (bare, *(prefix + bare for prefix in prefixes))
+    return key in table or (key in paths and any(path in table for path in paths))
 
 
 def get_json(url):

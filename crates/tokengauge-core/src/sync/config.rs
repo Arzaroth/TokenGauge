@@ -22,6 +22,7 @@ pub struct SyncProvidersConfig {
     pub claude: Option<bool>,
     pub codex: Option<bool>,
     pub local: Option<bool>,
+    pub mistral: Option<bool>,
     #[serde(flatten)]
     pub unknown: HashMap<String, toml::Value>,
 }
@@ -38,12 +39,8 @@ impl SyncProvidersConfig {
                 "claude" => self.claude.unwrap_or(true),
                 "codex" => self.codex.unwrap_or(true),
                 "local" => self.local.unwrap_or(true),
-                other => self
-                    .unknown
-                    .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(other))
-                    .and_then(|(_, value)| value.as_bool())
-                    .unwrap_or(true),
+                "mistral" => self.mistral.unwrap_or(true),
+                _ => true,
             })
             .map(|name| name.to_lowercase())
             .collect()
@@ -254,13 +251,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_provider_without_its_own_field_can_be_left_out() {
-        let config: SyncProvidersConfig =
-            toml::from_str("mistral = false\nkimi = true\ngrok = \"no\"").unwrap();
-        assert_eq!(
-            config.resolve(&["claude", "mistral", "kimi", "grok"]),
-            ["claude", "kimi", "grok"]
-        );
+    fn mistral_can_be_left_out_and_put_back() {
+        let path = config_with("mistral", "");
+        for (on, synced) in [(false, vec!["claude"]), (true, vec!["claude", "mistral"])] {
+            config_set_sync_provider(&path, "Mistral", on).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let config: crate::TokenGaugeConfig = toml::from_str(&text).unwrap();
+            assert_eq!(
+                config.sync.providers.resolve(&["claude", "mistral"]),
+                synced
+            );
+            assert!(config.unknown_config_keys().is_empty());
+        }
     }
 
     fn config_with(tag: &str, contents: &str) -> PathBuf {

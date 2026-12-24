@@ -73,6 +73,7 @@ pub fn export(config: &TokenGaugeConfig) -> Result<SyncBundle> {
         ("claude", sync.providers.claude),
         ("codex", sync.providers.codex),
         ("local", sync.providers.local),
+        ("mistral", sync.providers.mistral),
     ] {
         if let Some(on) = set {
             providers.insert(name.to_string(), on);

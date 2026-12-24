@@ -66,6 +66,10 @@ pub struct BankedKind {
     /// resets is at 0%. claude.ai greys such a reset out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub idle: bool,
+    /// The grant a spend of this kind should name, absent when every one is
+    /// idle or none has an id worth sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_id: Option<String>,
 }
 
 /// Claude Code's own names for what a banked reset clears.
@@ -719,6 +723,7 @@ mod tests {
                     expires_at: Some("2026-10-22T16:00:00+00:00".into()),
                     clears: vec!["five_hour".into(), "seven_day_overage_included".into()],
                     idle: false,
+                    grant_id: Some("launch".into()),
                 }],
                 client_too_old: false,
             }),
@@ -734,7 +739,8 @@ mod tests {
             json["bankedResets"]["kinds"],
             serde_json::json!([{"kind": "fable", "count": 1,
                                 "expiresAt": "2026-10-22T16:00:00+00:00",
-                                "clears": ["five_hour", "seven_day_overage_included"]}])
+                                "clears": ["five_hour", "seven_day_overage_included"],
+                                "grantId": "launch"}])
         );
         for (kind, name) in [
             (ResetKind::Session, "session"),

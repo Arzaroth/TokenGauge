@@ -3957,6 +3957,7 @@ mod tests {
                 expires_at: b.expires_at.clone(),
                 clears: Vec::new(),
                 idle: false,
+                grant_id: None,
             })
             .collect();
         Some(b)

@@ -22,8 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bar shows the monthly percentage for a plan that has no 5-hour or weekly
   window. It was blank.
-- `[sync.providers]` can leave out any provider that syncs. Only Claude, Codex
-  and Local were honoured, so `kimi = false` or `grok = false` did nothing.
 - The daemon starts on macOS. It exited at launch because it registered a
   Linux-only signal, so a Mac never refreshed in the background or synced with
   its fleet.

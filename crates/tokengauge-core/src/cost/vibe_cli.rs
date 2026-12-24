@@ -163,27 +163,37 @@ struct Entry {
     created_at: Option<i64>,
 }
 
-/// Vibe's session folder, wherever `[session_logging] save_dir` puts it.
+/// Vibe's session folder, wherever `[session_logging] save_dir` puts it. None
+/// when its config cannot be read: old sessions left in the default folder
+/// would stand in for the ones it names.
 pub fn roots() -> Vec<PathBuf> {
     let Some(home) = crate::mistral::vibe::home() else {
         return Vec::new();
     };
-    let root = saved_in(&home).unwrap_or_else(|| home.join("logs").join("session"));
+    let root = match saved_in(&home) {
+        Ok(dir) => dir.unwrap_or_else(|| home.join("logs").join("session")),
+        Err(_) => return Vec::new(),
+    };
     Some(root)
         .filter(|root| root.is_dir())
         .into_iter()
         .collect()
 }
 
-fn saved_in(home: &Path) -> Option<PathBuf> {
-    let config: toml::Value =
-        toml::from_str(&std::fs::read_to_string(home.join("config.toml")).ok()?).ok()?;
-    let dir = config.get("session_logging")?.get("save_dir")?.as_str()?;
-    match dir.strip_prefix("~/") {
-        _ if dir.is_empty() => None,
+fn saved_in(home: &Path) -> io::Result<Option<PathBuf>> {
+    let text = match std::fs::read_to_string(home.join("config.toml")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        text => text?,
+    };
+    let config: toml::Value = toml::from_str(&text).map_err(io::Error::other)?;
+    let dir = config
+        .get("session_logging")
+        .and_then(|logging| logging.get("save_dir")?.as_str())
+        .filter(|dir| !dir.is_empty());
+    Ok(dir.and_then(|dir| match dir.strip_prefix("~/") {
         Some(rest) => Some(dirs::home_dir()?.join(rest)),
         None => Some(PathBuf::from(dir)),
-    }
+    }))
 }
 
 pub fn read_events(
@@ -606,16 +616,21 @@ mod tests {
     #[test]
     fn the_session_folder_follows_vibes_config() {
         let home = tempfile::tempdir().unwrap();
-        assert_eq!(saved_in(home.path()), None);
+        assert_eq!(saved_in(home.path()).unwrap(), None);
         write(
             home.path().join("config.toml"),
             "[session_logging]\nsave_dir = \"/data/vibe\"\n",
         );
-        assert_eq!(saved_in(home.path()), Some(PathBuf::from("/data/vibe")));
+        assert_eq!(
+            saved_in(home.path()).unwrap(),
+            Some(PathBuf::from("/data/vibe"))
+        );
         write(
             home.path().join("config.toml"),
             "[session_logging]\nsave_dir = \"\"\n",
         );
-        assert_eq!(saved_in(home.path()), None);
+        assert_eq!(saved_in(home.path()).unwrap(), None);
+        write(home.path().join("config.toml"), "[session_logging");
+        assert!(saved_in(home.path()).is_err());
     }
 }

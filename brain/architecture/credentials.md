@@ -183,6 +183,10 @@ access token is the `expired` state, not an error: remuda's timer refreshes
 inactive credentials every 30 minutes, so expiry means that timer has not run.
 An API key never expires; a refused key is an error.
 
+An account whose last answer was a 429 with a `Retry-After` is not asked before
+that time, live or stored (`held`,
+[DEC-20261224-61269c](../decisions/DEC-20261224-61269c-wait-out-retry-after.md)).
+
 ## From payloads to one row
 
 `fetch_all_providers` tags each payload; `payload_to_rows_with_costs` groups a
@@ -210,10 +214,11 @@ Each `payloads[]` entry gains:
 - `usage.bankedResets` - on a Claude payload holding a usable banked reset:
   `available` (how many), `expiresAt` (the soonest grant's expiry, RFC 3339
   as Anthropic wrote it, or null) and `kinds`, the same count split by what a
-  reset clears: `[{kind, count, expiresAt, clears, idle}]`, `kind` one of
+  reset clears: `[{kind, count, expiresAt, clears, idle, grantId}]`, `kind` one of
   `session`, `weekly`, `full`, `fable`, `clears` the window keys every one of
   its grants resets (omitted when none are named), `idle` true when every one
-  of them would clear nothing now (omitted otherwise), the whole list absent
+  of them would clear nothing now (omitted otherwise), `grantId` the grant a
+  spend of the kind should send (omitted when none is worth one), the whole list absent
   when the provider does not say (Codex).
   Absent otherwise
   ([../features/banked-resets.md](../features/banked-resets.md)).
@@ -225,8 +230,10 @@ Each `payloads[]` entry gains:
 - `usage.<window>.openedAt` - RFC 3339, on a window refilled in place with its
   reset left where it was (a banked Claude reset): when the instance opened.
   Absent otherwise ([../features/window-history.md](../features/window-history.md)).
-- `accountDigest` - TokenGauge's own guard against carrying one account's figures
-  under a name that now holds another; remuda need not read it.
+- `accountDigest` - guards against carrying one account's figures under a name
+  that now holds another. remuda compares it before spending a `grantId`.
+- `retryAt` - RFC 3339, on figures served through a 429 that said when to ask
+  again. The account is not asked before then. Absent otherwise.
 
 Beside the snapshot, `tokengauge-window-history.json` holds `trails`, each
 with `provider`, `credential` (absent for an unmatched live login), `window`

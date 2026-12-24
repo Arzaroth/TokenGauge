@@ -67,7 +67,8 @@ A snapshot is stale when it is:
 of an otherwise fresh snapshot. `apply_stale_fallback` serves the last good
 payload when a fetch fails, marked `stale` with `stale_reason`. A 429 is the
 exception: figures under thirty minutes old stay current through it
-(`RATE_LIMIT_GRACE_MINUTES`). An account with no plan is the other: its error
+(`RATE_LIMIT_GRACE_MINUTES`). When Claude's 429 says how long to wait,
+`retryAt` keeps that and the account is not asked before it. An account with no plan is the other: its error
 (`provider::no_plan`) stays, and the figures of the plan that lapsed are not
 served. Nor are another known account's: the live login's
 `credential.accountDigest` rides on its payloads and its error (a stored

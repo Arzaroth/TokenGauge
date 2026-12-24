@@ -32,13 +32,17 @@ TokenGauge only shows them; spending one is claude.ai's, or remuda's page's.
   limit, and hands this week's Fable use back to the weekly limit.
 - Usable grants land on the payload as `usage.bankedResets: {available,
   expiresAt, kinds}`, omitted when there are none. `kinds` is
-  `[{kind, count, expiresAt, clears, idle}]` in the order the grants came, one
+  `[{kind, count, expiresAt, clears, idle, grantId}]` in the order the grants came, one
   entry per kind, `clears` the windows every one of its grants clears (the
   intersection, since the provider picks which grant a spend uses), `idle`
   true when every one of its grants has `percent_used` at 0 for each window it
   resets, the state claude.ai greys out as "no usage to reset right now".
   Idle resets still count in `available`: they are held, just not worth
-  spending yet.
+  spending yet. `grantId` is the grant a spend of that kind should send:
+  Anthropic's `next_grant_id` while it is of the kind and not idle, else the
+  first that is not idle, and absent when there is none or its id is not in
+  the shape Claude Code sends (`[a-z0-9_-]`, 40 characters at most). remuda
+  spends it without a usage request of its own.
   A kind this build does not know reads as `other` and draws the plain count,
   so a snapshot a newer build wrote still loads. A Fable reset lists
   `five_hour` beside `seven_day_overage_included` on an account with a 5-hour
@@ -68,7 +72,7 @@ TokenGauge only shows them; spending one is claude.ai's, or remuda's page's.
 
 ## Sources
 
-- [`crates/tokengauge-core/src/claude.rs`](../../crates/tokengauge-core/src/claude.rs) (`USAGE_URL`, `USER_AGENT`, `CedarEmber`, `Grant::kind`, `banked_resets`)
+- [`crates/tokengauge-core/src/claude.rs`](../../crates/tokengauge-core/src/claude.rs) (`USAGE_URL`, `USER_AGENT`, `CedarEmber`, `Grant::kind`, `Grant::id`, `banked_resets`)
 - [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs) (`BankedResets`, `BankedKind`, `ResetKind`)
 - [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs) (`ProviderRow.banked_resets`)
 - [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`banked_marker`)

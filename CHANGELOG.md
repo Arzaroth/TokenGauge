@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mistral = true`. Spend and token history are read from Vibe's session logs.
   A browser sign-in is good for 15 minutes after Vibe last renewed it, and the
   last figures then stay up until you use Vibe again. A key has no such limit.
+- Each kind of banked Claude reset names the grant to spend (`grantId`), so
+  Remuda can spend one while Claude's usage endpoint is rate-limited.
 - Window history includes the plans seen on Codex and Claude, so Remuda can
   separate weeks across a plan change. Dated local observations can fill gaps.
 
@@ -22,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bar shows the monthly percentage for a plan that has no 5-hour or weekly
   window. It was blank.
+- When Claude's usage endpoint answers 429 and says how long to wait, that
+  account is left alone until then, an hour at most, instead of being asked
+  again at every refresh.
 - The daemon starts on macOS. It exited at launch because it registered a
   Linux-only signal, so a Mac never refreshed in the background or synced with
   its fleet.

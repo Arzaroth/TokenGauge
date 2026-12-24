@@ -541,7 +541,10 @@ impl PriceTable {
         let missing: Vec<_> = Self::vendored()
             .models
             .into_iter()
-            .filter(|(name, _)| self.get(name.rsplit('/').next().unwrap_or(name)).is_none())
+            .filter(|(name, _)| {
+                !self.models.contains_key(name)
+                    && self.get(name.rsplit('/').next().unwrap_or(name)).is_none()
+            })
             .collect();
         self.models.extend(missing);
         self
@@ -860,7 +863,7 @@ pub fn load_with_source(
         && let Ok(table) = PriceTable::from_json(&raw)
         && !table.is_empty()
     {
-        return (table, PriceSource::Fresh);
+        return (table.or_vendored(), PriceSource::Fresh);
     }
     if allow_network && let Ok(table) = download(timeout) {
         if let Some(parent) = path.parent() {
@@ -873,7 +876,7 @@ pub fn load_with_source(
         && let Ok(table) = PriceTable::from_json(&raw)
         && !table.is_empty()
     {
-        return (table, PriceSource::Stale);
+        return (table.or_vendored(), PriceSource::Stale);
     }
     (PriceTable::vendored(), PriceSource::Vendored)
 }
@@ -1029,6 +1032,23 @@ mod tests {
         assert_eq!(t.get("[grok] grok-4.5-build"), plain);
     }
 
+    /// The counts and the cost are one turn's, as Grok's own transcript
+    /// recorded them.
+    #[test]
+    fn groks_fast_model_costs_what_grok_records() {
+        let price = PriceTable::vendored()
+            .get("grok-4.7-build-fast")
+            .cloned()
+            .expect("priced at nothing");
+        let usd = price.cost(&TokenCounts {
+            input: 26_389,
+            cache_read: 1_152,
+            output: 3_534,
+            ..Default::default()
+        });
+        assert!((usd - 0.149116).abs() < 1e-9, "{usd}");
+    }
+
     /// `kimi-for-coding` is the subscription, not a model, and LiteLLM prices
     /// models.
     #[test]
@@ -1164,6 +1184,59 @@ mod tests {
             1e-06,
             "a model moved to another vendor path keeps the downloaded price"
         );
+    }
+
+    /// A table cached before an upgrade lacks the prices the upgrade added, and
+    /// an unpriced set already asked about buys no download.
+    #[test]
+    fn a_cached_table_gains_the_prices_an_upgrade_vendors() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let cache_file = dir.path().join("tokengauge-usage.json");
+        let path = price_cache_path(&cache_file);
+        fs::write(
+            &path,
+            r#"{"xai/grok-4.7": {"input_cost_per_token": 9e-06,
+                                 "output_cost_per_token": 9e-06}}"#,
+        )
+        .expect("write cache");
+        let load = || load_with_source(&cache_file, Duration::from_secs(1), false);
+
+        let check = |(table, source): (PriceTable, PriceSource), expected| {
+            assert_eq!(source, expected);
+            assert!(table.get("grok-4.7-build-fast").is_some(), "{source:?}");
+            assert_eq!(
+                table.get("grok-4.7").unwrap().input,
+                9e-06,
+                "the cache wins"
+            );
+        };
+        check(load(), PriceSource::Fresh);
+
+        let old = SystemTime::now() - PRICE_TTL - Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|f| f.set_modified(old))
+            .expect("backdate");
+        check(load(), PriceSource::Stale);
+    }
+
+    /// `glm-5-2` is looked up under GLM's vendors, never under `mistral/`, so
+    /// the bare name alone cannot tell that this key is already priced.
+    #[test]
+    fn a_top_up_never_replaces_a_key_the_table_has() {
+        assert!(
+            PriceTable::vendored()
+                .models
+                .contains_key("mistral/glm-5-2")
+        );
+        let table = PriceTable::from_json(
+            r#"{"mistral/glm-5-2": {"input_cost_per_token": 9e-06,
+                                    "output_cost_per_token": 9e-06}}"#,
+        )
+        .unwrap()
+        .or_vendored();
+        assert_eq!(table.models["mistral/glm-5-2"].input, 9e-06);
     }
 
     #[test]

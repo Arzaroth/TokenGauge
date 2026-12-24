@@ -112,6 +112,18 @@ def attribute(key):
     return provider if any(key == prefix + bare for prefix in prefixes) else None
 
 
+def resolves(table, key):
+    """Whether `table` prices `key`, or its model under another vendor path.
+
+    `mistral/glm-5-2` is not one of GLM's paths, so a GLM price does not stand
+    in for it.
+    """
+    bare = key.rsplit("/", 1)[-1]
+    prefixes = VENDOR_PREFIXES.get(model_to_provider(bare), ())
+    paths = (bare, *(prefix + bare for prefix in prefixes))
+    return key in table or (key in paths and any(path in table for path in paths))
+
+
 def get_json(url):
     request = urllib.request.Request(url)
     token = os.environ.get("GITHUB_TOKEN")
@@ -245,8 +257,10 @@ def main():
     # (`moonshot/kimi-k2-thinking`, 2026-10). The last price this table
     # carried stands, as `PriceTable::or_vendored` keeps it at runtime.
     if OUT.exists():
+        upstream = dict(current)
         for name, entry in json.loads(OUT.read_text()).items():
-            current.setdefault(name, entry)
+            if not resolves(upstream, name):
+                current[name] = entry
         current = dict(sorted(current.items()))
 
     for provider in ("claude", "codex", "kimi", "grok", "glm"):

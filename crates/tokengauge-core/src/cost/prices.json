@@ -2370,6 +2370,11 @@
   "output_cost_per_token": 6e-06,
   "output_cost_per_token_above_200k_tokens": 1.2e-05
  },
+ "xai/grok-4.7-build-fast": {
+  "cache_read_input_token_cost": 1e-06,
+  "input_cost_per_token": 4e-06,
+  "output_cost_per_token": 1.2e-05
+ },
  "xai/grok-build-0.1": {
   "cache_read_input_token_cost": 2e-07,
   "cache_read_input_token_cost_above_200k_tokens": 4e-07,

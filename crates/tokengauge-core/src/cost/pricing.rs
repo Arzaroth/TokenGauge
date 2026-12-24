@@ -1029,6 +1029,23 @@ mod tests {
         assert_eq!(t.get("[grok] grok-4.5-build"), plain);
     }
 
+    /// The counts and the cost are one turn's, as Grok's own transcript
+    /// recorded them.
+    #[test]
+    fn groks_fast_model_costs_what_grok_records() {
+        let price = PriceTable::vendored()
+            .get("grok-4.7-build-fast")
+            .cloned()
+            .expect("priced at nothing");
+        let usd = price.cost(&TokenCounts {
+            input: 26_389,
+            cache_read: 1_152,
+            output: 3_534,
+            ..Default::default()
+        });
+        assert!((usd - 0.149116).abs() < 1e-9, "{usd}");
+    }
+
     /// `kimi-for-coding` is the subscription, not a model, and LiteLLM prices
     /// models.
     #[test]

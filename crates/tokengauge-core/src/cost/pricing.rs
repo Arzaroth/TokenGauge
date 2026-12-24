@@ -541,7 +541,10 @@ impl PriceTable {
         let missing: Vec<_> = Self::vendored()
             .models
             .into_iter()
-            .filter(|(name, _)| self.get(name.rsplit('/').next().unwrap_or(name)).is_none())
+            .filter(|(name, _)| {
+                !self.models.contains_key(name)
+                    && self.get(name.rsplit('/').next().unwrap_or(name)).is_none()
+            })
             .collect();
         self.models.extend(missing);
         self
@@ -1216,6 +1219,24 @@ mod tests {
             .and_then(|f| f.set_modified(old))
             .expect("backdate");
         check(load(), PriceSource::Stale);
+    }
+
+    /// `glm-5-2` is looked up under GLM's vendors, never under `mistral/`, so
+    /// the bare name alone cannot tell that this key is already priced.
+    #[test]
+    fn a_top_up_never_replaces_a_key_the_table_has() {
+        assert!(
+            PriceTable::vendored()
+                .models
+                .contains_key("mistral/glm-5-2")
+        );
+        let table = PriceTable::from_json(
+            r#"{"mistral/glm-5-2": {"input_cost_per_token": 9e-06,
+                                    "output_cost_per_token": 9e-06}}"#,
+        )
+        .unwrap()
+        .or_vendored();
+        assert_eq!(table.models["mistral/glm-5-2"].input, 9e-06);
     }
 
     #[test]

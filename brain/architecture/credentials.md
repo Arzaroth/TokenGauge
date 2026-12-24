@@ -191,7 +191,7 @@ snapshot (`Holds`). A login that fails its offline checks reports that instead,
 and its wait still stands once it is renewed. With no store, Claude's account
 comes from `.claude.json` (`LiveHold.account`), and it is not put on the payload.
 A token from `TOKENGAUGE_CLAUDE_OAUTH_TOKEN` names no account and is asked every
-time.
+time, unless it is a stored login's, whose account then has the wait.
 
 ## From payloads to one row
 

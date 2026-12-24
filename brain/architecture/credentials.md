@@ -184,8 +184,14 @@ inactive credentials every 30 minutes, so expiry means that timer has not run.
 An API key never expires; a refused key is an error.
 
 An account whose last answer was a 429 with a `Retry-After` is not asked before
-that time, live or stored (`held`,
-[DEC-20261224-61269c](../decisions/DEC-20261224-61269c-wait-out-retry-after.md)).
+that time, live or stored, whether or not it has figures to show
+([DEC-20261224-61269c](../decisions/DEC-20261224-61269c-wait-out-retry-after.md)).
+The waits are kept by account digest in `tokengauge-holds.json` beside the
+snapshot (`Holds`). A login that fails its offline checks reports that instead,
+and its wait still stands once it is renewed. With no store, Claude's account
+comes from `.claude.json` (`LiveHold.account`), and it is not put on the payload.
+A token from `TOKENGAUGE_CLAUDE_OAUTH_TOKEN` names no account and is asked every
+time.
 
 ## From payloads to one row
 
@@ -232,8 +238,6 @@ Each `payloads[]` entry gains:
   Absent otherwise ([../features/window-history.md](../features/window-history.md)).
 - `accountDigest` - guards against carrying one account's figures under a name
   that now holds another. remuda compares it before spending a `grantId`.
-- `retryAt` - RFC 3339, on figures served through a 429 that said when to ask
-  again. The account is not asked before then. Absent otherwise.
 
 Beside the snapshot, `tokengauge-window-history.json` holds `trails`, each
 with `provider`, `credential` (absent for an unmatched live login), `window`

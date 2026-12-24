@@ -324,9 +324,6 @@ pub struct CredentialInfo {
         skip_serializing_if = "Option::is_none"
     )]
     pub account_digest: Option<String>,
-    /// When the provider said to ask again, on figures held through its 429.
-    #[serde(rename = "retryAt", default, skip_serializing_if = "Option::is_none")]
-    pub retry_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// A stored credential that was not asked about, and why.
@@ -790,7 +787,6 @@ mod tests {
             label: Some("Acme".into()),
             plan_weight: Some(20.0),
             account_digest: None,
-            retry_at: Some("2026-12-24T01:05:00Z".parse().unwrap()),
         };
         let json = serde_json::to_value(&payload).unwrap();
         assert_eq!(json["credential"], "work");
@@ -798,7 +794,6 @@ mod tests {
         assert_eq!(json["credentialState"], "expired");
         assert_eq!(json["credentialLabel"], "Acme");
         assert_eq!(json["planWeight"], 20);
-        assert_eq!(json["retryAt"], "2026-12-24T01:05:00Z");
         let seat = CredentialInfo {
             plan_weight: Some(1.25),
             ..CredentialInfo::default()
@@ -828,7 +823,6 @@ mod tests {
             "credentialState",
             "credentialLabel",
             "planWeight",
-            "retryAt",
         ] {
             assert!(
                 plain.get(key).is_none(),

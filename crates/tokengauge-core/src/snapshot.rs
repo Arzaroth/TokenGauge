@@ -657,7 +657,6 @@ mod tests {
             credential: None,
             active: false,
             account_digest: None,
-            retry_at: None,
         };
         let cached = CachedData::Full {
             sync: None,

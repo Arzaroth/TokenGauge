@@ -153,7 +153,7 @@ pub(crate) fn fake_jwt(claims: &str) -> String {
 }
 
 /// The longest a `Retry-After` is taken at its word.
-const LONGEST_HOLD: chrono::Duration = chrono::Duration::hours(1);
+pub(crate) const LONGEST_HOLD: chrono::Duration = chrono::Duration::hours(1);
 
 /// A 429, with when the provider said to ask again.
 #[derive(Debug)]
@@ -189,6 +189,11 @@ impl RateLimited {
                 .filter(|at| *at > now)
                 .map(|at| at.min(now + LONGEST_HOLD)),
         }
+    }
+
+    /// When the 429 behind `error`, if one is, said to ask again.
+    pub(crate) fn until(error: &anyhow::Error) -> Option<DateTime<Utc>> {
+        error.downcast_ref::<Self>()?.retry_at
     }
 
     pub(crate) fn held(provider: &str, retry_at: DateTime<Utc>) -> Self {

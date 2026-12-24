@@ -399,6 +399,16 @@ pub(crate) fn live_login() -> LiveLogin {
     }
 }
 
+/// The account of the login a fetch would send, told without opening it: on
+/// macOS that can be a keychain prompt.
+pub(crate) fn live_account_id() -> Option<String> {
+    let source = match load_from_env() {
+        Some(_) => ENV_TOKEN,
+        None => "",
+    };
+    live_account(source, &claude_json_path())
+}
+
 /// `.claude.json` describes Claude Code's own login, so it names the account
 /// of a token read from Claude Code's own stores and of nothing else.
 fn live_account(source: &str, claude_json: &Path) -> Option<String> {

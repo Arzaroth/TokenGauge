@@ -51,9 +51,6 @@ pub struct ProviderFetchError {
     /// The account the failed fetch was for, as [`CredentialInfo::account_digest`].
     #[serde(default, skip_serializing)]
     pub account_digest: Option<String>,
-    /// When a provider that answered 429 said to ask again.
-    #[serde(default, skip_serializing)]
-    pub retry_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl std::fmt::Display for ProviderFetchError {
@@ -78,17 +75,6 @@ impl ProviderFetchError {
             credential: None,
             active: false,
             account_digest: None,
-            retry_at: None,
-        }
-    }
-
-    /// `raw` as the message, with what `error` says about asking again.
-    pub(crate) fn from_error(provider: &str, raw: &str, error: &anyhow::Error) -> Self {
-        Self {
-            retry_at: error
-                .downcast_ref::<crate::provider::RateLimited>()
-                .and_then(|limited| limited.retry_at),
-            ..Self::new(provider.to_owned(), raw)
         }
     }
 
@@ -338,10 +324,9 @@ pub(crate) fn settle(
         // {} alone drops everything after the topmost context wrap.
         Err(e) => (
             Vec::new(),
-            vec![ProviderFetchError::from_error(
-                provider,
+            vec![ProviderFetchError::new(
+                provider.to_string(),
                 &format!("{e:#}"),
-                &e,
             )],
         ),
     }
@@ -452,7 +437,6 @@ pub(crate) fn apply_stale_fallback(
                 // of why these figures stopped moving. A cached payload can
                 // already carry an older reason; this round's is the true one.
                 payload.stale_reason = (!held).then(|| err.message.clone());
-                payload.credential.retry_at = err.retry_at;
                 if payload.credential.active.is_some() {
                     payload.credential.active = Some(err.active);
                 }

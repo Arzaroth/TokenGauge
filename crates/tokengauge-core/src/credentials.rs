@@ -24,6 +24,8 @@ use chrono::{DateTime, Utc};
 use inferfolio::credentials::verified_profile;
 
 use crate::doctor::DoctorCheck;
+use crate::holds::Holds;
+use crate::provider::RateLimited;
 use crate::{CredentialState, ProviderFetchError, ProviderPayload, TokenGaugeConfig};
 
 /// remuda's own refresh period: asking an inactive credential more often than
@@ -329,6 +331,17 @@ pub(crate) struct StoreReader {
     /// It replaces the fetch's weight on every payload a verified entry
     /// produces, carried ones included.
     pub weigh: Option<Weigh>,
+    /// For a provider whose 429s are waited out.
+    pub hold: Option<LiveHold>,
+}
+
+/// What a wait needs of the live login, which is only opened by its fetch.
+pub(crate) struct LiveHold {
+    /// The account signed in, when no store was there to read the login for.
+    pub account: fn() -> Option<String>,
+    /// The fetch's checks without the request: a login that cannot be used
+    /// says so, wait or not.
+    pub check: fn(DateTime<Utc>) -> Result<()>,
 }
 
 /// How a provider's store lines up with its live login.
@@ -441,6 +454,12 @@ pub(crate) fn fetch_provider(
         reader.tokens,
     );
     let matched = resolved.live.map(|i| &read.entries[i]);
+    let holds = reader
+        .hold
+        .as_ref()
+        .map(|_| Holds::read(&config.cache_file, now))
+        .unwrap_or_default();
+    let mut told = Vec::new();
 
     // The stored credentials are asked while the live login is, so a store of
     // several costs one request's time rather than two.
@@ -474,7 +493,7 @@ pub(crate) fn fetch_provider(
             continue;
         }
         let hold = matches!(state, Ok(None))
-            .then(|| held(provider, entry.account_digest().as_deref(), previous, now))
+            .then(|| holds.until(provider, entry.account_digest().as_deref()))
             .flatten();
         let stagger = Duration::from_millis(config.stagger_ms).saturating_mul(asks.len() as u32);
         let (text, fetch) = (entry.text.clone(), reader.fetch);
@@ -482,8 +501,8 @@ pub(crate) fn fetch_provider(
             slots.len(),
             i,
             std::thread::spawn(move || {
-                if let Some(limited) = hold {
-                    return Err(limited.into());
+                if let Some(until) = hold {
+                    return Err(RateLimited::held(crate::provider_label(provider), until).into());
                 }
                 if !stagger.is_zero() {
                     std::thread::sleep(stagger);
@@ -502,10 +521,20 @@ pub(crate) fn fetch_provider(
         },
         StoredCredential::account_digest,
     );
-    let asked = match held(provider, live_digest.as_deref(), previous, now) {
-        Some(limited) => Err(limited.into()),
-        None => live_fetch(),
+    // Kept off the payloads: an account named there is shared with the fleet.
+    let live_holder = live_digest.clone().or_else(|| {
+        (reader.hold.as_ref()?.account)()
+            .as_deref()
+            .map(inferfolio::usage::account_digest)
+    });
+    let asked = match (&reader.hold, holds.until(provider, live_holder.as_deref())) {
+        (Some(live), Some(until)) => (live.check)(now)
+            .and_then(|()| Err(RateLimited::held(crate::provider_label(provider), until).into())),
+        _ => live_fetch(),
     };
+    if let Err(e) = &asked {
+        told.extend(live_holder.zip(RateLimited::until(e)));
+    }
     let (mut payloads, mut errors) = crate::fetch::settle(provider, asked);
     // A live login that matches nothing may still be one of the stored
     // credentials read beside it. With no identity to rule that out, or an
@@ -536,11 +565,14 @@ pub(crate) fn fetch_provider(
         {
             Ok(payload) => slots[slot] = Some(stored(payload, entry, reader)),
             Err(e) => {
+                told.extend(entry.account_digest().zip(RateLimited::until(&e)));
                 // Named in the message itself: every frontend already draws an
                 // error as provider and message, and "Claude: 401" beside a
                 // healthy panel reads as the live login failing.
-                let mut error =
-                    ProviderFetchError::from_error(provider, &format!("{}: {e:#}", entry.name), &e);
+                let mut error = ProviderFetchError::new(
+                    provider.to_string(),
+                    &format!("{}: {e:#}", entry.name),
+                );
                 error.credential = Some(entry.name.clone());
                 error.account_digest = entry.account_digest();
                 errors.push(error);
@@ -548,6 +580,7 @@ pub(crate) fn fetch_provider(
         }
     }
     payloads.extend(slots.into_iter().flatten());
+    Holds::record(&config.cache_file, provider, &told);
     (payloads, errors)
 }
 
@@ -569,28 +602,6 @@ fn stored(
     payload.credential.label = entry.label.clone();
     payload.credential.account_digest = entry.account_digest();
     payload
-}
-
-/// The 429 an account is still waiting out, by the time its last payload says
-/// the provider gave. Told by the account and not the name or the slot, so a
-/// switch between two logins does not ask early.
-fn held(
-    provider: &str,
-    account_digest: Option<&str>,
-    previous: &[ProviderPayload],
-    now: DateTime<Utc>,
-) -> Option<crate::provider::RateLimited> {
-    let digest = account_digest?;
-    previous
-        .iter()
-        .filter(|p| {
-            p.provider.eq_ignore_ascii_case(provider)
-                && p.credential.account_digest.as_deref() == Some(digest)
-        })
-        .filter_map(|p| p.credential.retry_at)
-        .filter(|at| *at > now)
-        .max()
-        .map(|at| crate::provider::RateLimited::held(crate::provider_label(provider), at))
 }
 
 /// The last payload a stored credential produced, when it is still worth
@@ -1140,6 +1151,7 @@ pub(crate) mod tests {
         fetch: crate::claude::fetch_stored,
         check: crate::claude::check_stored,
         weigh: Some(crate::claude::stored_weight),
+        hold: None,
     };
 
     fn claude_creds(expires_ms: i64) -> String {
@@ -1260,6 +1272,7 @@ pub(crate) mod tests {
         fetch: fake_fetch,
         check: fake_check,
         weigh: Some(fake_weigh),
+        hold: None,
     };
 
     fn live_payload() -> Result<Vec<ProviderPayload>> {
@@ -1306,6 +1319,7 @@ pub(crate) mod tests {
         let mut config = TokenGaugeConfig::default();
         config.credentials.store = store.clone();
         config.timeout_secs = 1;
+        config.cache_file = store.join("tokengauge-usage.json");
         (store, config)
     }
 
@@ -1439,89 +1453,133 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&store);
     }
 
-    fn refused(name: &str, account: &str, retry_in: chrono::Duration) -> ProviderPayload {
-        let now = Utc::now();
-        let mut payload = ProviderPayload::live(
-            "claude",
-            "before",
-            crate::UsageSnapshot::at(now - chrono::Duration::hours(1)),
-        );
-        payload.credential.name = Some(name.into());
-        payload.credential.active = Some(false);
-        payload.credential.account_digest = Some(inferfolio::usage::account_digest(account));
-        payload.credential.retry_at = Some(now + retry_in);
-        payload
+    const HELD: StoreReader = StoreReader {
+        fetch: refuse_perso,
+        hold: Some(LiveHold {
+            account: || Some("u-solo".into()),
+            check: |_| Ok(()),
+        }),
+        ..FAKE
+    };
+
+    fn refused() -> anyhow::Error {
+        RateLimited::held("Claude", Utc::now() + chrono::Duration::minutes(10)).into()
+    }
+
+    fn refuse_perso(text: &str, timeout: Duration, now: DateTime<Utc>) -> Result<ProviderPayload> {
+        if tokens_of(text).access.as_deref() == Some("a-perso") {
+            return Err(refused());
+        }
+        fake_fetch(text, timeout, now)
+    }
+
+    fn live_not_due() -> Result<Vec<ProviderPayload>> {
+        panic!("the live login was asked during its wait")
+    }
+
+    fn message(errors: &[ProviderFetchError], name: Option<&str>) -> String {
+        errors
+            .iter()
+            .find(|e| e.credential.as_deref() == name)
+            .unwrap_or_else(|| panic!("no error for {name:?}"))
+            .message
+            .clone()
     }
 
     #[test]
     fn an_account_told_to_wait_is_not_asked_before_its_time() {
         let (store, config) = store_with_every_kind("hold");
-        let wait = chrono::Duration::minutes(10);
-        // `work` was a stored login when it was refused and is the live one now.
-        let previous = [
-            refused("work", "u-work", wait),
-            refused("perso", "u-perso", wait),
-        ];
-        let (mut payloads, mut errors) =
-            fetch_provider("claude", &FAKE, &config, &previous, || {
-                panic!("the live login was asked during its hold")
-            });
-        assert!(
-            !payloads
-                .iter()
-                .any(|p| matches!(p.credential.name.as_deref(), Some("work" | "perso")))
-        );
-        for (name, before) in [("work", &previous[0]), ("perso", &previous[1])] {
-            let error = errors
-                .iter()
-                .find(|e| e.credential.as_deref() == Some(name))
-                .unwrap();
-            assert_eq!(error.retry_at, before.credential.retry_at);
-            assert!(error.message.contains("Claude rate-limited"), "{error}");
-        }
+        let (_, errors) = fetch_provider("claude", &HELD, &config, &[], || Err(refused()));
+        assert!(message(&errors, Some("work")).contains("rate-limited"));
 
-        crate::fetch::apply_stale_fallback(&mut payloads, &mut errors, &previous[1..]);
-        let perso = named(&payloads, "perso");
-        assert_eq!(perso.source.as_deref(), Some("before"));
-        assert_eq!(
-            perso.credential.retry_at, previous[1].credential.retry_at,
-            "the hold was lost on the first refresh inside it"
-        );
-        let _ = std::fs::remove_dir_all(&store);
-    }
-
-    #[test]
-    fn a_hold_ends_on_time_and_belongs_to_its_account() {
-        let (store, config) = store_with_every_kind("hold-over");
-        for previous in [
-            refused("perso", "u-perso", chrono::Duration::seconds(-1)),
-            refused("perso", "u-someone-else", chrono::Duration::minutes(10)),
-        ] {
-            let (payloads, _) = fetch_provider("claude", &FAKE, &config, &[previous], live_payload);
-            let perso = named(&payloads, "perso");
-            assert_eq!(perso.source.as_deref(), Some("fetched"));
-            assert_eq!(perso.credential.retry_at, None);
-        }
-        let _ = std::fs::remove_dir_all(&store);
-    }
-
-    #[test]
-    fn an_expired_login_says_so_during_a_hold() {
-        fn expired(_: &str, _: DateTime<Utc>) -> Result<Option<CredentialState>> {
-            Ok(Some(CredentialState::Expired))
-        }
-        let reader = StoreReader {
-            check: expired,
-            ..FAKE
+        // No figures were ever cached, and the next refresh still waits.
+        let asked_anyway = StoreReader {
+            fetch: fake_fetch,
+            ..HELD
         };
+        let (payloads, errors) =
+            fetch_provider("claude", &asked_anyway, &config, &[], live_not_due);
+        for name in ["work", "perso"] {
+            assert!(message(&errors, Some(name)).contains("Claude rate-limited"));
+            assert!(
+                !payloads
+                    .iter()
+                    .any(|p| p.credential.name.as_deref() == Some(name))
+            );
+        }
+
+        let switched = StoreReader {
+            live: || live("a-perso", "r-perso", Some("u-perso")),
+            ..asked_anyway
+        };
+        let (_, errors) = fetch_provider("claude", &switched, &config, &[], live_not_due);
+        assert!(message(&errors, Some("perso")).contains("Claude rate-limited"));
+        let _ = std::fs::remove_dir_all(&store);
+    }
+
+    #[test]
+    fn a_login_that_cannot_be_used_says_so_and_keeps_its_wait() {
         let (store, config) = store_with_every_kind("hold-expired");
-        let previous = [refused("old", "u-old", chrono::Duration::minutes(10))];
-        let (payloads, _) = fetch_provider("claude", &reader, &config, &previous, live_payload);
+        let _ = fetch_provider("claude", &HELD, &config, &[], || Err(refused()));
+
+        let expired = StoreReader {
+            fetch: |_, _, now| {
+                let mut payload =
+                    ProviderPayload::live("claude", "store", crate::UsageSnapshot::at(now));
+                payload.credential.state = Some(CredentialState::Expired);
+                Ok(payload)
+            },
+            check: |_, _| Ok(Some(CredentialState::Expired)),
+            hold: Some(LiveHold {
+                account: || None,
+                check: |_| anyhow::bail!("Claude token expired - run `claude` to log in"),
+            }),
+            ..HELD
+        };
+        let (payloads, errors) = fetch_provider("claude", &expired, &config, &[], live_not_due);
+        assert!(message(&errors, Some("work")).contains("Claude token expired"));
         assert_eq!(
-            named(&payloads, "old").credential.state,
+            named(&payloads, "perso").credential.state,
             Some(CredentialState::Expired)
         );
+
+        let renewed = StoreReader {
+            fetch: fake_fetch,
+            ..HELD
+        };
+        let (_, errors) = fetch_provider("claude", &renewed, &config, &payloads, live_not_due);
+        for name in ["work", "perso"] {
+            assert!(message(&errors, Some(name)).contains("Claude rate-limited"));
+        }
         let _ = std::fs::remove_dir_all(&store);
+    }
+
+    #[test]
+    fn with_no_store_the_wait_is_the_signed_in_accounts() {
+        let dir = temp_store("hold-solo");
+        let config = TokenGaugeConfig {
+            credentials: crate::CredentialsConfig::off(),
+            cache_file: dir.join("tokengauge-usage.json"),
+            ..TokenGaugeConfig::default()
+        };
+        let _ = fetch_provider("claude", &HELD, &config, &[], || Err(refused()));
+        let (_, errors) = fetch_provider("claude", &HELD, &config, &[], live_not_due);
+        assert!(message(&errors, None).contains("Claude rate-limited"));
+        assert_eq!(errors[0].account_digest, None);
+
+        for account in [|| Some("u-other".to_string()), || None] {
+            let other = StoreReader {
+                hold: Some(LiveHold {
+                    account,
+                    check: |_| Ok(()),
+                }),
+                ..HELD
+            };
+            let (payloads, errors) = fetch_provider("claude", &other, &config, &[], live_payload);
+            assert!(errors.is_empty());
+            assert_eq!(payloads[0].credential.account_digest, None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

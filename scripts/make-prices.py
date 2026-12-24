@@ -245,8 +245,10 @@ def main():
     # (`moonshot/kimi-k2-thinking`, 2026-10). The last price this table
     # carried stands, as `PriceTable::or_vendored` keeps it at runtime.
     if OUT.exists():
+        listed = {name.rsplit("/", 1)[-1] for name in current}
         for name, entry in json.loads(OUT.read_text()).items():
-            current.setdefault(name, entry)
+            if name.rsplit("/", 1)[-1] not in listed:
+                current[name] = entry
         current = dict(sorted(current.items()))
 
     for provider in ("claude", "codex", "kimi", "grok", "glm"):

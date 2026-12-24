@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-24
+
 ### Added
 
 - Mistral: the Vibe allowance as 5-hour, weekly and monthly gauges, and the API

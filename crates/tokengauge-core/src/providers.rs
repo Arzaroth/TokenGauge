@@ -847,7 +847,7 @@ fn copilot_auth() -> AuthStatus {
 
 fn antigravity_auth() -> AuthStatus {
     match crate::antigravity::login() {
-        crate::antigravity::Login::Fresh(_) => AuthStatus {
+        crate::antigravity::Login::Fresh { .. } => AuthStatus {
             ok: true,
             detail: "agy sign-in".to_string(),
             hint: "",

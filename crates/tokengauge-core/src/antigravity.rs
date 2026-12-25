@@ -75,7 +75,10 @@ struct TokenBlock {
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Login {
-    Fresh(String),
+    Fresh {
+        token: String,
+        account: Option<String>,
+    },
     Lapsed,
     Absent,
 }
@@ -127,7 +130,10 @@ impl SignIn {
     fn state(&self, now: DateTime<Utc>) -> Login {
         match self.access() {
             Some(_) if self.lapsed(now) => Login::Lapsed,
-            Some(token) => Login::Fresh(token.to_string()),
+            Some(token) => Login::Fresh {
+                token: token.to_string(),
+                account: self.account(),
+            },
             None => Login::Absent,
         }
     }
@@ -233,7 +239,7 @@ fn fetch_stored_at(
     now: DateTime<Utc>,
 ) -> Result<ProviderPayload> {
     let sign_in = stored_sign_in(text)?;
-    if let Login::Fresh(token) = sign_in.state(now) {
+    if let Login::Fresh { token, .. } = sign_in.state(now) {
         return usage_for(
             base,
             &token,
@@ -580,19 +586,15 @@ fn post<T: DeserializeOwned>(
 
 pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
     static FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
-    let token = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now) {
-        Login::Fresh(token) => token,
+    let (token, account) = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now) {
+        Login::Fresh { token, account } => (token, account),
         Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
         Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
     };
     let hint = "run `agy` to sign in again";
-    Ok(vec![usage_for(
-        API_BASE,
-        &token,
-        timeout,
-        Utc::now(),
-        hint,
-    )?])
+    let mut payload = usage_for(API_BASE, &token, timeout, Utc::now(), hint)?;
+    payload.credential.account_digest = account.as_deref().map(inferfolio::usage::account_digest);
+    Ok(vec![payload])
 }
 
 fn usage_for(
@@ -618,6 +620,13 @@ fn usage_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fresh(token: &str) -> Login {
+        Login::Fresh {
+            token: token.into(),
+            account: None,
+        }
+    }
 
     fn found(stores: impl Iterator<Item = String>, now: DateTime<Utc>) -> Login {
         chosen(stores, now).map_or(Login::Absent, |sign_in| sign_in.state(now))
@@ -776,15 +785,9 @@ mod tests {
         let raw =
             |expiry: &str| format!(r#"{{"token":{{"access_token":"a","expiry":"{expiry}"}}}}"#);
         let state = |raw: &str| SignIn::parse(raw).map(|sign_in| sign_in.state(now));
-        assert_eq!(
-            state(&raw("2026-11-06T13:00:00Z")),
-            Some(Login::Fresh("a".into()))
-        );
+        assert_eq!(state(&raw("2026-11-06T13:00:00Z")), Some(fresh("a")));
         assert_eq!(state(&raw("2026-11-06T11:00:00Z")), Some(Login::Lapsed));
-        assert_eq!(
-            state(r#"{"access_token":"b"}"#),
-            Some(Login::Fresh("b".into()))
-        );
+        assert_eq!(state(r#"{"access_token":"b"}"#), Some(fresh("b")));
         assert_eq!(state(r#"{"token":{}}"#), None);
     }
 
@@ -800,7 +803,7 @@ mod tests {
         let read = |stores: Vec<String>| found(stores.into_iter(), now);
         assert_eq!(
             read(vec![raw("old", -60), "{}".into(), raw("new", 30)]),
-            Login::Fresh("new".into())
+            fresh("new")
         );
         assert_eq!(read(vec![raw("old", -60), "{}".into()]), Login::Lapsed);
         assert_eq!(read(vec!["{}".into()]), Login::Absent);
@@ -1003,14 +1006,11 @@ mod tests {
         assert_eq!(ask(Duration::ZERO, None), Login::Lapsed);
         assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Lapsed);
         assert_eq!(renewals.get(), 1, "the wait starts when the renewal fails");
-        assert_eq!(
-            ask(RENEWAL_RETRY + took, Some(60)),
-            Login::Fresh("a".into())
-        );
-        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(ask(RENEWAL_RETRY + took, Some(60)), fresh("a"));
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), fresh("a"));
         assert_eq!(renewals.get(), 2, "a live token is left alone");
         *store.borrow_mut() = raw_login(-1);
-        assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Fresh("a".into()));
+        assert_eq!(ask(RENEWAL_RETRY, Some(60)), fresh("a"));
         assert_eq!(renewals.get(), 3, "a success clears the wait");
         *store.borrow_mut() = "{}".into();
         assert_eq!(ask(RENEWAL_RETRY, Some(60)), Login::Absent);

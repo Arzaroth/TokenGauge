@@ -532,6 +532,20 @@ pub(crate) fn fetch_provider(
             .and_then(|()| Err(RateLimited::held(crate::provider_label(provider), until).into())),
         _ => live_fetch(),
     };
+    // A login switched since it was read above would file one account's
+    // figures under the other's name.
+    let asked = asked.and_then(|payloads| {
+        let other = |p: &ProviderPayload| {
+            let sent = p.credential.account_digest.as_ref();
+            sent.zip(live_digest.as_ref())
+                .is_some_and(|(sent, read)| sent != read)
+        };
+        anyhow::ensure!(
+            !payloads.iter().any(other),
+            "the login changed during the refresh"
+        );
+        Ok(payloads)
+    });
     if let Err(e) = &asked {
         told.extend(live_holder.zip(RateLimited::until(e)));
     }
@@ -1328,6 +1342,29 @@ pub(crate) mod tests {
             .iter()
             .find(|p| p.credential.name.as_deref() == Some(name))
             .unwrap_or_else(|| panic!("no payload for {name}"))
+    }
+
+    #[test]
+    fn figures_of_a_login_switched_to_meanwhile_are_not_filed_under_the_old_name() {
+        let (store, config) = store_with_every_kind("switched");
+        let fetch = |account: &str| {
+            let digest = inferfolio::usage::account_digest(account);
+            fetch_provider("claude", &FAKE, &config, &[], || {
+                let mut payloads = live_payload()?;
+                payloads[0].credential.account_digest = Some(digest);
+                Ok(payloads)
+            })
+        };
+        let (payloads, errors) = fetch("u-work");
+        assert_eq!(named(&payloads, "work").credential.active, Some(true));
+        assert!(errors.iter().all(|e| !e.active));
+
+        let (payloads, errors) = fetch("u-perso");
+        assert!(payloads.iter().all(|p| p.credential.active == Some(false)));
+        let live = errors.iter().find(|e| e.active).expect("the live error");
+        assert_eq!(live.credential.as_deref(), Some("work"));
+        assert!(live.message.contains("login changed"), "{}", live.message);
+        let _ = std::fs::remove_dir_all(store);
     }
 
     #[test]

@@ -169,6 +169,10 @@ alone.
 
 - A match makes the live payload that credential's; the stored copy is not
   fetched (the live source wins).
+- A live fetch can name the account it asked for (`account_digest` on its
+  payload; Antigravity does, since a renewal can take 20 seconds). When that is
+  not the account matched, the login was switched meanwhile: the figures are
+  dropped with an error, and the refresh after the switch asks again.
 - A live login matching nothing is its own group, marked active; it counts in
   the combined figure only with an identity and no unverified stored credential.
 - A credential file with no readable sidecar, or unparseable, is skipped. Two

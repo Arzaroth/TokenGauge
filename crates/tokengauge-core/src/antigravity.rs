@@ -191,7 +191,7 @@ impl AssistResponse {
     }
 
     fn plan_weight(&self) -> Option<f64> {
-        inferfolio::catalog::weight("antigravity", self.tier()?.id.as_deref()?.trim())
+        self.tier()?.weight()
     }
 
     /// The id arrives as a string or as `{id}`.
@@ -210,6 +210,10 @@ impl AssistResponse {
 }
 
 impl Tier {
+    fn weight(&self) -> Option<f64> {
+        inferfolio::catalog::weight("antigravity", self.id.as_deref()?.trim())
+    }
+
     fn label(&self) -> Option<String> {
         let name = self.name.as_deref().unwrap_or("").trim();
         let id = self.id.as_deref().unwrap_or("").trim();
@@ -417,22 +421,20 @@ fn user_agent() -> String {
 
 fn post<T: DeserializeOwned>(
     client: &reqwest::blocking::Client,
+    base: &str,
     token: &str,
     method: &str,
     body: &Value,
+    unauthorized_hint: &str,
 ) -> Result<T> {
     let response = client
-        .post(format!("{API_BASE}/v1internal:{method}"))
+        .post(format!("{base}/v1internal:{method}"))
         .bearer_auth(token)
         .header("user-agent", user_agent())
         .json(body)
         .send()
         .with_context(|| format!("Antigravity {method} request failed"))?;
-    check_status(
-        response.status(),
-        "Antigravity",
-        "run `agy` to sign in again",
-    )?;
+    check_status(response.status(), "Antigravity", unauthorized_hint)?;
     response
         .json()
         .with_context(|| format!("Antigravity returned an unreadable {method}"))
@@ -445,15 +447,34 @@ pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
         Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
         Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
     };
+    let hint = "run `agy` to sign in again";
+    Ok(vec![usage_for(
+        API_BASE,
+        &token,
+        timeout,
+        Utc::now(),
+        hint,
+    )?])
+}
+
+fn usage_for(
+    base: &str,
+    token: &str,
+    timeout: Duration,
+    now: DateTime<Utc>,
+    hint: &str,
+) -> Result<ProviderPayload> {
     let client = http_client(timeout)?;
-    let assist: AssistResponse = post(&client, &token, "loadCodeAssist", &json!({}))?;
+    let assist: AssistResponse = post(&client, base, token, "loadCodeAssist", &json!({}), hint)?;
     let summary: QuotaSummary = post(
         &client,
-        &token,
+        base,
+        token,
         "retrieveUserQuotaSummary",
         &assist.project_body(),
+        hint,
     )?;
-    Ok(vec![to_payload(&assist, summary, Utc::now())])
+    Ok(to_payload(&assist, summary, now))
 }
 
 #[cfg(test)]

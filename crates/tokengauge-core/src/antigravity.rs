@@ -4,7 +4,8 @@
 //! The sign-in is `agy`'s: in the Secret Service keyring where there is one,
 //! otherwise its `antigravity-oauth-token-unified` file, each also under its
 //! older name without `unified`. It is only read. `agy` owns renewing it, so a
-//! lapsed access token is renewed by running `agy usage`.
+//! lapsed access token is renewed by running `agy usage`. The logins remuda
+//! stores are read too, and are remuda's to renew.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -16,9 +17,11 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::credentials::{LiveLogin, LoginTokens};
 use crate::provider::check_status;
 use crate::{
-    ExtraRateWindow, ProviderPayload, UsageSnapshot, UsageWindow, http_client, pct_u8, slug,
+    CredentialState, ExtraRateWindow, ProviderPayload, UsageSnapshot, UsageWindow, http_client,
+    pct_u8, slug,
 };
 
 const API_BASE: &str = "https://daily-cloudcode-pa.googleapis.com";
@@ -60,11 +63,13 @@ struct SignIn {
     #[serde(flatten)]
     flat: TokenBlock,
     id_token_email: Option<String>,
+    tier_display_name: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
 struct TokenBlock {
     access_token: Option<String>,
+    refresh_token: Option<String>,
     expiry: Option<String>,
 }
 
@@ -103,6 +108,20 @@ impl SignIn {
     fn account(&self) -> Option<String> {
         let email = self.id_token_email.as_deref()?.trim();
         (!email.is_empty()).then(|| email.to_lowercase())
+    }
+
+    fn tokens(&self) -> LoginTokens {
+        LoginTokens {
+            access: self.access().map(str::to_string),
+            refresh: self.field(|block| &block.refresh_token).map(str::to_string),
+        }
+    }
+
+    fn tier(&self) -> Tier {
+        Tier {
+            name: None,
+            id: self.tier_display_name.clone(),
+        }
     }
 
     fn state(&self, now: DateTime<Utc>) -> Login {
@@ -170,6 +189,70 @@ fn sign_in() -> Option<SignIn> {
 
 pub(crate) fn login() -> Login {
     sign_in().map_or(Login::Absent, |sign_in| sign_in.state(Utc::now()))
+}
+
+fn live_from(sign_in: &SignIn) -> LiveLogin {
+    LiveLogin {
+        tokens: sign_in.tokens(),
+        account: sign_in.account(),
+    }
+}
+
+pub(crate) fn live_login() -> LiveLogin {
+    sign_in().as_ref().map(live_from).unwrap_or_default()
+}
+
+pub(crate) fn stored_tokens(text: &str) -> LoginTokens {
+    SignIn::parse(text)
+        .map(|sign_in| sign_in.tokens())
+        .unwrap_or_default()
+}
+
+fn stored_sign_in(text: &str) -> Result<SignIn> {
+    SignIn::parse(text).ok_or_else(|| anyhow!("the stored credential holds no token"))
+}
+
+pub(crate) fn check_stored(text: &str, now: DateTime<Utc>) -> Result<Option<CredentialState>> {
+    let lapsed = stored_sign_in(text)?.lapsed(now);
+    Ok(lapsed.then_some(CredentialState::Expired))
+}
+
+pub(crate) fn fetch_stored(
+    text: &str,
+    timeout: Duration,
+    now: DateTime<Utc>,
+) -> Result<ProviderPayload> {
+    fetch_stored_at(API_BASE, text, timeout, now)
+}
+
+fn fetch_stored_at(
+    base: &str,
+    text: &str,
+    timeout: Duration,
+    now: DateTime<Utc>,
+) -> Result<ProviderPayload> {
+    let sign_in = stored_sign_in(text)?;
+    if let Login::Fresh(token) = sign_in.state(now) {
+        return usage_for(
+            base,
+            &token,
+            timeout,
+            now,
+            "remuda refreshes stored credentials (`remuda refresh`)",
+        );
+    }
+    let tier = sign_in.tier();
+    let mut payload = ProviderPayload::live(
+        "antigravity",
+        "store",
+        UsageSnapshot {
+            login_method: tier.label(),
+            ..UsageSnapshot::at(now)
+        },
+    );
+    payload.credential.state = Some(CredentialState::Expired);
+    payload.credential.plan_weight = tier.weight();
+    Ok(payload)
 }
 
 /// `agy usage` renews its own token on the way to printing the quota. Without a
@@ -769,6 +852,129 @@ mod tests {
         std::fs::write(tmp.path().join("antigravity-unified-session"), "").unwrap();
         assert_eq!(stores(Some(&dir)), [ring, file, old_ring, old_file]);
         assert_eq!(stores(None), [ring, old_ring, file, old_file]);
+    }
+
+    #[test]
+    fn the_live_login_is_found_in_the_store_after_its_token_was_renewed() {
+        let store = crate::credentials::tests::temp_store("agy");
+        for name in ["perso", "work"] {
+            let account = format!("{name}@example.com");
+            crate::credentials::tests::put(&store, "antigravity", name, &saved(name, 30), &account);
+        }
+        let entries = crate::credentials::read_provider(&store, "antigravity").entries;
+        let mut live: Value = serde_json::from_str(&saved("work", 60)).unwrap();
+        live["token"]["access_token"] = json!("ya29.newer");
+        let matched = |live: &Value| {
+            let live = live_from(&SignIn::parse(&live.to_string()).unwrap());
+            crate::credentials::resolve(Some(&live), &entries, stored_tokens)
+        };
+        assert_eq!(matched(&live).live, Some(1));
+        assert_eq!(matched(&live).others, [0]);
+        live["token"]["refresh_token"] = json!("1//newer");
+        assert_eq!(matched(&live).live, Some(1), "by its address");
+        live["id_token_email"] = json!("else@example.com");
+        assert_eq!(matched(&live).live, None);
+        let _ = std::fs::remove_dir_all(store);
+    }
+
+    /// Answers `answers` in turn on the loopback, and returns what was asked.
+    fn mock(answers: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for (status, body) in answers {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let (mut head, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let lower = line.to_lowercase();
+                    if let Some(n) = lower.strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                }
+                let mut sent = vec![0; length];
+                reader.read_exact(&mut sent).unwrap();
+                asked.push(head + &String::from_utf8(sent).unwrap());
+                write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            asked
+        });
+        (base, served)
+    }
+
+    #[test]
+    fn a_stored_login_is_asked_with_its_own_token() {
+        let (base, served) = mock(vec![
+            (
+                200,
+                r#"{"paidTier":{"id":"g1-pro-tier"},"cloudaicompanionProject":"p-7"}"#,
+            ),
+            (
+                200,
+                r#"{"buckets":[{"window":"5h","remainingFraction":0.75,"resetTime":"2030-01-01T00:00:00Z"}]}"#,
+            ),
+        ]);
+        let text = saved("perso", 30);
+        let payload = fetch_stored_at(&base, &text, Duration::from_secs(5), Utc::now()).unwrap();
+        assert_eq!(payload.credential.state, None);
+        assert_eq!(payload.credential.plan_weight, Some(1.0));
+        let usage = payload.usage.unwrap();
+        assert_eq!(usage.login_method.as_deref(), Some("Pro"));
+        assert_eq!(usage.primary.unwrap().used_percent, Some(25));
+        let asked = served.join().unwrap();
+        assert!(asked[0].starts_with("POST /v1internal:loadCodeAssist "));
+        assert!(asked[1].contains(r#"{"project":"p-7"}"#), "{}", asked[1]);
+        for request in &asked {
+            assert!(request.contains("Bearer ya29.perso"), "{request}");
+            assert!(!request.contains("1//"), "the refresh token was sent");
+        }
+    }
+
+    #[test]
+    fn a_stored_login_google_refuses_is_remudas_to_refresh() {
+        let (base, served) = mock(vec![(401, "{}")]);
+        let text = saved("perso", 30);
+        let err = fetch_stored_at(&base, &text, Duration::from_secs(5), Utc::now()).unwrap_err();
+        served.join().unwrap();
+        let err = format!("{err:#}");
+        assert!(err.contains("remuda refresh"), "{err}");
+        assert!(!err.contains("ya29"), "{err}");
+    }
+
+    #[test]
+    fn a_lapsed_stored_login_is_not_asked_and_keeps_its_plan() {
+        let now = Utc::now();
+        let (lapsed, live) = (saved("perso", -5), saved("perso", 5));
+        let payload = fetch_stored_at("http://127.0.0.1:9", &lapsed, Duration::ZERO, now).unwrap();
+        assert_eq!(payload.credential.state, Some(CredentialState::Expired));
+        assert_eq!(payload.credential.plan_weight, Some(5.0));
+        assert_eq!(
+            payload.usage.unwrap().login_method.as_deref(),
+            Some("Ultra 5x")
+        );
+        assert_eq!(
+            check_stored(&lapsed, now).unwrap(),
+            Some(CredentialState::Expired)
+        );
+        assert_eq!(check_stored(&live, now).unwrap(), None);
+        for broken in ["{}", "not json"] {
+            let err = check_stored(broken, now).unwrap_err().to_string();
+            assert_eq!(err, "the stored credential holds no token");
+            assert_eq!(stored_tokens(broken), LoginTokens::default());
+        }
     }
 
     #[test]

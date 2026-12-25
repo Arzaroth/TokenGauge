@@ -583,6 +583,76 @@ fn a_lapsed_antigravity_login_runs_agy_usage_once() {
     );
 }
 
+/// Two agy logins in remuda's store: the one `agy` is signed in to is matched
+/// by its token and answers for the live login, the other for itself. Both have
+/// lapsed, so nothing is asked of a server.
+#[cfg(unix)]
+#[test]
+fn each_stored_antigravity_login_answers_under_its_own_name() {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    let machine = Machine::with(&[("antigravity", true)], None, "daily");
+    let store = machine.root.join("credentials");
+    let config = machine.root.join("config.toml");
+    let text = std::fs::read_to_string(&config).expect("the config");
+    let text = text.replace("store = \"\"", &format!("store = {store:?}"));
+    std::fs::write(&config, text).expect("the config");
+
+    let agy = machine.root.join(".gemini/antigravity-cli");
+    let dir = store.join("antigravity");
+    for dir in [&agy, &dir] {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .expect("a private directory");
+    }
+    let write = |path: PathBuf, text: &str| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .expect("a private file");
+        std::io::Write::write_all(&mut file, text.as_bytes()).expect("written");
+    };
+    for (name, tier) in [("perso", "g1-pro-tier"), ("work", "g1-ultra-tier")] {
+        let login = format!(
+            r#"{{"token":{{"access_token":"ya29.{name}","refresh_token":"1//{name}","expiry":"2026-01-01T00:00:00Z"}},"id_token_email":"{name}@example.com","tier_display_name":"{tier}"}}"#
+        );
+        write(dir.join(format!("{name}.json")), &login);
+        write(
+            dir.join(format!("{name}.meta.json")),
+            &format!(r#"{{"accountId":"{name}@example.com"}}"#),
+        );
+        if name == "work" {
+            write(agy.join("antigravity-oauth-token-unified"), &login);
+        }
+    }
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tokengauge"));
+    command
+        .env("PATH", machine.root.join("empty"))
+        .env_remove("AGY_DIR");
+    let (code, stdout, stderr) = machine.run_in(command, &["--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let cached = std::fs::read_to_string(machine.cache()).expect("the snapshot");
+    for text in [&stdout, &cached] {
+        for secret in ["ya29.", "1//", "@example.com"] {
+            assert!(!text.contains(secret), "{secret} left the store");
+        }
+    }
+    let cached: Value = serde_json::from_str(&cached).expect("json");
+    assert_eq!(cached["errors"][0]["credential"], "work");
+    assert_eq!(cached["errors"][0]["active"], true);
+    let payloads = cached["payloads"].as_array().expect("payloads");
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["credential"], "perso");
+    assert_eq!(payloads[0]["active"], false);
+    assert_eq!(payloads[0]["credentialState"], "expired");
+    assert_eq!(payloads[0]["planWeight"], 1);
+}
+
 /// A panel option is config work too, and lands in the options the settings
 /// panes read back; a value the key does not take is refused before any write.
 #[test]

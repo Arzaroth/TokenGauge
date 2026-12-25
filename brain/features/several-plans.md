@@ -61,7 +61,7 @@ here only names the plan its wire or credentials report by the catalog's id.
 | Kimi (`kimi.rs`, `membership.level`) | Plus | Plus 1, Pro 2, Max 5, Ultra 10; legacy `GOODS_VERSION_V1` none |
 | Grok (`grok.rs`, `subscription_tier_display`) | price per $10 | SuperGrok Lite 1, SuperGrok 3, SuperGrok Plus 10, SuperGrok Heavy 30. X tiers and Free have no weight. A bare `Plus` stays unweighted because the display name alone cannot identify SuperGrok Plus. |
 | opencode Go | | none (the tier is not on the wire) |
-| Antigravity (`antigravity.rs`, `loadCodeAssist` tier id) | Pro | `g1-pro-tier` 1, `g1-ultra-lite-tier` (Ultra 5x) 5, `g1-ultra-tier` (Ultra 20x) 20, since the I/O 2026 split on 2026-05-19; free none. Both Ultra plans send the name `Google AI Ultra`, so the id alone tells them apart. No remuda store yet, so the weight has no second credential to add up with |
+| Antigravity (`antigravity.rs`, `loadCodeAssist` tier id) | Pro | `g1-pro-tier` 1, `g1-ultra-lite-tier` (Ultra 5x) 5, `g1-ultra-tier` (Ultra 20x) 20, since the I/O 2026 split on 2026-05-19; free none. Both Ultra plans send the name `Google AI Ultra`, so the id alone tells them apart. A lapsed stored login is weighed by the id in its file, `tier_display_name` |
 
 The arithmetic (units of the largest plan, half-even rounding, pooled fill,
 split-bar widths) and the Team seat rule are `inferfolio::plans`, shared with

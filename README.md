@@ -647,7 +647,8 @@ remuda on its add-account sheet, where you pick the provider and sign in. A
 remuda older than `--add` opens on its main page instead.
 
 Every provider remuda keeps is read this way: Claude, Codex, Grok, Kimi,
-Cursor (cursor-agent's login), and the API keys of GLM and opencode Go. A
+Cursor (cursor-agent's login), Antigravity (`agy`'s login, with remuda 0.54.0 or
+later), and the API keys of GLM and opencode Go. A
 provider whose plans are not sold as multiples of one another has weights
 that are estimates: Grok's tiers are weighed by price, and an opencode Go key
 has none.

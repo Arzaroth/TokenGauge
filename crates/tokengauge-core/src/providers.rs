@@ -241,7 +241,15 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
         windows: ("Session", "Weekly", "Tertiary"),
         natively_read: false,
         fetch: |timeout, _| antigravity::fetch(timeout),
-        store: None,
+        store: Some(StoreReader {
+            live: antigravity::live_login,
+            live_is_cheap: false,
+            tokens: antigravity::stored_tokens,
+            fetch: antigravity::fetch_stored,
+            check: antigravity::check_stored,
+            weigh: None,
+            hold: None,
+        }),
         auth: antigravity_auth,
         enabled_in: |c| c.antigravity,
     },
@@ -839,7 +847,7 @@ fn copilot_auth() -> AuthStatus {
 
 fn antigravity_auth() -> AuthStatus {
     match crate::antigravity::login() {
-        crate::antigravity::Login::Fresh(_) => AuthStatus {
+        crate::antigravity::Login::Fresh { .. } => AuthStatus {
             ok: true,
             detail: "agy sign-in".to_string(),
             hint: "",

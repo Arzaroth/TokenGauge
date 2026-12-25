@@ -8,11 +8,11 @@
 
 **When** 2026-12-22
 
-**What** A fetch that finds agy's access token lapsed in every store runs `agy usage`, then reads the stores again. TokenGauge never reads the refresh token, calls the token endpoint or writes the store. A renewal that leaves the token lapsed is not tried again for 15 minutes in that process, counted from the failure. The output of agy is discarded, so a server it leaves running cannot hold up the fetch. No other provider's CLI is run to renew a login.
+**What** A fetch that finds agy's access token lapsed in every store runs `agy usage`, then reads the stores again. TokenGauge never sends the refresh token (it is read to match a stored login, [DEC-20261225-48295b](DEC-20261225-48295b-stored-agy-logins-are-read.md)), calls the token endpoint or writes the store. A renewal that leaves the token lapsed is not tried again for 15 minutes in that process, counted from the failure. The output of agy is discarded, so a server it leaves running cannot hold up the fetch. No other provider's CLI is run to renew a login.
 
 **Why** The access token lasts an hour and only agy renews it, so the figures were stale for anyone who did not keep agy open, and the message read as a daily sign-in although the login was good.
 
-**Where** `crates/tokengauge-core/src/antigravity.rs#renewed_login` `crates/tokengauge-core/src/antigravity.rs#run_agy_usage` `crates/tokengauge-core/src/antigravity.rs#first_fresh` `crates/tokengauge-core/src/fetch.rs#wait_with_timeout` `crates/tokengauge-core/src/providers.rs#antigravity_auth`
+**Where** `crates/tokengauge-core/src/antigravity.rs#renewed_login` `crates/tokengauge-core/src/antigravity.rs#run_agy_usage` `crates/tokengauge-core/src/antigravity.rs#chosen` `crates/tokengauge-core/src/fetch.rs#wait_with_timeout` `crates/tokengauge-core/src/providers.rs#antigravity_auth`
 
 **Tests** `crates/tokengauge-core/src/antigravity.rs#a_lapsed_login_is_renewed_and_a_failed_renewal_waits` `crates/tokengauge-core/src/antigravity.rs#a_live_token_is_found_behind_a_lapsed_or_unreadable_store` `crates/tokengauge-waybar/tests/e2e.rs#a_lapsed_antigravity_login_runs_agy_usage_once`
 

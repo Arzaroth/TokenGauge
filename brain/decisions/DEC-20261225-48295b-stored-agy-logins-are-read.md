@@ -8,7 +8,7 @@
 
 **When** 2026-12-25
 
-**What** Antigravity has a `StoreReader`, so each login under `<store>/antigravity/` is asked for its own usage with its own token. The live login is matched by refresh token, then access token, then the Google address in lower case. The refresh token is read for that comparison only and is never sent; this replaces the clause of DEC-20261222-c255d4 that it is never read. The first login found in the order `agy` reads its stores is the live one, and a unified store whose marker file is missing comes after those that have theirs. When it has lapsed, a live token from a later store is used only if it does not name another account.
+**What** Antigravity has a `StoreReader`, so each login under `<store>/antigravity/` is asked for its own usage with its own token. The live login is matched by refresh token, then access token, then the Google address in lower case. The refresh token is read for that comparison only and is never sent; this replaces the clause of DEC-20261222-c255d4 that it is never read. The first login found in the order `agy` reads its stores is the live one, and a unified store whose marker file is missing comes last, after the older stores, because `agy` ignores it. When it has lapsed, a live token from a later store is used only if it does not name another account.
 
 **Why** remuda keeps several `agy` logins and compares them by TokenGauge's figures. The earlier rule took any live token from any store, which was safe with one account. With two it could report one account's usage while `agy` was signed in to the other, and remuda would switch on the wrong figures.
 

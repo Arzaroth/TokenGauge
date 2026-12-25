@@ -156,22 +156,23 @@ enum Store {
 }
 
 /// Every place a login can be. `agy` ignores a unified store whose marker file
-/// is missing, so those that have theirs come first.
+/// is missing, so those that have theirs come first and the others last.
 fn stores(dir: Option<&Path>) -> Vec<Store> {
     let keyring = KEYRING_USERS.map(Store::Keyring);
     let files = SIGN_IN_FILES.map(Store::File);
     let mut all: Vec<Store> = keyring.into_iter().chain(files).collect();
     all.sort_by_key(|store| {
-        let marker = match store {
-            Store::Keyring("antigravity-unified") => dir
-                .and_then(Path::parent)
-                .map(|gemini| gemini.join("antigravity-unified-session")),
-            Store::File("antigravity-oauth-token-unified") => {
-                dir.map(|dir| dir.join("antigravity-oauth-token-unified-session"))
+        let (dir, marker) = match store {
+            Store::Keyring("antigravity-unified") => {
+                (dir.and_then(Path::parent), "antigravity-unified-session")
             }
-            _ => None,
+            Store::File("antigravity-oauth-token-unified") => {
+                (dir, "antigravity-oauth-token-unified-session")
+            }
+            _ => return 1,
         };
-        !marker.is_some_and(|marker| marker.exists())
+        let marked = dir.is_some_and(|dir| dir.join(marker).exists());
+        if marked { 0 } else { 2 }
     });
     all
 }
@@ -846,12 +847,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let [ring, old_ring] = KEYRING_USERS.map(Store::Keyring);
         let [file, old_file] = SIGN_IN_FILES.map(Store::File);
-        assert_eq!(stores(Some(&dir)), [ring, old_ring, file, old_file]);
+        assert_eq!(stores(Some(&dir)), [old_ring, old_file, ring, file]);
         std::fs::write(dir.join("antigravity-oauth-token-unified-session"), "").unwrap();
-        assert_eq!(stores(Some(&dir)), [file, ring, old_ring, old_file]);
+        assert_eq!(stores(Some(&dir)), [file, old_ring, old_file, ring]);
         std::fs::write(tmp.path().join("antigravity-unified-session"), "").unwrap();
         assert_eq!(stores(Some(&dir)), [ring, file, old_ring, old_file]);
-        assert_eq!(stores(None), [ring, old_ring, file, old_file]);
+        assert_eq!(stores(None), [old_ring, old_file, ring, file]);
     }
 
     #[test]

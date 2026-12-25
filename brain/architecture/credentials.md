@@ -37,9 +37,9 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
 - Antigravity's token is renewed by its owner: a fetch that finds it lapsed runs
   `agy usage` and reads the store again (`renewed_login`,
   [DEC-20261222-c255d4](../decisions/DEC-20261222-c255d4-agy-renews-its-own-token.md)).
-  The login read is the one `agy` uses: the unified keyring item, then the older
-  one, then the files, with a unified store whose marker file is missing put
-  after those that have theirs (`stores`). When that login has lapsed, a live
+  The login read is the one `agy` uses: the unified keyring item, the unified
+  file, then the older item and file. A unified store whose marker file is
+  missing comes last, since `agy` ignores it (`stores`). When that login has lapsed, a live
   token from a later store counts only if it names no other account (`chosen`,
   [DEC-20261225-48295b](../decisions/DEC-20261225-48295b-stored-agy-logins-are-read.md)).
 

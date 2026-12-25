@@ -5,7 +5,7 @@
 //! otherwise its `antigravity-oauth-token-unified` file, each also under its
 //! older name without `unified`. It is only read. `agy` owns renewing it, so a
 //! lapsed access token is renewed by running `agy usage`.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -57,11 +57,12 @@ fn keyring_sign_in(_user: &str) -> Option<String> {
 #[derive(Deserialize)]
 struct SignIn {
     token: Option<TokenBlock>,
-    access_token: Option<String>,
-    expiry: Option<String>,
+    #[serde(flatten)]
+    flat: TokenBlock,
+    id_token_email: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct TokenBlock {
     access_token: Option<String>,
     expiry: Option<String>,
@@ -74,48 +75,101 @@ pub(crate) enum Login {
     Absent,
 }
 
-fn parse_login(raw: &str, now: DateTime<Utc>) -> Option<Login> {
-    let sign_in: SignIn = serde_json::from_str(raw).ok()?;
-    let (nested_token, nested_expiry) = sign_in
-        .token
-        .map(|block| (block.access_token, block.expiry))
-        .unwrap_or_default();
-    let token = nested_token
-        .or(sign_in.access_token)
-        .filter(|t| !t.is_empty())?;
-    let lapsed = nested_expiry
-        .or(sign_in.expiry)
-        .and_then(|iso| DateTime::parse_from_rfc3339(&iso).ok())
-        .is_some_and(|expiry| expiry <= now);
-    Some(if lapsed {
-        Login::Lapsed
-    } else {
-        Login::Fresh(token)
-    })
+impl SignIn {
+    /// `None` when it holds no access token.
+    fn parse(raw: &str) -> Option<Self> {
+        let sign_in: SignIn = serde_json::from_str(raw).ok()?;
+        sign_in.access().is_some().then_some(sign_in)
+    }
+
+    fn field(&self, of: impl Fn(&TokenBlock) -> &Option<String>) -> Option<&str> {
+        let nested = self.token.as_ref().and_then(|block| of(block).as_deref());
+        nested
+            .or(of(&self.flat).as_deref())
+            .filter(|v| !v.is_empty())
+    }
+
+    fn access(&self) -> Option<&str> {
+        self.field(|block| &block.access_token)
+    }
+
+    fn lapsed(&self, now: DateTime<Utc>) -> bool {
+        self.field(|block| &block.expiry)
+            .and_then(|iso| DateTime::parse_from_rfc3339(iso).ok())
+            .is_some_and(|expiry| expiry <= now)
+    }
+
+    /// The Google address in lower case, which is what remuda files it under.
+    fn account(&self) -> Option<String> {
+        let email = self.id_token_email.as_deref()?.trim();
+        (!email.is_empty()).then(|| email.to_lowercase())
+    }
+
+    fn state(&self, now: DateTime<Utc>) -> Login {
+        match self.access() {
+            Some(_) if self.lapsed(now) => Login::Lapsed,
+            Some(token) => Login::Fresh(token.to_string()),
+            None => Login::Absent,
+        }
+    }
 }
 
-/// `agy` writes the keyring or the file depending on the session (a login over
-/// SSH gets the file), so either can hold a lapsed token beside a live one.
-fn first_fresh(stores: impl Iterator<Item = String>, now: DateTime<Utc>) -> Login {
-    let mut found = Login::Absent;
-    for login in stores.filter_map(|raw| parse_login(&raw, now)) {
-        if matches!(login, Login::Fresh(_)) {
-            return login;
-        }
-        found = login;
+/// The login `agy` uses, out of `stores` in the order it reads them. A later
+/// store can hold a live token beside a lapsed one (a login over SSH gets the
+/// file), and stands in for it unless it names another account.
+fn chosen(stores: impl Iterator<Item = String>, now: DateTime<Utc>) -> Option<SignIn> {
+    let mut logins = stores.filter_map(|raw| SignIn::parse(&raw));
+    let first = logins.next()?;
+    if !first.lapsed(now) {
+        return Some(first);
     }
-    found
+    let account = first.account();
+    let other = |login: &SignIn| matches!((&account, login.account()), (Some(first), Some(this)) if *first != this);
+    logins
+        .find(|login| !login.lapsed(now) && !other(login))
+        .or(Some(first))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Store {
+    Keyring(&'static str),
+    File(&'static str),
+}
+
+/// Every place a login can be. `agy` ignores a unified store whose marker file
+/// is missing, so those that have theirs come first.
+fn stores(dir: Option<&Path>) -> Vec<Store> {
+    let keyring = KEYRING_USERS.map(Store::Keyring);
+    let files = SIGN_IN_FILES.map(Store::File);
+    let mut all: Vec<Store> = keyring.into_iter().chain(files).collect();
+    all.sort_by_key(|store| {
+        let marker = match store {
+            Store::Keyring("antigravity-unified") => dir
+                .and_then(Path::parent)
+                .map(|gemini| gemini.join("antigravity-unified-session")),
+            Store::File("antigravity-oauth-token-unified") => {
+                dir.map(|dir| dir.join("antigravity-oauth-token-unified-session"))
+            }
+            _ => None,
+        };
+        !marker.is_some_and(|marker| marker.exists())
+    });
+    all
+}
+
+fn sign_in() -> Option<SignIn> {
+    let dir = sign_in_dir();
+    let held = stores(dir.as_deref())
+        .into_iter()
+        .filter_map(|store| match store {
+            Store::Keyring(user) => keyring_sign_in(user),
+            Store::File(name) => std::fs::read_to_string(dir.as_ref()?.join(name)).ok(),
+        });
+    chosen(held, Utc::now())
 }
 
 pub(crate) fn login() -> Login {
-    let dir = sign_in_dir();
-    let files = SIGN_IN_FILES
-        .iter()
-        .filter_map(|name| std::fs::read_to_string(dir.as_ref()?.join(name)).ok());
-    let keyring = KEYRING_USERS
-        .iter()
-        .filter_map(|user| keyring_sign_in(user));
-    first_fresh(keyring.chain(files), Utc::now())
+    sign_in().map_or(Login::Absent, |sign_in| sign_in.state(Utc::now()))
 }
 
 /// `agy usage` renews its own token on the way to printing the quota. Without a
@@ -481,6 +535,10 @@ fn usage_for(
 mod tests {
     use super::*;
 
+    fn found(stores: impl Iterator<Item = String>, now: DateTime<Utc>) -> Login {
+        chosen(stores, now).map_or(Login::Absent, |sign_in| sign_in.state(now))
+    }
+
     const ASSIST: &str = r#"{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Ultra"},
             "cloudaicompanionProject":{"id":"p-1"}}"#;
 
@@ -633,19 +691,17 @@ mod tests {
             .with_timezone(&Utc);
         let raw =
             |expiry: &str| format!(r#"{{"token":{{"access_token":"a","expiry":"{expiry}"}}}}"#);
+        let state = |raw: &str| SignIn::parse(raw).map(|sign_in| sign_in.state(now));
         assert_eq!(
-            parse_login(&raw("2026-11-06T13:00:00Z"), now),
+            state(&raw("2026-11-06T13:00:00Z")),
             Some(Login::Fresh("a".into()))
         );
+        assert_eq!(state(&raw("2026-11-06T11:00:00Z")), Some(Login::Lapsed));
         assert_eq!(
-            parse_login(&raw("2026-11-06T11:00:00Z"), now),
-            Some(Login::Lapsed)
-        );
-        assert_eq!(
-            parse_login(r#"{"access_token":"b"}"#, now),
+            state(r#"{"access_token":"b"}"#),
             Some(Login::Fresh("b".into()))
         );
-        assert_eq!(parse_login(r#"{"token":{}}"#, now), None);
+        assert_eq!(state(r#"{"token":{}}"#), None);
     }
 
     #[test]
@@ -657,13 +713,62 @@ mod tests {
                 r#"{{"token":{{"access_token":"{token}","expiry":"{expiry}"}},"unified":true}}"#
             )
         };
-        let read = |stores: Vec<String>| first_fresh(stores.into_iter(), now);
+        let read = |stores: Vec<String>| found(stores.into_iter(), now);
         assert_eq!(
             read(vec![raw("old", -60), "{}".into(), raw("new", 30)]),
             Login::Fresh("new".into())
         );
         assert_eq!(read(vec![raw("old", -60), "{}".into()]), Login::Lapsed);
         assert_eq!(read(vec!["{}".into()]), Login::Absent);
+    }
+
+    /// As `agy` 1.6.2 saves one and remuda stores it.
+    fn saved(name: &str, minutes: i64) -> String {
+        let expiry = (Utc::now() + chrono::Duration::minutes(minutes)).to_rfc3339();
+        json!({
+            "token": {
+                "access_token": format!("ya29.{name}"),
+                "token_type": "Bearer",
+                "refresh_token": format!("1//{name}"),
+                "expiry": expiry,
+            },
+            "auth_method": "consumer",
+            "unified": true,
+            "id_token_email": format!("{name}@Example.com"),
+            "tier_display_name": "g1-ultra-lite-tier",
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn another_accounts_live_token_never_stands_in_for_a_lapsed_login() {
+        let pick = |stores: Vec<String>| chosen(stores.into_iter(), Utc::now()).unwrap();
+        let login = pick(vec![saved("Work", -5), saved("perso", 30)]);
+        assert_eq!(login.account().as_deref(), Some("work@example.com"));
+        assert_eq!(login.state(Utc::now()), Login::Lapsed);
+        let login = pick(vec![
+            saved("Work", -5),
+            saved("perso", 30),
+            saved("work", 30),
+        ]);
+        assert_eq!(login.access(), Some("ya29.work"));
+        let login = pick(vec![saved("work", 5), saved("perso", 30)]);
+        assert_eq!(login.access(), Some("ya29.work"));
+    }
+
+    #[test]
+    fn a_store_agy_trusts_is_read_before_one_it_ignores() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("antigravity-cli");
+        std::fs::create_dir_all(&dir).unwrap();
+        let [ring, old_ring] = KEYRING_USERS.map(Store::Keyring);
+        let [file, old_file] = SIGN_IN_FILES.map(Store::File);
+        assert_eq!(stores(Some(&dir)), [ring, old_ring, file, old_file]);
+        std::fs::write(dir.join("antigravity-oauth-token-unified-session"), "").unwrap();
+        assert_eq!(stores(Some(&dir)), [file, ring, old_ring, old_file]);
+        std::fs::write(tmp.path().join("antigravity-unified-session"), "").unwrap();
+        assert_eq!(stores(Some(&dir)), [ring, file, old_ring, old_file]);
+        assert_eq!(stores(None), [ring, old_ring, file, old_file]);
     }
 
     #[test]
@@ -676,7 +781,7 @@ mod tests {
         let ask = |after: Duration, renewed: Option<i64>| {
             let clock = std::cell::Cell::new(start + after);
             renewed_login(
-                || first_fresh(std::iter::once(store.borrow().clone()), Utc::now()),
+                || found(std::iter::once(store.borrow().clone()), Utc::now()),
                 || {
                     renewals.set(renewals.get() + 1);
                     clock.set(clock.get() + took);

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity: with two Google accounts signed in to different `agy` stores, the
+  figures are those of the account `agy` uses. The other account's could show
+  once the first one's token had lapsed.
+
 ## [0.69.1] - 2026-12-25
 
 ### Fixed

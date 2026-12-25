@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-25
+
 ### Fixed
 
 - Grok 4.7 Fast (`grok-4.7-build-fast`) has a cost. Its tokens were counted at

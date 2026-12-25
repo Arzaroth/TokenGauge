@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Antigravity: every `agy` login remuda stores gets its own limits in the panel,
+  the active one first, and their plans add up. It needs remuda 0.54.0 or later.
+
 ### Fixed
 
 - Antigravity: with two Google accounts signed in to different `agy` stores, the

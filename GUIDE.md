@@ -294,7 +294,7 @@ test reads a real keychain.
 [remuda](https://github.com/Arzaroth/remuda), which keeps every captured login
 under `[credentials] store` and reads TokenGauge's snapshot back.
 `credentials.rs` reads the store; `providers.rs` gives every provider remuda
-stores a `StoreReader` (Antigravity and Muse have none, because remuda stores neither); `fetch_all_providers`
+stores a `StoreReader` (Mistral and Muse have none, because remuda stores neither); `fetch_all_providers`
 asks the live login as before and every
 other stored credential beside it, tagging each payload with `credential`,
 `active`, `credentialState`, `credentialLabel` and `planWeight`.

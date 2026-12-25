@@ -8,7 +8,7 @@
 
 **When** 2026-12-22
 
-**What** A fetch that finds agy's access token lapsed in every store runs `agy usage`, then reads the stores again. TokenGauge never reads the refresh token, calls the token endpoint or writes the store. A renewal that leaves the token lapsed is not tried again for 15 minutes in that process, counted from the failure. The output of agy is discarded, so a server it leaves running cannot hold up the fetch. No other provider's CLI is run to renew a login.
+**What** A fetch that finds agy's access token lapsed in every store runs `agy usage`, then reads the stores again. TokenGauge never sends the refresh token (it is read to match a stored login, [DEC-20261225-48295b](DEC-20261225-48295b-stored-agy-logins-are-read.md)), calls the token endpoint or writes the store. A renewal that leaves the token lapsed is not tried again for 15 minutes in that process, counted from the failure. The output of agy is discarded, so a server it leaves running cannot hold up the fetch. No other provider's CLI is run to renew a login.
 
 **Why** The access token lasts an hour and only agy renews it, so the figures were stale for anyone who did not keep agy open, and the message read as a daily sign-in although the login was good.
 

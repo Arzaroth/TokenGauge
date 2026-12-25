@@ -37,6 +37,11 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
 - Antigravity's token is renewed by its owner: a fetch that finds it lapsed runs
   `agy usage` and reads the store again (`renewed_login`,
   [DEC-20261222-c255d4](../decisions/DEC-20261222-c255d4-agy-renews-its-own-token.md)).
+  The login read is the one `agy` uses: the unified keyring item, then the older
+  one, then the files, with a unified store whose marker file is missing put
+  after those that have theirs (`stores`). When that login has lapsed, a live
+  token from a later store counts only if it names no other account (`chosen`,
+  [DEC-20261225-48295b](../decisions/DEC-20261225-48295b-stored-agy-logins-are-read.md)).
 
 ## Live Codex usage rejections
 
@@ -106,7 +111,8 @@ expiry rules still use the access token. See
   directory is no store; a leading `~` is home.
 - Layout: `<store>/<provider>/<name>.json`, one file per credential, in the shape
   of the CLI's own file (`.credentials.json` for Claude, `auth.json` for Codex,
-  Grok and cursor-agent, `credentials/kimi-code.json` for Kimi), so the existing
+  Grok and cursor-agent, `credentials/kimi-code.json` for Kimi, the token file for
+  Antigravity), so the existing
   parsers read it. GLM, opencode Go, DeepSeek and Copilot hold `{"key": "..."}`;
   MiniMax adds `region` (`global` or `cn`, the host its key answers on; absent
   reads as global), and OpenRouter an optional `management` key that adds the
@@ -121,6 +127,7 @@ expiry rules still use the access token. See
   remuda wrote before it keyed on the organization; Codex the
   seat, `chatgpt_account_user_id`, not the workspace `tokens.account_id`; Grok the
   token `sub`; Kimi the `user_id` from `/me`; Cursor the id after `|` in `sub`;
+  Antigravity the Google address, `id_token_email`, in lower case;
   an API key `key-` + first 16 hex of its SHA-256, computed by
   `inferfolio::accounts::api_key`), `email`, `capturedAt`, optional `label`, Claude's
   `oauthAccount` (TokenGauge reads only its `seatTier` and
@@ -156,7 +163,8 @@ describes the token actually sent: Claude's `oauthAccount.accountUuid` and
 `organizationUuid` in `.claude.json`, derived as the sidecar's is (which sits beside
 `~/.claude`, or in `$CLAUDE_CONFIG_DIR`) only for a token from the file or the OS
 store, never for the env override; Codex's seat claim only on a ChatGPT sign-in,
-never a PAT's workspace. Kimi has no offline identity, so it matches by tokens
+never a PAT's workspace; Antigravity's address comes from the same record as
+the token. Kimi has no offline identity, so it matches by tokens
 alone.
 
 - A match makes the live payload that credential's; the stored copy is not
@@ -208,8 +216,8 @@ Each `payloads[]` entry gains:
 
 - `credential` - the store `<name>`. Absent with no store, store off or empty,
   and for a live login matching nothing.
-- `active` - on every `claude` and `codex` payload: `true` for the live login's
-  fetch, `false` for a stored credential's. Absent for other providers.
+- `active` - on every payload of a provider remuda stores: `true` for the live
+  login's fetch, `false` for a stored credential's. Absent for the others.
 - `credentialState` - absent when usage was fetched; `"expired"`,
   `"unverified"` or `"no_plan"` when no request was made (no windows, `error` null). An unknown
   value is a state a reader cannot draw, not a failure.
@@ -278,6 +286,6 @@ test config turns the store off (`CredentialsConfig::off()`, or
 - [Codex usage requests](../../crates/tokengauge-core/src/codex.rs) (`fetch_live`, `usage_for`), [evidence publication](../../crates/tokengauge-core/src/codex/rejection.rs) (`Observation`) and [loopback and filesystem tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
 - [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, `an_inactive_credential_is_carried_until_it_is_due`, store walk, permission checks)
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META[].store`, `provider_auth_status`)
-- `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot}.rs` (live login, stored fetch, `plan_weight`)
+- `crates/tokengauge-core/src/{claude,codex,grok,kimi,cursor,glm,opencode,deepseek,minimax,openrouter,copilot,antigravity}.rs` (live login, stored fetch, `plan_weight`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs), [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs), [`crates/tokengauge-core/src/payload.rs`](../../crates/tokengauge-core/src/payload.rs)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`CacheMeta.credentials`), [`crates/tokengauge-core/src/doctor.rs`](../../crates/tokengauge-core/src/doctor.rs)

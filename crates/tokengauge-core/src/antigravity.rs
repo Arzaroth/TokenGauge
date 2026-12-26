@@ -491,6 +491,13 @@ fn extra_title(group: &str, bucket: &Bucket) -> (String, Option<u32>) {
     }
 }
 
+/// Orders buckets of a row by usage, then by reset, where none comes first.
+fn spent(window: &UsageWindow) -> (Option<u8>, Option<DateTime<Utc>>) {
+    let reset = window.resets_at.as_deref();
+    let reset = reset.and_then(|raw| DateTime::parse_from_rfc3339(raw).ok());
+    (window.used_percent, reset.map(|at| at.to_utc()))
+}
+
 fn is_gemini(group: &Group) -> bool {
     group
         .display_name
@@ -541,7 +548,7 @@ fn to_payload(
                 continue;
             };
             match extras.iter_mut().find(|(seen, _)| *seen == title) {
-                Some((_, kept)) if window.used_percent > kept.used_percent => *kept = window,
+                Some((_, kept)) if spent(&window) > spent(kept) => *kept = window,
                 Some(_) => {}
                 None => extras.push((title, window)),
             }

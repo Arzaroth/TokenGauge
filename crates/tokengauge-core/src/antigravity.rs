@@ -752,6 +752,48 @@ mod tests {
         assert_eq!(titles, ["Claude/GPT Weekly", "Claude/GPT Session"]);
     }
 
+    #[test]
+    fn models_listed_without_a_window_make_one_row_per_family() {
+        let usage = usage(
+            r#"{"groups":[{"displayName":"All Models","buckets":[
+                {"bucketId":"gemini-3.1-pro-high","displayName":"Gemini 3.1 Pro (High)","remainingFraction":1},
+                {"bucketId":"gemini-3.8-flash-low","displayName":"Gemini 3.8 Flash (Low)","remainingFraction":0.4,"resetTime":"2026-12-27T00:00:00Z"},
+                {"bucketId":"gemini-3.8-flash-high","displayName":"Gemini 3.8 Flash (High)","remainingFraction":0.9},
+                {"bucketId":"claude-opus-5-5-max","displayName":"Claude Opus 5.5 (Max)","remainingFraction":1},
+                {"bucketId":"claude-sonnet-5-5-low","displayName":"Claude Sonnet 5.5 (Low)","remainingFraction":1},
+                {"bucketId":"tab-complete","remainingFraction":1}]}]}"#,
+        );
+        assert!(usage.primary.is_none() && usage.secondary.is_none());
+        let rows: Vec<_> = usage
+            .extra_rate_windows
+            .iter()
+            .map(|row| {
+                let window = row.window.as_ref().unwrap();
+                (
+                    row.id.as_deref().unwrap(),
+                    row.title.as_deref().unwrap(),
+                    window.used_percent,
+                    window.resets_at.as_deref(),
+                    window.window_minutes,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "antigravity-gemini",
+                    "Gemini",
+                    Some(60),
+                    Some("2026-12-27T00:00:00Z"),
+                    None
+                ),
+                ("antigravity-claude-gpt", "Claude/GPT", Some(0), None, None),
+                ("antigravity-all-models", "All Models", Some(0), None, None),
+            ]
+        );
+    }
+
     /// A bucket that has not started reports its reset as the epoch.
     #[test]
     fn an_epoch_reset_is_no_reset() {

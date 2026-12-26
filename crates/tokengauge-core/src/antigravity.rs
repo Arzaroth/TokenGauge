@@ -801,6 +801,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn equally_spent_models_keep_the_later_reset_in_any_order() {
+        let pro = r#"{"bucketId":"gemini-3.1-pro-high","remainingFraction":0.4}"#;
+        let flash = r#"{"bucketId":"gemini-3.8-flash-low","remainingFraction":0.4,"resetTime":"2026-12-27T00:00:00Z"}"#;
+        let later = r#"{"bucketId":"gemini-4-neon-low","remainingFraction":0.4,"resetTime":"2026-12-30T00:00:00Z"}"#;
+        for (buckets, reset) in [
+            ([pro, flash], "2026-12-27T00:00:00Z"),
+            ([flash, pro], "2026-12-27T00:00:00Z"),
+            ([flash, later], "2026-12-30T00:00:00Z"),
+            ([later, flash], "2026-12-30T00:00:00Z"),
+        ] {
+            let usage = usage(&format!(
+                r#"{{"groups":[{{"displayName":"All Models","buckets":[{}]}}]}}"#,
+                buckets.join(",")
+            ));
+            assert_eq!(usage.extra_rate_windows.len(), 1);
+            let window = usage.extra_rate_windows[0].window.as_ref().unwrap();
+            assert_eq!(window.used_percent, Some(60));
+            assert_eq!(window.resets_at.as_deref(), Some(reset), "{buckets:?}");
+        }
+    }
+
     /// A bucket that has not started reports its reset as the epoch.
     #[test]
     fn an_epoch_reset_is_no_reset() {

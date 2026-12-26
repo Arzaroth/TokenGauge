@@ -144,9 +144,10 @@ its title, which is what makes that safe.
 
 ## Planned countdowns
 
-Overview keeps the formatted reset labels on rows with plans so the
-[planned and pending indicators](../features/pace.md#planned-resets)
-survive the compact countdown. The panel wire shape stays the same.
+Each reset instant carries its window's [forecast status](../features/pace.md#planned-resets).
+Overview shows planned and pending labels in both the compact countdown
+and tooltip, even without a stored login. Other windows keep their
+ordinary countdown. The panel wire shape stays the same.
 
 ## Sources
 

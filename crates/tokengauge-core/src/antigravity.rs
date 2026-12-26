@@ -450,12 +450,12 @@ impl Bucket {
         })
     }
 
-    fn to_window(&self, minutes: u32) -> Option<UsageWindow> {
+    fn to_window(&self, minutes: Option<u32>) -> Option<UsageWindow> {
         Some(UsageWindow {
             used_percent: Some(self.used_percent()?),
             reset_description: None,
             resets_at: self.reset().map(str::to_string),
-            window_minutes: Some(minutes),
+            window_minutes: minutes,
             burn: None,
             opened_at: None,
         })
@@ -467,6 +467,27 @@ impl Bucket {
 
     fn is_week(&self) -> bool {
         self.names(&["week"])
+    }
+}
+
+/// An account without a plan gets one group listing every model, each bucket
+/// standing for whichever cap of its pool is closest and naming no window.
+fn extra_title(group: &str, bucket: &Bucket) -> (String, Option<u32>) {
+    let family = if group.to_lowercase().contains("claude") {
+        "Claude/GPT"
+    } else {
+        group
+    };
+    if bucket.is_week() {
+        (format!("{family} Weekly"), Some(WEEK_MINUTES))
+    } else if bucket.is_session() {
+        (format!("{family} Session"), Some(SESSION_MINUTES))
+    } else if bucket.names(&["claude", "gpt"]) {
+        ("Claude/GPT".into(), None)
+    } else if bucket.names(&["gemini"]) {
+        ("Gemini".into(), None)
+    } else {
+        (family.into(), None)
     }
 }
 
@@ -499,40 +520,42 @@ fn to_payload(
                     .buckets
                     .iter()
                     .filter(|b| b.is_session())
-                    .find_map(|b| b.to_window(SESSION_MINUTES)),
+                    .find_map(|b| b.to_window(Some(SESSION_MINUTES))),
                 group
                     .buckets
                     .iter()
                     .filter(|b| b.is_week())
-                    .find_map(|b| b.to_window(WEEK_MINUTES)),
+                    .find_map(|b| b.to_window(Some(WEEK_MINUTES))),
             )
         });
 
-    let mut extra_rate_windows = Vec::new();
+    let mut extras: Vec<(String, UsageWindow)> = Vec::new();
     for (index, group) in groups.iter().enumerate() {
         if Some(index) == main {
             continue;
         }
         let name = group.display_name.as_deref().unwrap_or("Other").trim();
-        let short = if name.to_lowercase().contains("claude") {
-            "Claude/GPT"
-        } else {
-            name
-        };
         for bucket in &group.buckets {
-            let week = bucket.is_week();
-            let minutes = if week { WEEK_MINUTES } else { SESSION_MINUTES };
-            let title = format!("{short} {}", if week { "Weekly" } else { "Session" });
-            if let Some(window) = bucket.to_window(minutes) {
-                extra_rate_windows.push(ExtraRateWindow {
-                    id: Some(format!("antigravity-{}", slug(&title))),
-                    title: Some(title),
-                    window: Some(window),
-                    placeholder: false,
-                });
+            let (title, minutes) = extra_title(name, bucket);
+            let Some(window) = bucket.to_window(minutes) else {
+                continue;
+            };
+            match extras.iter_mut().find(|(seen, _)| *seen == title) {
+                Some((_, kept)) if window.used_percent > kept.used_percent => *kept = window,
+                Some(_) => {}
+                None => extras.push((title, window)),
             }
         }
     }
+    let extra_rate_windows = extras
+        .into_iter()
+        .map(|(title, window)| ExtraRateWindow {
+            id: Some(format!("antigravity-{}", slug(&title))),
+            title: Some(title),
+            window: Some(window),
+            placeholder: false,
+        })
+        .collect();
 
     let mut payload = ProviderPayload::live(
         "antigravity",

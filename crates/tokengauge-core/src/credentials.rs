@@ -1432,9 +1432,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&store);
     }
 
-    /// Asked recently and nothing has reset since: carried, not asked again.
-    /// A window that has reset since makes the carried figures wrong however
-    /// young they are.
     #[test]
     fn a_planned_reset_rechecks_an_inactive_login() {
         let (store, config) = store_with_every_kind("planned-refetch");
@@ -1450,7 +1447,10 @@ pub(crate) mod tests {
         let path = store.join(".planned-resets.json");
         for (login, source) in [("work", "carried"), ("perso", "fetched")] {
             let at = now.timestamp_millis() - 1000;
-            std::fs::write(&path,serde_json::json!([{"provider":"claude","login":login,"minutes":null,"created":at-1000,"at":at}]).to_string()).unwrap();
+            let plan = serde_json::json!([{
+                "provider":"claude", "login":login, "minutes":null, "created":at-1000, "at":at
+            }]);
+            std::fs::write(&path, plan.to_string()).unwrap();
             set_mode(&path, 0o600);
             let (payloads, _) = fetch_provider(
                 "claude",
@@ -1464,6 +1464,9 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(store).unwrap();
     }
 
+    /// Asked recently and nothing has reset since: carried, not asked again.
+    /// A window that has reset since makes the carried figures wrong however
+    /// young they are.
     #[test]
     fn an_inactive_credential_is_carried_until_it_is_due() {
         let (store, config) = store_with_every_kind("carry");

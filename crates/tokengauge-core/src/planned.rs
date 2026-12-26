@@ -237,6 +237,30 @@ mod tests {
     }
 
     #[test]
+    fn planned_countdown_without_an_opening_has_no_pace() {
+        let now = Utc::now();
+        let mut p = payload(now);
+        p.usage
+            .as_mut()
+            .unwrap()
+            .secondary
+            .as_mut()
+            .unwrap()
+            .resets_at = None;
+        p.credential.planned_resets.push(PlannedReset {
+            at: now.timestamp_millis() + HOUR,
+            created: now.timestamp_millis(),
+            minutes: None,
+        });
+        let rows = crate::i18n::with_language(crate::i18n::Language::Fr, || {
+            payload_to_rows_with_costs(vec![p], &Default::default())
+        });
+        assert!(rows[0].weekly_reset.contains("prévu"));
+        assert!(rows[0].weekly_pace.is_none());
+        assert_eq!(rows[0].weekly_used, Some(40));
+    }
+
+    #[test]
     fn planned_reset_expiry_never_clears_usage() {
         let now = Utc::now();
         let ms = now.timestamp_millis();

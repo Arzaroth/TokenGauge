@@ -43,7 +43,9 @@ minutes. On the rendered copy of a window, the earliest matching future
 plan can shorten the deadline. The opening stays at the later of the
 recorded opening and the original deadline minus the full duration.
 This changes the even pace tick and the projection while preserving
-elapsed time, measured burn and [offers](usage-promotions.md).
+elapsed time, measured burn and [offers](usage-promotions.md). Without
+an observed opening or a provider deadline from which to derive one,
+the countdown is visible and the pace remains unknown.
 
 The panel labels this forecast as planned. Once due, a plan awaiting a
 new opening stops influencing pace. The normal deadline or a later plan

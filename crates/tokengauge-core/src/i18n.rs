@@ -308,6 +308,11 @@ const FRENCH: &[(&str, &str)] = &[
         "Derniers chiffres reçus.\n{reason}",
     ),
     // Limits
+    ("{reset} (planned)", "{reset} (prévu)"),
+    (
+        "{reset} (awaiting confirmation)",
+        "{reset} (en attente de confirmation)",
+    ),
     ("not started", "pas commencé"),
     ("Resets {reset}", "Réinitialisation {reset}"),
     (", expires in {left}", ", expire dans {left}"),

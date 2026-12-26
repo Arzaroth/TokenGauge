@@ -190,6 +190,9 @@ fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
                 Style::default().add_modifier(Modifier::BOLD),
             )];
             for line in tokengauge_core::panel::overview(row) {
+                let available = usize::from(area.width.saturating_sub(4));
+                let fixed = Line::from(line.text(0)).width();
+                let width = width.min(available.saturating_sub(fixed));
                 has_marker |= width > 0 && line.marker.is_some();
                 lines.push(Line::styled(
                     line.text(width),
@@ -1291,6 +1294,30 @@ mod tests {
             assert!(partial.contains("Full details: snapshot.json"));
             assert!(!partial.contains("internal details"));
             assert!(!partial.contains("Errors only"));
+        });
+    }
+
+    #[test]
+    fn overview_keeps_a_pending_reset_visible_at_eighty_columns() {
+        in_english(|| {
+            let mut state = AppState::new(std::path::PathBuf::new());
+            let mut row = provider_with_sync_note();
+            row.session_used = Some(40);
+            row.session_reset = "15m (awaiting confirmation)".into();
+            state.rows.push(row);
+            let mut terminal = Terminal::new(TestBackend::new(80, 8)).unwrap();
+            terminal
+                .draw(|frame| render_overview(frame, frame.area(), &state))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains("15m (awaiting confirmation)"), "{text}");
+            assert!(text.contains('█'));
         });
     }
 

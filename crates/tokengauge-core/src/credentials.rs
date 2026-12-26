@@ -130,6 +130,19 @@ pub fn last_switch_ms(store: &Path, provider: &str) -> Option<i64> {
     all.get(provider).copied()
 }
 
+pub(crate) fn plan_file(store: &Path) -> Result<Option<Vec<u8>>, String> {
+    let path = store.join(".planned-resets.json");
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+        Ok(meta) if !meta.is_file() => return Err("not a regular file".into()),
+        Ok(_) => {}
+    }
+    private(store, Guard::Writes)?;
+    private(&path, Guard::Reads)?;
+    std::fs::read(path).map(Some).map_err(|e| e.to_string())
+}
+
 /// Read every credential a provider has in the store.
 pub fn read_provider(store: &Path, provider: &str) -> ProviderStore {
     let dir = store.join(provider);
@@ -472,6 +485,7 @@ pub(crate) fn fetch_provider(
     let max_age = age(config.credentials.inactive_refresh_secs);
     let in_use_max_age = max_age.min(age(config.refresh_secs));
     let mut slots: Vec<Option<ProviderPayload>> = Vec::new();
+    let plans = crate::planned::Plans::load(config);
     let mut asks = Vec::new();
     for &i in &resolved.others {
         let entry = &read.entries[i];
@@ -487,6 +501,9 @@ pub(crate) fn fetch_provider(
         if !no_plan
             && let Some(mut payload) =
                 carried(provider, entry, previous, now, max_age, in_use_max_age)
+            && !plans
+                .for_login(provider, Some(&entry.name), now.timestamp_millis())
+                .any(|plan| plan.pending(&payload, now))
         {
             payload.credential.carried = true;
             slots.push(Some(stored(payload, entry, reader)));
@@ -718,6 +735,13 @@ fn checks_with(
         return vec![check(label, false, format!("refused: {why}"))];
     }
     let mut out = vec![check(label, true, String::new())];
+    if let Err(why) = crate::planned::Plans::read(&store) {
+        out.push(check(
+            "planned resets".into(),
+            false,
+            format!(".planned-resets.json: {why}"),
+        ));
+    }
     for provider in crate::stored_providers() {
         if !config.providers.is_enabled(provider) {
             continue;
@@ -1174,6 +1198,34 @@ pub(crate) mod tests {
         )
     }
 
+    #[test]
+    fn doctor_reports_invalid_plans_without_disclosing_their_contents() {
+        let store = temp_store("plan-doctor");
+        let mut config = TokenGaugeConfig::default();
+        config.credentials.store = store.clone();
+        let check = || {
+            checks_with(&config, Utc::now(), |_| None)
+                .into_iter()
+                .find(|c| c.label == "planned resets")
+        };
+        assert!(check().is_none());
+        let file = store.join(".planned-resets.json");
+        std::fs::write(&file, "private-value").unwrap();
+        set_mode(&file, 0o600);
+        let invalid = check().unwrap();
+        assert!(!invalid.ok);
+        assert!(invalid.detail.contains("invalid"));
+        assert!(!invalid.detail.contains("private-value"));
+        std::fs::write(&file, "[]").unwrap();
+        assert!(check().is_none());
+        #[cfg(unix)]
+        {
+            set_mode(&file, 0o644);
+            assert!(!check().unwrap().ok);
+        }
+        std::fs::remove_dir_all(store).unwrap();
+    }
+
     /// Validated, not statted: an expired or unverified credential is a red
     /// line, and one the next fetch would ask about is a green one.
     #[test]
@@ -1416,6 +1468,38 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(order, ["work", "moved", "old", "perso"]);
         let _ = std::fs::remove_dir_all(&store);
+    }
+
+    #[test]
+    fn a_planned_reset_rechecks_an_inactive_login() {
+        let (store, config) = store_with_every_kind("planned-refetch");
+        let now = Utc::now();
+        let mut recent = ProviderPayload::live(
+            "claude",
+            "carried",
+            crate::UsageSnapshot::at(now - chrono::Duration::minutes(1)),
+        );
+        recent.credential.name = Some("perso".into());
+        recent.credential.active = Some(false);
+        recent.credential.account_digest = Some(inferfolio::usage::account_digest("u-perso"));
+        let path = store.join(".planned-resets.json");
+        for (login, source) in [("work", "carried"), ("perso", "fetched")] {
+            let at = now.timestamp_millis() - 1000;
+            let plan = serde_json::json!([{
+                "provider":"claude", "login":login, "minutes":null, "created":at-1000, "at":at
+            }]);
+            std::fs::write(&path, plan.to_string()).unwrap();
+            set_mode(&path, 0o600);
+            let (payloads, _) = fetch_provider(
+                "claude",
+                &FAKE,
+                &config,
+                std::slice::from_ref(&recent),
+                live_payload,
+            );
+            assert_eq!(named(&payloads, "perso").source.as_deref(), Some(source));
+        }
+        std::fs::remove_dir_all(store).unwrap();
     }
 
     /// Asked recently and nothing has reset since: carried, not asked again.

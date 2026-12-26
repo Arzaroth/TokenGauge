@@ -142,7 +142,18 @@ The strings the spec resolves are in the user's language: see
 [../features/i18n.md](../features/i18n.md). A frontend keys off a section's `id`, never
 its title, which is what makes that safe.
 
+## Planned countdowns
+
+Each reset instant carries its window's [forecast status](../features/pace.md#planned-resets).
+Overview shows planned and pending labels in both the compact countdown
+and tooltip, even without a stored login. Other windows keep their
+ordinary countdown. The [terminal overview](../../crates/tokengauge-tui/src/ui.rs)
+reserves space for the label before sizing the bar, including at 80
+columns. The panel wire shape stays the same.
+
 ## Sources
+
+- [Planned forecast and overview tests](../../crates/tokengauge-core/src/planned.rs)
 
 - [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`panel_spec`, `SECTION_IDS`, `SectionKind`, `Tone`, `refresh_hint`, `bar_tooltip`, `segment_cells`, `tests`)
 - [`crates/tokengauge-core/src/rows.rs`](../../crates/tokengauge-core/src/rows.rs) (`ProviderRow`), [`crates/tokengauge-core/src/fmt.rs`](../../crates/tokengauge-core/src/fmt.rs), [`crates/tokengauge-core/src/theme.rs`](../../crates/tokengauge-core/src/theme.rs)

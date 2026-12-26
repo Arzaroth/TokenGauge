@@ -12,8 +12,24 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::planned::Forecast;
 use crate::promotions::Meter;
 use crate::*;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ResetInstant {
+    pub at: DateTime<Utc>,
+    pub(crate) forecast: Forecast,
+}
+
+impl ResetInstant {
+    fn from_window(window: Option<&UsageWindow>, forecast: Forecast) -> Option<Self> {
+        Some(Self {
+            at: window?.resets_at.as_deref()?.parse().ok()?,
+            forecast,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProviderRow {
@@ -63,11 +79,11 @@ pub struct ProviderRow {
     /// The instants the three windows reset at, for the combined header's
     /// earliest reset. The formatted countdowns above are for reading.
     #[serde(skip)]
-    pub session_resets_at: Option<String>,
+    pub session_resets_at: Option<ResetInstant>,
     #[serde(skip)]
-    pub weekly_resets_at: Option<String>,
+    pub weekly_resets_at: Option<ResetInstant>,
     #[serde(skip)]
-    pub tertiary_resets_at: Option<String>,
+    pub tertiary_resets_at: Option<ResetInstant>,
     #[serde(skip)]
     pub banked_resets: Option<BankedResets>,
 }
@@ -83,7 +99,7 @@ pub struct ExtraWindowRow {
     pub placeholder: bool,
     /// See [`ProviderRow::session_resets_at`].
     #[serde(skip)]
-    pub resets_at: Option<String>,
+    pub resets_at: Option<ResetInstant>,
 }
 
 /// One row per provider, whatever its credentials.
@@ -212,6 +228,7 @@ fn lookup_cost(provider: &str, costs: &HashMap<String, CostInfo>) -> Option<Cost
 /// that is still the case however good the numbers behind it were.
 fn window_pace(
     window: &UsageWindow,
+    forecast: &Forecast,
     anchor: DateTime<Utc>,
     now: DateTime<Utc>,
     meter: &Meter,
@@ -219,7 +236,7 @@ fn window_pace(
     let reset = DateTime::parse_from_rfc3339(window.resets_at.as_deref()?)
         .ok()?
         .with_timezone(&Utc);
-    if reset <= now {
+    if reset <= now || (forecast.planned && window.opened_at.is_none()) {
         return None;
     }
     UsagePace::metered(
@@ -306,6 +323,8 @@ fn expire_elapsed(mut usage: UsageSnapshot, now: DateTime<Utc>) -> UsageSnapshot
             window.used_percent = Some(0);
             window.resets_at = None;
             window.reset_description = None;
+            window.opened_at = None;
+            window.burn = None;
         }
     };
     for window in [
@@ -351,7 +370,13 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
     if let Some(usage) = payload.usage {
         banked_resets = usage.banked_resets.clone();
         let now = Utc::now();
-        let usage = expire_elapsed(usage, now);
+        let mut usage = expire_elapsed(usage, now);
+        let forecast = |w: &mut Option<UsageWindow>| {
+            Forecast::apply(w, &payload.credential.planned_resets, now)
+        };
+        let session = forecast(&mut usage.primary);
+        let weekly = forecast(&mut usage.secondary);
+        let tertiary = forecast(&mut usage.tertiary);
         // `used` stopped moving when the fetch did, so a pace measured against
         // a clock that kept going decays on its own: the longer the outage
         // lasts, the more it reads as a slowdown that never happened. The
@@ -371,30 +396,30 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
             session_pace = usage
                 .primary
                 .as_ref()
-                .and_then(|w| window_pace(w, anchor, now, &meter));
+                .and_then(|w| window_pace(w, &session, anchor, now, &meter));
             weekly_pace = usage
                 .secondary
                 .as_ref()
-                .and_then(|w| window_pace(w, anchor, now, &meter));
+                .and_then(|w| window_pace(w, &weekly, anchor, now, &meter));
         }
 
-        session_resets_at = usage.primary.as_ref().and_then(|w| w.resets_at.clone());
-        weekly_resets_at = usage.secondary.as_ref().and_then(|w| w.resets_at.clone());
-        tertiary_resets_at = usage.tertiary.as_ref().and_then(|w| w.resets_at.clone());
+        session_resets_at = ResetInstant::from_window(usage.primary.as_ref(), session);
+        weekly_resets_at = ResetInstant::from_window(usage.secondary.as_ref(), weekly);
+        tertiary_resets_at = ResetInstant::from_window(usage.tertiary.as_ref(), tertiary);
 
         let (s_used, s_win, s_reset) = format_window(usage.primary);
         session_used = s_used;
         session_window = s_win;
-        session_reset = s_reset;
+        session_reset = session.label(s_reset);
 
         let (w_used, w_win, w_reset) = format_window(usage.secondary);
         weekly_used = w_used;
         weekly_window = w_win;
-        weekly_reset = w_reset;
+        weekly_reset = weekly.label(w_reset);
 
         let (t_used, _, t_reset) = format_window(usage.tertiary);
         tertiary_used = t_used;
-        tertiary_reset = t_reset;
+        tertiary_reset = tertiary.label(t_reset);
 
         updated_iso = usage.updated_at.clone();
         updated = format_updated(usage.updated_at);
@@ -403,16 +428,18 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
         extra_windows = usage
             .extra_rate_windows
             .into_iter()
-            .filter_map(|w| {
+            .filter_map(|mut w| {
                 let title = w.title?;
+                let status = forecast(&mut w.window);
                 let placeholder = w.placeholder;
                 let pace = anchor.and_then(|anchor| {
                     w.window
                         .as_ref()
-                        .and_then(|window| window_pace(window, anchor, now, &meter))
+                        .and_then(|window| window_pace(window, &status, anchor, now, &meter))
                 });
-                let resets_at = w.window.as_ref().and_then(|w| w.resets_at.clone());
+                let resets_at = ResetInstant::from_window(w.window.as_ref(), status);
                 let (used, _, reset) = format_window(w.window);
+                let reset = status.label(reset);
                 Some(ExtraWindowRow {
                     title,
                     used,
@@ -498,8 +525,14 @@ mod tests {
     fn a_window_that_reset_since_the_write_reads_empty() {
         let now = Utc::now();
         let written = now - chrono::Duration::hours(2);
+        let mut expired = window_resetting_at(now - chrono::Duration::hours(1), 93);
+        expired.opened_at = Some((now - chrono::Duration::hours(6)).to_rfc3339());
+        expired.burn = Some(Burn {
+            per_hour: 15.,
+            over_minutes: 60,
+        });
         let usage = UsageSnapshot {
-            primary: Some(window_resetting_at(now - chrono::Duration::hours(1), 93)),
+            primary: Some(expired),
             secondary: Some(window_resetting_at(now + chrono::Duration::hours(1), 40)),
             // Already past when the provider reported it: kept as reported.
             tertiary: Some(window_resetting_at(now - chrono::Duration::hours(3), 12)),
@@ -515,6 +548,8 @@ mod tests {
         let primary = usage.primary.unwrap();
         assert_eq!(primary.used_percent, Some(0));
         assert!(primary.resets_at.is_none());
+        assert!(primary.opened_at.is_none());
+        assert!(primary.burn.is_none());
         assert_eq!(primary.window_minutes, Some(300));
         assert_eq!(usage.secondary.unwrap().used_percent, Some(40));
         assert_eq!(usage.tertiary.unwrap().used_percent, Some(12));

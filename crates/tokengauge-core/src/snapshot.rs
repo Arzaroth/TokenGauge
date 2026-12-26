@@ -192,6 +192,7 @@ pub fn write_cache_full(
     let local = config.sync.enabled.then(|| sync::local_device_id(config));
     let history =
         crate::window_history::record_snapshot(path, payloads, local.as_deref(), Utc::now());
+    crate::planned::Plans::load(config).attach(payloads, now_ms());
     let data = CachedData::Full {
         payloads: payloads.to_vec(),
         errors: errors.to_vec(),
@@ -253,6 +254,14 @@ pub fn cache_is_stale(config: &TokenGaugeConfig) -> bool {
         Ok(cached) => {
             !cached.covers(&config.providers)
                 || store_moved(cached.meta(), config, written_at.into())
+                || crate::planned::Plans::load(config).changed(
+                    cached.payloads(),
+                    cached
+                        .meta()
+                        .and_then(|m| m.credentials_at_ms)
+                        .unwrap_or_else(|| DateTime::<Utc>::from(written_at).timestamp_millis()),
+                    now_ms(),
+                )
                 || rolled_over(cached.payloads(), written_at.into(), Utc::now())
         }
         Err(_) => true,

@@ -285,7 +285,21 @@ pin the names: renaming one is a change to decision 0003 and to remuda. Every
 test config turns the store off (`CredentialsConfig::off()`, or
 `[credentials] store = ""`).
 
+## Planned resets
+
+When the store is enabled, `plan_file` reads Remuda's private
+`.planned-resets.json`. A missing file means no plans. An unsafe,
+unreadable or malformed file also leaves provider deadlines in force.
+`--doctor` reports the error without printing the contents. Provider
+and optional login name select the payload. A due plan bypasses carrying
+a matching inactive login until
+the selected windows reopen or an hour passes. Existing rate-limit holds
+and verification still apply. See [pace](../features/pace.md#planned-resets).
+
 ## Sources
+
+- [Planned reset reader and tests](../../crates/tokengauge-core/src/planned.rs)
+- [Inactive refresh test](../../crates/tokengauge-core/src/credentials.rs) `a_planned_reset_rechecks_an_inactive_login`
 
 - [Codex usage requests](../../crates/tokengauge-core/src/codex.rs) (`fetch_live`, `usage_for`), [evidence publication](../../crates/tokengauge-core/src/codex/rejection.rs) (`Observation`) and [loopback and filesystem tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
 - [`crates/tokengauge-core/src/credentials.rs`](../../crates/tokengauge-core/src/credentials.rs) (`StoreReader`, `key_login`, `an_inactive_credential_is_carried_until_it_is_due`, store walk, permission checks)

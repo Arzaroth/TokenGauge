@@ -752,26 +752,24 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
         .collect();
     lines.extend(windows(row).into_iter().map(|w| {
         let used = f64::from(w.used);
-        let remaining = w
-            .resets_at
-            .filter(|_| credential.is_none_or(|c| c.planned_resets.is_empty()))
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes());
-        let reset = remaining
-            .map(|mins| {
-                if mins < 1 {
-                    tr("now").into()
-                } else {
-                    crate::fmt::format_duration(mins, 2)
-                }
-            })
-            .unwrap_or_else(|| {
-                if w.reset == "\u{2014}" {
-                    String::new()
-                } else {
-                    w.reset.into()
-                }
-            });
+        let (reset, countdown) = if let Some(instant) = w.resets_at {
+            let mins = (instant.at - chrono::Utc::now()).num_minutes();
+            let compact = if mins < 1 {
+                tr("now").into()
+            } else {
+                crate::fmt::format_duration(mins, 2)
+            };
+            let reset = instant.forecast.label(compact);
+            let countdown = if mins > 0 {
+                tf!("in {duration}", duration = reset)
+            } else {
+                reset.clone()
+            };
+            (reset, countdown)
+        } else {
+            let reset = if w.reset == "\u{2014}" { "" } else { w.reset };
+            (reset.to_string(), reset.to_string())
+        };
         let marker = w
             .pace
             .map(|pace| (used.min(100.) - pace.delta_percent).clamp(0., 100.) / 100.);
@@ -786,11 +784,6 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
                 percent = (position * 100.).round() as u8
             ));
         }
-        let countdown = if remaining.is_some_and(|mins| mins > 0) {
-            tf!("in {duration}", duration = reset)
-        } else {
-            reset.clone()
-        };
         let mut timing = vec![reset_footnote(w.used, &countdown)];
         if let Some(pace) = w.pace {
             timing.push(pace.badge());
@@ -856,7 +849,7 @@ struct Window<'a> {
     label: &'a str,
     used: u8,
     reset: &'a str,
-    resets_at: Option<&'a str>,
+    resets_at: Option<crate::ResetInstant>,
     pace: Option<&'a crate::UsagePace>,
 }
 
@@ -870,21 +863,21 @@ fn windows(row: &ProviderRow) -> Vec<Window<'_>> {
             session,
             row.session_used,
             row.session_reset.as_str(),
-            row.session_resets_at.as_deref(),
+            row.session_resets_at,
             row.session_pace.as_ref(),
         ),
         (
             weekly,
             row.weekly_used,
             row.weekly_reset.as_str(),
-            row.weekly_resets_at.as_deref(),
+            row.weekly_resets_at,
             row.weekly_pace.as_ref(),
         ),
         (
             tertiary,
             row.tertiary_used,
             row.tertiary_reset.as_str(),
-            row.tertiary_resets_at.as_deref(),
+            row.tertiary_resets_at,
             None,
         ),
     ];
@@ -900,7 +893,7 @@ fn windows(row: &ProviderRow) -> Vec<Window<'_>> {
                 tr(e.title.as_str()),
                 e.used,
                 e.reset.as_str(),
-                e.resets_at.as_deref(),
+                e.resets_at,
                 e.pace.as_ref(),
             )
         });
@@ -1301,10 +1294,7 @@ fn plan_rows(groups: &[ProviderRow], options: &PanelConfig) -> Plans {
             }
             let earliest = shares
                 .iter()
-                .filter_map(|s| {
-                    let at = chrono::DateTime::parse_from_rfc3339(s.window.resets_at?).ok()?;
-                    Some((at, s))
-                })
+                .filter_map(|s| Some((s.window.resets_at?.at, s)))
                 .min_by_key(|(at, _)| *at)
                 .map(|(_, s)| s);
             r.footnote = earliest
@@ -1881,8 +1871,10 @@ mod tests {
     #[test]
     fn overview_uses_the_current_reset_and_cap_only_seats() {
         let mut r = row();
-        r.session_resets_at =
-            Some((chrono::Utc::now() + chrono::Duration::seconds(25)).to_rfc3339());
+        r.session_resets_at = Some(crate::ResetInstant {
+            at: chrono::Utc::now() + chrono::Duration::seconds(25),
+            forecast: Default::default(),
+        });
         let line = &overview(&r)[0];
         assert_eq!(line.reset, "now");
         assert!(line.tooltip.contains("Resets now"));
@@ -2299,10 +2291,16 @@ mod tests {
     fn the_header_resets_when_capacity_first_comes_back() {
         let mut work = credential("work", true, Some(20), 50, 0);
         work.session_reset = "in 3h".into();
-        work.session_resets_at = Some("2099-01-01T15:00:00Z".into());
+        work.session_resets_at = Some(crate::ResetInstant {
+            at: "2099-01-01T15:00:00Z".parse().unwrap(),
+            forecast: Default::default(),
+        });
         let mut perso = credential("perso", false, Some(1), 50, 0);
         perso.session_reset = "in 1h".into();
-        perso.session_resets_at = Some("2099-01-01T13:00:00Z".into());
+        perso.session_resets_at = Some(crate::ResetInstant {
+            at: "2099-01-01T13:00:00Z".parse().unwrap(),
+            forecast: Default::default(),
+        });
         let spec = panel_spec(&grouped(vec![work, perso]));
         assert_eq!(
             section(&spec, "plans", None).rows[0].footnote,

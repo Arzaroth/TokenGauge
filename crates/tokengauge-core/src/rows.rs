@@ -16,6 +16,21 @@ use crate::planned::Forecast;
 use crate::promotions::Meter;
 use crate::*;
 
+#[derive(Debug, Clone, Copy)]
+pub struct ResetInstant {
+    pub at: DateTime<Utc>,
+    pub(crate) forecast: Forecast,
+}
+
+impl ResetInstant {
+    fn from_window(window: Option<&UsageWindow>, forecast: Forecast) -> Option<Self> {
+        Some(Self {
+            at: window?.resets_at.as_deref()?.parse().ok()?,
+            forecast,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProviderRow {
     pub provider: String,
@@ -64,11 +79,11 @@ pub struct ProviderRow {
     /// The instants the three windows reset at, for the combined header's
     /// earliest reset. The formatted countdowns above are for reading.
     #[serde(skip)]
-    pub session_resets_at: Option<String>,
+    pub session_resets_at: Option<ResetInstant>,
     #[serde(skip)]
-    pub weekly_resets_at: Option<String>,
+    pub weekly_resets_at: Option<ResetInstant>,
     #[serde(skip)]
-    pub tertiary_resets_at: Option<String>,
+    pub tertiary_resets_at: Option<ResetInstant>,
     #[serde(skip)]
     pub banked_resets: Option<BankedResets>,
 }
@@ -84,7 +99,7 @@ pub struct ExtraWindowRow {
     pub placeholder: bool,
     /// See [`ProviderRow::session_resets_at`].
     #[serde(skip)]
-    pub resets_at: Option<String>,
+    pub resets_at: Option<ResetInstant>,
 }
 
 /// One row per provider, whatever its credentials.
@@ -308,6 +323,8 @@ fn expire_elapsed(mut usage: UsageSnapshot, now: DateTime<Utc>) -> UsageSnapshot
             window.used_percent = Some(0);
             window.resets_at = None;
             window.reset_description = None;
+            window.opened_at = None;
+            window.burn = None;
         }
     };
     for window in [
@@ -386,9 +403,9 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
                 .and_then(|w| window_pace(w, &weekly, anchor, now, &meter));
         }
 
-        session_resets_at = usage.primary.as_ref().and_then(|w| w.resets_at.clone());
-        weekly_resets_at = usage.secondary.as_ref().and_then(|w| w.resets_at.clone());
-        tertiary_resets_at = usage.tertiary.as_ref().and_then(|w| w.resets_at.clone());
+        session_resets_at = ResetInstant::from_window(usage.primary.as_ref(), session);
+        weekly_resets_at = ResetInstant::from_window(usage.secondary.as_ref(), weekly);
+        tertiary_resets_at = ResetInstant::from_window(usage.tertiary.as_ref(), tertiary);
 
         let (s_used, s_win, s_reset) = format_window(usage.primary);
         session_used = s_used;
@@ -420,7 +437,7 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
                         .as_ref()
                         .and_then(|window| window_pace(window, &status, anchor, now, &meter))
                 });
-                let resets_at = w.window.as_ref().and_then(|w| w.resets_at.clone());
+                let resets_at = ResetInstant::from_window(w.window.as_ref(), status);
                 let (used, _, reset) = format_window(w.window);
                 let reset = status.label(reset);
                 Some(ExtraWindowRow {

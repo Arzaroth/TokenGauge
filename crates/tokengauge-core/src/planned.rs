@@ -100,7 +100,7 @@ impl PlannedReset {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Forecast {
     pub planned: bool,
     pub awaiting: bool,

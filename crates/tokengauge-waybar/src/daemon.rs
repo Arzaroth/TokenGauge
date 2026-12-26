@@ -500,6 +500,7 @@ pub(crate) fn daemon_fetch_loop(
     loop {
         let snapshot = config.lock().expect("daemon config mutex poisoned").clone();
         let s = state.clone();
+        let started = tokengauge_core::now_ms();
         // catch_unwind requires the closure to be UnwindSafe. Arc<Mutex> + Clone
         // values used here are safe to recover - a panic taints nothing externally.
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -509,19 +510,31 @@ pub(crate) fn daemon_fetch_loop(
             let msg = panic_message(&payload);
             dlog("fetch", &format!("panic recovered: {msg}"));
         }
-        wait_for_next_fetch(&snapshot, STALE_TICK);
+        wait_for_next_fetch(&snapshot, STALE_TICK, started);
     }
 }
 
-/// Sleep out `refresh_secs`, waking early once the snapshot this fetch just
-/// wrote has gone stale.
-///
-/// A snapshot that reads as stale immediately after a fetch is one the fetch
-/// could not write - an unwritable state directory, a provider set nothing
-/// covers. Waking early on that would fetch every tick forever, so the early
-/// wake is armed only by a fetch that landed.
-fn wait_for_next_fetch(config: &TokenGaugeConfig, tick: Duration) {
-    let armed = !cache_is_stale(config);
+fn early_wake_armed(config: &TokenGaugeConfig, started: i64) -> bool {
+    if !cache_is_stale(config) {
+        return true;
+    }
+    let Ok(cache) = tokengauge_core::read_cache_full(&config.cache_file) else {
+        return false;
+    };
+    let Some(fetched) = cache.meta().and_then(|meta| meta.credentials_at_ms) else {
+        return false;
+    };
+    let now = tokengauge_core::now_ms();
+    fetched >= started
+        && cache
+            .payloads()
+            .iter()
+            .flat_map(|p| &p.credential.planned_resets)
+            .any(|plan| plan.at > fetched && plan.at <= now)
+}
+
+fn wait_for_next_fetch(config: &TokenGaugeConfig, tick: Duration, started: i64) {
+    let armed = early_wake_armed(config, started);
     let full = Duration::from_secs(config.refresh_secs.max(10));
     let deadline = std::time::Instant::now() + full;
     loop {
@@ -1022,7 +1035,7 @@ mod tests {
             std::fs::remove_file(&doomed).expect("remove the snapshot");
         });
         let started = std::time::Instant::now();
-        wait_for_next_fetch(&config, Duration::from_millis(25));
+        wait_for_next_fetch(&config, Duration::from_millis(25), now_ms());
         killer.join().unwrap();
         assert!(
             started.elapsed() < Duration::from_secs(5),
@@ -1040,7 +1053,7 @@ mod tests {
 
         let (tx, rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            wait_for_next_fetch(&config, Duration::from_millis(25));
+            wait_for_next_fetch(&config, Duration::from_millis(25), now_ms());
             let _ = tx.send(());
         });
         assert!(

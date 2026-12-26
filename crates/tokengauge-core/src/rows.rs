@@ -213,6 +213,7 @@ fn lookup_cost(provider: &str, costs: &HashMap<String, CostInfo>) -> Option<Cost
 /// that is still the case however good the numbers behind it were.
 fn window_pace(
     window: &UsageWindow,
+    forecast: &Forecast,
     anchor: DateTime<Utc>,
     now: DateTime<Utc>,
     meter: &Meter,
@@ -220,7 +221,7 @@ fn window_pace(
     let reset = DateTime::parse_from_rfc3339(window.resets_at.as_deref()?)
         .ok()?
         .with_timezone(&Utc);
-    if reset <= now {
+    if reset <= now || (forecast.planned && window.opened_at.is_none()) {
         return None;
     }
     UsagePace::metered(
@@ -378,11 +379,11 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
             session_pace = usage
                 .primary
                 .as_ref()
-                .and_then(|w| window_pace(w, anchor, now, &meter));
+                .and_then(|w| window_pace(w, &session, anchor, now, &meter));
             weekly_pace = usage
                 .secondary
                 .as_ref()
-                .and_then(|w| window_pace(w, anchor, now, &meter));
+                .and_then(|w| window_pace(w, &weekly, anchor, now, &meter));
         }
 
         session_resets_at = usage.primary.as_ref().and_then(|w| w.resets_at.clone());
@@ -417,7 +418,7 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
                 let pace = anchor.and_then(|anchor| {
                     w.window
                         .as_ref()
-                        .and_then(|window| window_pace(window, anchor, now, &meter))
+                        .and_then(|window| window_pace(window, &status, anchor, now, &meter))
                 });
                 let resets_at = w.window.as_ref().and_then(|w| w.resets_at.clone());
                 let (used, _, reset) = format_window(w.window);

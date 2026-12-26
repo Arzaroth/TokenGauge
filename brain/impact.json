@@ -4,10 +4,12 @@
     "crates/tokengauge-core/src/rows.rs"
   ],
   "brain/architecture/panel-spec.md": [
-    "crates/tokengauge-core/src/panel.rs"
+    "crates/tokengauge-core/src/panel.rs",
+    "crates/tokengauge-tui/src/ui.rs"
   ],
   "brain/architecture/snapshot.md": [
     "crates/tokengauge-core/src/snapshot.rs",
+    "crates/tokengauge-waybar/src/daemon.rs",
     "crates/tokengauge-core/src/codex/rejection.rs",
     "crates/tokengauge-core/src/window_history.rs"
   ],

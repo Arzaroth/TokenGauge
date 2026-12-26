@@ -147,7 +147,9 @@ its title, which is what makes that safe.
 Each reset instant carries its window's [forecast status](../features/pace.md#planned-resets).
 Overview shows planned and pending labels in both the compact countdown
 and tooltip, even without a stored login. Other windows keep their
-ordinary countdown. The panel wire shape stays the same.
+ordinary countdown. The [terminal overview](../../crates/tokengauge-tui/src/ui.rs)
+reserves space for the label before sizing the bar, including at 80
+columns. The panel wire shape stays the same.
 
 ## Sources
 

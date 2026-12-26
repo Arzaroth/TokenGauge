@@ -142,7 +142,10 @@ update check, and reloads config on SIGHUP (`signal_daemon_reload` matches
 A matching payload carries optional `plannedResets` alongside unchanged
 provider usage. The writer attaches the list after recording history.
 A plan change or a deadline crossed since fetch start makes the snapshot
-stale. The render path checks real expiry first. [Pace](../features/pace.md#planned-resets)
+stale. If the deadline passes during a fetch, the daemon checks again
+on its next tick. It verifies the snapshot came from the current fetch
+cycle before doing so, so a failed write cannot cause repeated retries.
+The render path checks real expiry first. [Pace](../features/pace.md#planned-resets)
 uses plans on a private copy.
 
 ## Sources

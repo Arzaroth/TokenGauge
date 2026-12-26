@@ -288,8 +288,11 @@ test config turns the store off (`CredentialsConfig::off()`, or
 ## Planned resets
 
 When the store is enabled, `plan_file` reads Remuda's private
-`.planned-resets.json`. Provider and optional login name select the
-payload. A due plan bypasses carrying a matching inactive login until
+`.planned-resets.json`. A missing file means no plans. An unsafe,
+unreadable or malformed file also leaves provider deadlines in force.
+`--doctor` reports the error without printing the contents. Provider
+and optional login name select the payload. A due plan bypasses carrying
+a matching inactive login until
 the selected windows reopen or an hour passes. Existing rate-limit holds
 and verification still apply. See [pace](../features/pace.md#planned-resets).
 

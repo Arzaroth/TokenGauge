@@ -190,6 +190,9 @@ fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
                 Style::default().add_modifier(Modifier::BOLD),
             )];
             for line in tokengauge_core::panel::overview(row) {
+                let available = usize::from(area.width.saturating_sub(4));
+                let fixed = Line::from(line.text(0)).width();
+                let width = width.min(available.saturating_sub(fixed));
                 has_marker |= width > 0 && line.marker.is_some();
                 lines.push(Line::styled(
                     line.text(width),

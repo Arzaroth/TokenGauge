@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::planned::Forecast;
 use crate::promotions::Meter;
 use crate::*;
 
@@ -351,7 +352,13 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
     if let Some(usage) = payload.usage {
         banked_resets = usage.banked_resets.clone();
         let now = Utc::now();
-        let usage = expire_elapsed(usage, now);
+        let mut usage = expire_elapsed(usage, now);
+        let forecast = |w: &mut Option<UsageWindow>| {
+            Forecast::apply(w, &payload.credential.planned_resets, now)
+        };
+        let session = forecast(&mut usage.primary);
+        let weekly = forecast(&mut usage.secondary);
+        let tertiary = forecast(&mut usage.tertiary);
         // `used` stopped moving when the fetch did, so a pace measured against
         // a clock that kept going decays on its own: the longer the outage
         // lasts, the more it reads as a slowdown that never happened. The
@@ -385,16 +392,16 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
         let (s_used, s_win, s_reset) = format_window(usage.primary);
         session_used = s_used;
         session_window = s_win;
-        session_reset = s_reset;
+        session_reset = session.label(s_reset);
 
         let (w_used, w_win, w_reset) = format_window(usage.secondary);
         weekly_used = w_used;
         weekly_window = w_win;
-        weekly_reset = w_reset;
+        weekly_reset = weekly.label(w_reset);
 
         let (t_used, _, t_reset) = format_window(usage.tertiary);
         tertiary_used = t_used;
-        tertiary_reset = t_reset;
+        tertiary_reset = tertiary.label(t_reset);
 
         updated_iso = usage.updated_at.clone();
         updated = format_updated(usage.updated_at);
@@ -403,8 +410,9 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
         extra_windows = usage
             .extra_rate_windows
             .into_iter()
-            .filter_map(|w| {
+            .filter_map(|mut w| {
                 let title = w.title?;
+                let status = forecast(&mut w.window);
                 let placeholder = w.placeholder;
                 let pace = anchor.and_then(|anchor| {
                     w.window
@@ -413,6 +421,7 @@ fn provider_to_row(payload: ProviderPayload) -> ProviderRow {
                 });
                 let resets_at = w.window.as_ref().and_then(|w| w.resets_at.clone());
                 let (used, _, reset) = format_window(w.window);
+                let reset = status.label(reset);
                 Some(ExtraWindowRow {
                     title,
                     used,

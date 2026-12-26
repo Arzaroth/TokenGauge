@@ -130,6 +130,16 @@ pub fn last_switch_ms(store: &Path, provider: &str) -> Option<i64> {
     all.get(provider).copied()
 }
 
+pub(crate) fn plan_file(store: &Path) -> Option<Vec<u8>> {
+    let path = store.join(".planned-resets.json");
+    private(store, Guard::Writes).ok()?;
+    private(&path, Guard::Reads).ok()?;
+    path.symlink_metadata()
+        .ok()?
+        .is_file()
+        .then(|| std::fs::read(path).ok())?
+}
+
 /// Read every credential a provider has in the store.
 pub fn read_provider(store: &Path, provider: &str) -> ProviderStore {
     let dir = store.join(provider);
@@ -472,6 +482,7 @@ pub(crate) fn fetch_provider(
     let max_age = age(config.credentials.inactive_refresh_secs);
     let in_use_max_age = max_age.min(age(config.refresh_secs));
     let mut slots: Vec<Option<ProviderPayload>> = Vec::new();
+    let plans = crate::planned::Plans::load(config);
     let mut asks = Vec::new();
     for &i in &resolved.others {
         let entry = &read.entries[i];
@@ -487,6 +498,9 @@ pub(crate) fn fetch_provider(
         if !no_plan
             && let Some(mut payload) =
                 carried(provider, entry, previous, now, max_age, in_use_max_age)
+            && !plans
+                .for_login(provider, Some(&entry.name), now.timestamp_millis())
+                .any(|plan| plan.pending(&payload, now))
         {
             payload.credential.carried = true;
             slots.push(Some(stored(payload, entry, reader)));

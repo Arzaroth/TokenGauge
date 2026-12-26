@@ -59,6 +59,7 @@ mod openrouter;
 pub mod pace;
 pub mod panel;
 pub mod payload;
+mod planned;
 pub mod promotions;
 mod provider;
 pub mod providers;

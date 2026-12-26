@@ -754,6 +754,7 @@ pub fn overview(row: &ProviderRow) -> Vec<OverviewLine> {
         let used = f64::from(w.used);
         let remaining = w
             .resets_at
+            .filter(|_| credential.is_none_or(|c| c.planned_resets.is_empty()))
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
             .map(|at| (at.to_utc() - chrono::Utc::now()).num_minutes());
         let reset = remaining

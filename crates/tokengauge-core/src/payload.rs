@@ -272,11 +272,24 @@ fn whole_as_integer<S: serde::Serializer>(w: &Option<f64>, s: S) -> Result<S::Ok
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct PlannedReset {
+    pub at: i64,
+    pub created: i64,
+    pub minutes: Option<u32>,
+}
+
 /// Every key is optional on the wire. A provider without a credential store
 /// writes none of them, and a snapshot from before they existed reads as
 /// exactly that.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct CredentialInfo {
+    #[serde(
+        rename = "plannedResets",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub planned_resets: Vec<PlannedReset>,
     #[serde(skip)]
     pub carried: bool,
     /// The store name, `<name>` in `<store>/<provider>/<name>.json`. `None`
@@ -780,6 +793,7 @@ mod tests {
         let mut payload =
             ProviderPayload::live("claude", "store", UsageSnapshot::at(chrono::Utc::now()));
         payload.credential = CredentialInfo {
+            planned_resets: vec![],
             carried: false,
             name: Some("work".into()),
             active: Some(false),

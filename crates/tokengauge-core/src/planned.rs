@@ -157,3 +157,114 @@ impl Forecast {
         reset
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        CredentialsConfig, UsageSnapshot,
+        credentials::tests::{set_mode, temp_store},
+        payload_to_rows_with_costs,
+    };
+    use serde_json::json;
+
+    fn payload(now: DateTime<Utc>) -> ProviderPayload {
+        let mut usage = UsageSnapshot::at(now);
+        usage.secondary = Some(UsageWindow {
+            used_percent: Some(40),
+            reset_description: None,
+            resets_at: Some((now + chrono::Duration::days(6)).to_rfc3339()),
+            window_minutes: Some(10080),
+            opened_at: None,
+            burn: None,
+        });
+        let mut p = ProviderPayload::live("codex", "store", usage);
+        p.credential.name = Some("work".into());
+        p.credential.active = Some(true);
+        p
+    }
+
+    #[test]
+    fn planned_resets_change_the_forecast_only() {
+        let now = Utc::now();
+        let ms = now.timestamp_millis();
+        let store = temp_store("planned");
+        let file = store.join(".planned-resets.json");
+        let config = TokenGaugeConfig {
+            credentials: CredentialsConfig {
+                store: store.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let plan = |at| json!({"id":"abc","provider":"codex","login":"work","minutes":10080,"created":ms-HOUR,"at":at});
+        let day = 24 * HOUR;
+        std::fs::write(
+            &file,
+            json!([plan(ms + day * 2), plan(ms + day)]).to_string(),
+        )
+        .unwrap();
+        set_mode(&file, 0o600);
+        let plans = Plans::load(&config);
+        assert_eq!(plans.for_login("codex", Some("other"), ms).count(), 0);
+        assert_eq!(plans.for_login("claude", Some("work"), ms).count(), 0);
+        let mut p = payload(now);
+        let old = serde_json::to_value(&p.usage).unwrap();
+        assert!(plans.changed(std::slice::from_ref(&p), ms, ms));
+        plans.attach(std::slice::from_mut(&mut p), ms);
+        assert_eq!(serde_json::to_value(&p.usage).unwrap(), old);
+        assert!(!plans.changed(std::slice::from_ref(&p), ms, ms));
+        assert!(plans.changed(std::slice::from_ref(&p), ms, ms + day));
+        assert!(!plans.changed(std::slice::from_ref(&p), ms + day, ms + day));
+        let copy: ProviderPayload =
+            serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        let rows = payload_to_rows_with_costs(vec![copy], &Default::default());
+        let row = &rows[0];
+        assert_eq!(row.weekly_used, Some(40));
+        assert!(row.weekly_reset.contains("planned"), "{}", row.weekly_reset);
+        let pace = row.weekly_pace.unwrap();
+        assert!((pace.projected_percent - 80.).abs() < 0.01);
+        assert!((pace.delta_percent + 10.).abs() < 0.01);
+        assert!(pace.will_last_to_reset);
+        assert!(
+            crate::panel::overview(row)
+                .iter()
+                .any(|line| line.reset.contains("planned"))
+        );
+        std::fs::write(&file, "[]").unwrap();
+        assert!(Plans::load(&config).changed(&[p], ms, ms));
+        std::fs::remove_dir_all(store).unwrap();
+    }
+
+    #[test]
+    fn planned_reset_expiry_never_clears_usage() {
+        let now = Utc::now();
+        let ms = now.timestamp_millis();
+        let p = payload(now);
+        let mut w = p.usage.clone().unwrap().secondary;
+        let mut plan = PlannedReset {
+            at: ms - 1000,
+            created: ms - HOUR,
+            minutes: Some(10080),
+        };
+        assert!(plan.pending(&p, now));
+        let status = Forecast::apply(&mut w, &[plan], now);
+        assert!(status.awaiting && !status.planned);
+        assert!(status.label("later".into()).contains("awaiting"));
+        assert_eq!(w.as_ref().unwrap().used_percent, Some(40));
+        plan.at = ms - HOUR;
+        assert!(!Forecast::apply(&mut w, &[plan], now).awaiting);
+        plan.at = ms + 7 * 24 * HOUR;
+        assert!(!Forecast::apply(&mut w, &[plan], now).planned);
+        plan.at = ms + HOUR;
+        plan.minutes = Some(300);
+        assert!(!Forecast::apply(&mut w, &[plan], now).planned);
+        plan.minutes = None;
+        plan.at = ms - 1000;
+        w.as_mut().unwrap().opened_at = Some(now.to_rfc3339());
+        assert!(!Forecast::apply(&mut w, &[plan], now).awaiting);
+        let mut fresh = p;
+        fresh.usage.as_mut().unwrap().secondary = w;
+        assert!(!plan.pending(&fresh, now));
+    }
+}

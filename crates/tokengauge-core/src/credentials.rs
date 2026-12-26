@@ -1436,6 +1436,35 @@ pub(crate) mod tests {
     /// A window that has reset since makes the carried figures wrong however
     /// young they are.
     #[test]
+    fn a_planned_reset_rechecks_an_inactive_login() {
+        let (store, config) = store_with_every_kind("planned-refetch");
+        let now = Utc::now();
+        let mut recent = ProviderPayload::live(
+            "claude",
+            "carried",
+            crate::UsageSnapshot::at(now - chrono::Duration::minutes(1)),
+        );
+        recent.credential.name = Some("perso".into());
+        recent.credential.active = Some(false);
+        recent.credential.account_digest = Some(inferfolio::usage::account_digest("u-perso"));
+        let path = store.join(".planned-resets.json");
+        for (login, source) in [("work", "carried"), ("perso", "fetched")] {
+            let at = now.timestamp_millis() - 1000;
+            std::fs::write(&path,serde_json::json!([{"provider":"claude","login":login,"minutes":null,"created":at-1000,"at":at}]).to_string()).unwrap();
+            set_mode(&path, 0o600);
+            let (payloads, _) = fetch_provider(
+                "claude",
+                &FAKE,
+                &config,
+                std::slice::from_ref(&recent),
+                live_payload,
+            );
+            assert_eq!(named(&payloads, "perso").source.as_deref(), Some(source));
+        }
+        std::fs::remove_dir_all(store).unwrap();
+    }
+
+    #[test]
     fn an_inactive_credential_is_carried_until_it_is_due() {
         let (store, config) = store_with_every_kind("carry");
         let now = Utc::now();

@@ -130,14 +130,17 @@ pub fn last_switch_ms(store: &Path, provider: &str) -> Option<i64> {
     all.get(provider).copied()
 }
 
-pub(crate) fn plan_file(store: &Path) -> Option<Vec<u8>> {
+pub(crate) fn plan_file(store: &Path) -> Result<Option<Vec<u8>>, String> {
     let path = store.join(".planned-resets.json");
-    private(store, Guard::Writes).ok()?;
-    private(&path, Guard::Reads).ok()?;
-    path.symlink_metadata()
-        .ok()?
-        .is_file()
-        .then(|| std::fs::read(path).ok())?
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+        Ok(meta) if !meta.is_file() => return Err("not a regular file".into()),
+        Ok(_) => {}
+    }
+    private(store, Guard::Writes)?;
+    private(&path, Guard::Reads)?;
+    std::fs::read(path).map(Some).map_err(|e| e.to_string())
 }
 
 /// Read every credential a provider has in the store.
@@ -732,6 +735,13 @@ fn checks_with(
         return vec![check(label, false, format!("refused: {why}"))];
     }
     let mut out = vec![check(label, true, String::new())];
+    if let Err(why) = crate::planned::Plans::read(&store) {
+        out.push(check(
+            "planned resets".into(),
+            false,
+            format!(".planned-resets.json: {why}"),
+        ));
+    }
     for provider in crate::stored_providers() {
         if !config.providers.is_enabled(provider) {
             continue;

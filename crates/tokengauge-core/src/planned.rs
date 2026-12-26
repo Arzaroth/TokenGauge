@@ -21,9 +21,21 @@ impl Plans {
         config
             .credentials
             .store_root()
-            .and_then(|store| crate::credentials::plan_file(&store))
-            .and_then(|file| serde_json::from_slice(&file).ok())
+            .and_then(|store| Self::read(&store).ok())
             .unwrap_or_default()
+    }
+
+    pub fn read(store: &std::path::Path) -> Result<Self, String> {
+        let Some(file) = crate::credentials::plan_file(store)? else {
+            return Ok(Self::default());
+        };
+        serde_json::from_slice(&file).map_err(|e| {
+            format!(
+                "invalid plan data at line {}, column {}",
+                e.line(),
+                e.column()
+            )
+        })
     }
 
     pub fn for_login<'a>(

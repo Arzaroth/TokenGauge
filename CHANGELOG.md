@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Forecast usage against announced resets scheduled in Remuda. TokenGauge
+  marks planned deadlines, checks usage when they arrive and keeps reported
+  limits in force while waiting for confirmation.
+
 ## [0.70.0] - 2026-12-25
 
 ### Added

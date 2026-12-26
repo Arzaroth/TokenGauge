@@ -158,6 +158,13 @@ allowance than the share of time elapsed. The forecast uses recent usage
 when available. Hover the header to reveal secondary actions. Waybar and
 the TUI keep the numbers visible in text.
 
+If a provider announces an early refill, use **Plan a reset** in Remuda's
+Quota page or run `remuda reset plan codex --at "2026-12-26 16:00 PST"`.
+With a shared credential store, TokenGauge marks the earlier reset as
+planned and adjusts the pace tick and forecast. Actual usage stays visible.
+An unconfirmed plan expires after an hour. Use `remuda reset list` and
+`remuda reset cancel ID` to manage plans.
+
 The view is shared across frontends. Newly generated configs start in
 Overview. Existing configs keep Details until you switch. You can also use
 `tokengauge --set-panel overview=true` or `overview=false`. The Waybar tooltip

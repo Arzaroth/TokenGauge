@@ -35,7 +35,26 @@ first. Shown next to each reset on every frontend, as a badge resolved in
   which is why frontends re-render on a short cycle
   ([../architecture/snapshot.md](../architecture/snapshot.md)).
 
+## Planned resets
+
+Remuda's Quota page and `remuda reset plan` can announce a refill for
+all logins of a provider, a named login, all durations or a duration in
+minutes. On the rendered copy of a window, the earliest matching future
+plan can shorten the deadline. The opening stays at the later of the
+recorded opening and the original deadline minus the full duration.
+This changes the even pace tick and the projection while preserving
+elapsed time, measured burn and [offers](usage-promotions.md).
+
+The panel labels this forecast as planned. Once due, a plan awaiting a
+new opening stops influencing pace. The normal deadline or a later plan
+takes over. The pending label expires after an hour. A new opening at or
+after the planned instant confirms that window. See the [shared file
+decision](../decisions/DEC-20261226-c8ec9e-planned-resets.md).
+
 ## Sources
+
+- [Planned reset calculations and tests](../../crates/tokengauge-core/src/planned.rs)
+- [Row rendering](../../crates/tokengauge-core/src/rows.rs)
 
 - [`crates/tokengauge-core/src/pace.rs`](../../crates/tokengauge-core/src/pace.rs) (`UsagePace`, `PaceStage`, `badge`, `EARLY_FRACTION`)
 - [`crates/tokengauge-core/src/panel.rs`](../../crates/tokengauge-core/src/panel.rs) (`Tone::for_pace`, limit rows)

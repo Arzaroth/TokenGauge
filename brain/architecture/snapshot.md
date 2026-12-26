@@ -137,7 +137,17 @@ update check, and reloads config on SIGHUP (`signal_daemon_reload` matches
   **installed** daemon. Point `--config` at a config whose `cache_file` lives
   elsewhere to exercise new panel code.
 
+## Planned deadlines
+
+A matching payload carries optional `plannedResets` alongside unchanged
+provider usage. The writer attaches the list after recording history.
+A plan change or a deadline crossed since fetch start makes the snapshot
+stale. The render path checks real expiry first. [Pace](../features/pace.md#planned-resets)
+uses plans on a private copy.
+
 ## Sources
+
+- [Planned deadline comparison and tests](../../crates/tokengauge-core/src/planned.rs)
 
 - [Private Codex evidence](../../crates/tokengauge-core/src/codex/rejection.rs) and [publication tests](../../crates/tokengauge-core/src/codex/rejection_tests.rs)
 - [`crates/tokengauge-core/src/snapshot.rs`](../../crates/tokengauge-core/src/snapshot.rs) (`cache_is_stale`, `write_cache_full`, `retain_enabled`, `CacheMeta`, `CACHE_SCHEMA_VERSION`)

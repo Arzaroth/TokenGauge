@@ -68,7 +68,11 @@ Notes:
   Requests carry the Hub's agent, `antigravity/hub/2.38.0 <os>/<arch>`, since
   Cloud Code leaves quota groups out for another client. The Gemini group is the
   plan's gauges; an answer with none (Ultra's lists only Claude and GPT) has no
-  gauges, and every group is an extra row. A reset at the epoch is a bucket that
+  gauges, and every group is an extra row. An account without a plan gets one
+  "All Models" group with a bucket per model and effort, none naming its window.
+  They fold into one row per family, Gemini and Claude/GPT, showing the bucket
+  closest to its cap with no window length
+  ([DEC-20261226-cef615](../decisions/DEC-20261226-cef615-antigravity-windowless-models.md)). A reset at the epoch is a bucket that
   has not started, so it carries no reset.
 - **DeepSeek** sells a balance, one entry per currency, and the funded one is
   shown. CNY is `CreditUnit::Cny` and is never drawn as dollars.

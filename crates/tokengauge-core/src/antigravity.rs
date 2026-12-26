@@ -450,12 +450,12 @@ impl Bucket {
         })
     }
 
-    fn to_window(&self, minutes: u32) -> Option<UsageWindow> {
+    fn to_window(&self, minutes: Option<u32>) -> Option<UsageWindow> {
         Some(UsageWindow {
             used_percent: Some(self.used_percent()?),
             reset_description: None,
             resets_at: self.reset().map(str::to_string),
-            window_minutes: Some(minutes),
+            window_minutes: minutes,
             burn: None,
             opened_at: None,
         })
@@ -468,6 +468,34 @@ impl Bucket {
     fn is_week(&self) -> bool {
         self.names(&["week"])
     }
+}
+
+/// An account without a plan gets one group listing every model, each bucket
+/// standing for whichever cap of its pool is closest and naming no window.
+fn extra_title(group: &str, bucket: &Bucket) -> (String, Option<u32>) {
+    let family = if group.to_lowercase().contains("claude") {
+        "Claude/GPT"
+    } else {
+        group
+    };
+    if bucket.is_week() {
+        (format!("{family} Weekly"), Some(WEEK_MINUTES))
+    } else if bucket.is_session() {
+        (format!("{family} Session"), Some(SESSION_MINUTES))
+    } else if bucket.names(&["claude", "gpt"]) {
+        ("Claude/GPT".into(), None)
+    } else if bucket.names(&["gemini"]) {
+        ("Gemini".into(), None)
+    } else {
+        (family.into(), None)
+    }
+}
+
+/// Orders buckets of a row by usage, then by reset, where none comes first.
+fn spent(window: &UsageWindow) -> (Option<u8>, Option<DateTime<Utc>>) {
+    let reset = window.resets_at.as_deref();
+    let reset = reset.and_then(|raw| DateTime::parse_from_rfc3339(raw).ok());
+    (window.used_percent, reset.map(|at| at.to_utc()))
 }
 
 fn is_gemini(group: &Group) -> bool {
@@ -499,40 +527,42 @@ fn to_payload(
                     .buckets
                     .iter()
                     .filter(|b| b.is_session())
-                    .find_map(|b| b.to_window(SESSION_MINUTES)),
+                    .find_map(|b| b.to_window(Some(SESSION_MINUTES))),
                 group
                     .buckets
                     .iter()
                     .filter(|b| b.is_week())
-                    .find_map(|b| b.to_window(WEEK_MINUTES)),
+                    .find_map(|b| b.to_window(Some(WEEK_MINUTES))),
             )
         });
 
-    let mut extra_rate_windows = Vec::new();
+    let mut extras: Vec<(String, UsageWindow)> = Vec::new();
     for (index, group) in groups.iter().enumerate() {
         if Some(index) == main {
             continue;
         }
         let name = group.display_name.as_deref().unwrap_or("Other").trim();
-        let short = if name.to_lowercase().contains("claude") {
-            "Claude/GPT"
-        } else {
-            name
-        };
         for bucket in &group.buckets {
-            let week = bucket.is_week();
-            let minutes = if week { WEEK_MINUTES } else { SESSION_MINUTES };
-            let title = format!("{short} {}", if week { "Weekly" } else { "Session" });
-            if let Some(window) = bucket.to_window(minutes) {
-                extra_rate_windows.push(ExtraRateWindow {
-                    id: Some(format!("antigravity-{}", slug(&title))),
-                    title: Some(title),
-                    window: Some(window),
-                    placeholder: false,
-                });
+            let (title, minutes) = extra_title(name, bucket);
+            let Some(window) = bucket.to_window(minutes) else {
+                continue;
+            };
+            match extras.iter_mut().find(|(seen, _)| *seen == title) {
+                Some((_, kept)) if spent(&window) > spent(kept) => *kept = window,
+                Some(_) => {}
+                None => extras.push((title, window)),
             }
         }
     }
+    let extra_rate_windows = extras
+        .into_iter()
+        .map(|(title, window)| ExtraRateWindow {
+            id: Some(format!("antigravity-{}", slug(&title))),
+            title: Some(title),
+            window: Some(window),
+            placeholder: false,
+        })
+        .collect();
 
     let mut payload = ProviderPayload::live(
         "antigravity",
@@ -727,6 +757,70 @@ mod tests {
             .filter_map(|w| w.title.as_deref())
             .collect();
         assert_eq!(titles, ["Claude/GPT Weekly", "Claude/GPT Session"]);
+    }
+
+    #[test]
+    fn models_listed_without_a_window_make_one_row_per_family() {
+        let usage = usage(
+            r#"{"groups":[{"displayName":"All Models","buckets":[
+                {"bucketId":"gemini-3.1-pro-high","displayName":"Gemini 3.1 Pro (High)","remainingFraction":1},
+                {"bucketId":"gemini-3.8-flash-low","displayName":"Gemini 3.8 Flash (Low)","remainingFraction":0.4,"resetTime":"2026-12-27T00:00:00Z"},
+                {"bucketId":"gemini-3.8-flash-high","displayName":"Gemini 3.8 Flash (High)","remainingFraction":0.9},
+                {"bucketId":"claude-opus-5-5-max","displayName":"Claude Opus 5.5 (Max)","remainingFraction":1},
+                {"bucketId":"claude-sonnet-5-5-low","displayName":"Claude Sonnet 5.5 (Low)","remainingFraction":1},
+                {"bucketId":"tab-complete","remainingFraction":1}]}]}"#,
+        );
+        assert!(usage.primary.is_none() && usage.secondary.is_none());
+        let rows: Vec<_> = usage
+            .extra_rate_windows
+            .iter()
+            .map(|row| {
+                let window = row.window.as_ref().unwrap();
+                (
+                    row.id.as_deref().unwrap(),
+                    row.title.as_deref().unwrap(),
+                    window.used_percent,
+                    window.resets_at.as_deref(),
+                    window.window_minutes,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "antigravity-gemini",
+                    "Gemini",
+                    Some(60),
+                    Some("2026-12-27T00:00:00Z"),
+                    None
+                ),
+                ("antigravity-claude-gpt", "Claude/GPT", Some(0), None, None),
+                ("antigravity-all-models", "All Models", Some(0), None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn equally_spent_models_keep_the_later_reset_in_any_order() {
+        let pro = r#"{"bucketId":"gemini-3.1-pro-high","remainingFraction":0.4}"#;
+        let flash = r#"{"bucketId":"gemini-3.8-flash-low","remainingFraction":0.4,"resetTime":"2026-12-27T00:00:00Z"}"#;
+        let later = r#"{"bucketId":"gemini-4-neon-low","remainingFraction":0.4,"resetTime":"2026-12-30T00:00:00Z"}"#;
+        for (buckets, reset) in [
+            ([pro, flash], "2026-12-27T00:00:00Z"),
+            ([flash, pro], "2026-12-27T00:00:00Z"),
+            ([flash, later], "2026-12-30T00:00:00Z"),
+            ([later, flash], "2026-12-30T00:00:00Z"),
+        ] {
+            let usage = usage(&format!(
+                r#"{{"groups":[{{"displayName":"All Models","buckets":[{}]}}]}}"#,
+                buckets.join(",")
+            ));
+            assert_eq!(usage.extra_rate_windows.len(), 1);
+            let window = usage.extra_rate_windows[0].window.as_ref().unwrap();
+            assert_eq!(window.used_percent, Some(60));
+            assert_eq!(window.resets_at.as_deref(), Some(reset), "{buckets:?}");
+        }
     }
 
     /// A bucket that has not started reports its reset as the epoch.

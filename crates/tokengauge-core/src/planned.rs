@@ -237,6 +237,68 @@ mod tests {
     }
 
     #[test]
+    fn a_future_plan_cannot_revive_pace_after_a_real_reset() {
+        let now = Utc::now();
+        let mut p = payload(now);
+        let usage = p.usage.as_mut().unwrap();
+        usage.updated_at = Some((now - chrono::Duration::minutes(61)).to_rfc3339());
+        usage.primary = Some(UsageWindow {
+            used_percent: Some(80),
+            reset_description: None,
+            resets_at: Some((now - chrono::Duration::minutes(1)).to_rfc3339()),
+            window_minutes: Some(300),
+            opened_at: Some((now - chrono::Duration::minutes(301)).to_rfc3339()),
+            burn: Some(crate::Burn {
+                per_hour: 20.,
+                over_minutes: 60,
+            }),
+        });
+        p.credential.planned_resets.push(PlannedReset {
+            at: now.timestamp_millis() + HOUR,
+            created: now.timestamp_millis() - 2 * HOUR,
+            minutes: Some(300),
+        });
+        let rows = payload_to_rows_with_costs(vec![p], &Default::default());
+        let row = &rows[0];
+        assert_eq!(row.session_used, Some(0));
+        assert!(row.session_reset.contains("planned"));
+        assert!(row.session_pace.is_none());
+        let lines = crate::panel::overview(row);
+        assert!(lines[0].marker.is_none());
+        assert!(!lines[1].reset.starts_with("in "));
+    }
+
+    #[test]
+    fn overview_keeps_plan_labels_per_window_without_a_store_login() {
+        let now = Utc::now();
+        let mut p = payload(now);
+        p.provider = "mistral".into();
+        p.credential = Default::default();
+        let usage = p.usage.as_mut().unwrap();
+        usage.extra_rate_windows.push(crate::ExtraRateWindow {
+            id: None,
+            title: Some("Other".into()),
+            placeholder: false,
+            window: usage.secondary.clone(),
+        });
+        for (offset, label) in [(24 * HOUR, "planned"), (-1000, "awaiting confirmation")] {
+            p.credential.planned_resets = vec![PlannedReset {
+                at: now.timestamp_millis() + offset,
+                created: now.timestamp_millis() - HOUR,
+                minutes: Some(10080),
+            }];
+            let rows = payload_to_rows_with_costs(vec![p.clone()], &Default::default());
+            assert!(rows[0].credential.is_none());
+            let lines = crate::panel::overview(&rows[0]);
+            assert_eq!(lines.len(), 2);
+            for line in lines {
+                assert!(line.reset.contains(label), "{}", line.reset);
+                assert!(line.tooltip.contains(label), "{}", line.tooltip);
+            }
+        }
+    }
+
+    #[test]
     fn planned_countdown_without_an_opening_has_no_pace() {
         let now = Utc::now();
         let mut p = payload(now);

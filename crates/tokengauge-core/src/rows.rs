@@ -525,8 +525,14 @@ mod tests {
     fn a_window_that_reset_since_the_write_reads_empty() {
         let now = Utc::now();
         let written = now - chrono::Duration::hours(2);
+        let mut expired = window_resetting_at(now - chrono::Duration::hours(1), 93);
+        expired.opened_at = Some((now - chrono::Duration::hours(6)).to_rfc3339());
+        expired.burn = Some(Burn {
+            per_hour: 15.,
+            over_minutes: 60,
+        });
         let usage = UsageSnapshot {
-            primary: Some(window_resetting_at(now - chrono::Duration::hours(1), 93)),
+            primary: Some(expired),
             secondary: Some(window_resetting_at(now + chrono::Duration::hours(1), 40)),
             // Already past when the provider reported it: kept as reported.
             tertiary: Some(window_resetting_at(now - chrono::Duration::hours(3), 12)),
@@ -542,6 +548,8 @@ mod tests {
         let primary = usage.primary.unwrap();
         assert_eq!(primary.used_percent, Some(0));
         assert!(primary.resets_at.is_none());
+        assert!(primary.opened_at.is_none());
+        assert!(primary.burn.is_none());
         assert_eq!(primary.window_minutes, Some(300));
         assert_eq!(usage.secondary.unwrap().used_percent, Some(40));
         assert_eq!(usage.tertiary.unwrap().used_percent, Some(12));

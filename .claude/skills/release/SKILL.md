@@ -120,10 +120,10 @@ BASE_REF=origin/master mise run gate || exit 1
 ```
 
 Use babysit-pr to push the release branch to origin and open a ready PR
-on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
-Integrate under AGENTS.md and verify the resulting master on both hosts.
+on GitHub. Wait for CI, hosted OCR and required approvals.
+Integrate under AGENTS.md and verify the merged commit on GitHub.
 Check the integrated version and changelog. Set `integrated_sha` to the
-full squash commit ID verified on both hosts. Fetch the integration and
+full squash commit ID verified on GitHub. Fetch the integration and
 confirm it belongs to master before tagging that exact commit.
 
 ```bash

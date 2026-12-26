@@ -1198,6 +1198,34 @@ pub(crate) mod tests {
         )
     }
 
+    #[test]
+    fn doctor_reports_invalid_plans_without_disclosing_their_contents() {
+        let store = temp_store("plan-doctor");
+        let mut config = TokenGaugeConfig::default();
+        config.credentials.store = store.clone();
+        let check = || {
+            checks_with(&config, Utc::now(), |_| None)
+                .into_iter()
+                .find(|c| c.label == "planned resets")
+        };
+        assert!(check().is_none());
+        let file = store.join(".planned-resets.json");
+        std::fs::write(&file, "private-value").unwrap();
+        set_mode(&file, 0o600);
+        let invalid = check().unwrap();
+        assert!(!invalid.ok);
+        assert!(invalid.detail.contains("invalid"));
+        assert!(!invalid.detail.contains("private-value"));
+        std::fs::write(&file, "[]").unwrap();
+        assert!(check().is_none());
+        #[cfg(unix)]
+        {
+            set_mode(&file, 0o644);
+            assert!(!check().unwrap().ok);
+        }
+        std::fs::remove_dir_all(store).unwrap();
+    }
+
     /// Validated, not statted: an expired or unverified credential is a red
     /// line, and one the next fetch would ask about is a green one.
     #[test]

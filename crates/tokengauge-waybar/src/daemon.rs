@@ -1016,6 +1016,48 @@ mod tests {
         let _ = std::fs::remove_file(&sock);
     }
 
+    #[test]
+    fn a_plan_due_during_fetch_arms_early_wake_only_for_the_new_snapshot() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokengauge_core::{ProviderPayload, StoreSeen, write_cache_full};
+
+        let dir = unique_test_dir("plan-mid-fetch");
+        let mut config = test_config(dir.join("cache.json"));
+        config.credentials.store = dir.clone();
+        let now = now_ms();
+        let plan = dir.join(".planned-resets.json");
+        std::fs::write(
+            &plan,
+            serde_json::json!([{
+                "provider": "codex", "at": now - 1000, "created": now - 5000
+            }])
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut store = StoreSeen::now(&config);
+        store.at_ms = now - 2000;
+        let payload: ProviderPayload = serde_json::from_value(serde_json::json!({
+            "provider": "codex", "usage": {"primary": null, "secondary": null}
+        }))
+        .unwrap();
+        write_cache_full(
+            &config.cache_file,
+            &mut [payload],
+            &[],
+            &Default::default(),
+            &config,
+            None,
+            Some(&store),
+        )
+        .unwrap();
+        assert!(cache_is_stale(&config));
+        assert!(early_wake_armed(&config, store.at_ms));
+        assert!(!early_wake_armed(&config, now));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// The rollover case: the snapshot goes stale between fetches, at an
     /// instant `refresh_secs` does not line up with. The daemon has to notice
     /// it, because since `--json` is served from here no frontend will.

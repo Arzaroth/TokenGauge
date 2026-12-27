@@ -6,7 +6,10 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 
 use super::jsonl::{self, FileEvents, LineBuffer};
-use super::{Firsts, Source, TokenCounts, UsageEvent, dedup_key, first_seen, transcript_files};
+use super::{
+    Firsts, Source, TokenCounts, UsageEvent, dedup_key, first_seen, modified_cutoff,
+    transcript_files,
+};
 
 #[derive(Deserialize)]
 struct Step {
@@ -44,6 +47,7 @@ pub(super) fn read_events(
     firsts: &mut Firsts,
     gaps: &mut Vec<PathBuf>,
 ) -> Vec<UsageEvent> {
+    let cutoff = modified_cutoff(since);
     let mut seen = HashSet::new();
     let mut events = Vec::new();
     for root in roots {
@@ -69,7 +73,17 @@ pub(super) fn read_events(
             }
             let session = format!("agy:{}", entry.file_name().to_string_lossy());
             let logs = entry.path().join(".system_generated/logs");
-            for path in transcript_files(&logs, since, gaps, transcript) {
+            let paths = transcript_files(&logs, NaiveDate::MIN, gaps, transcript);
+            if let Some(cutoff) = cutoff
+                && paths.iter().all(|path| {
+                    path.metadata()
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|at| at < cutoff)
+                })
+            {
+                continue;
+            }
+            for path in paths {
                 match read_file(&path, &session, since, &seen) {
                     Ok(file) => file.commit(&mut seen, firsts, &mut events),
                     Err(_) => gaps.push(path),

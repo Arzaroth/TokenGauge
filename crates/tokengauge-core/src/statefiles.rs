@@ -589,6 +589,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn antigravity_backfill_tracks_the_last_available_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        let groups = |root: Option<&Path>| groups_for_root(&["antigravity"], root);
+        let done = |root: Option<&Path>| groups(root).is_subset(&backfill_coverage(&cache));
+        fs::write(
+            backfill_marker_path(&cache),
+            "2026-01-01\ncloud\nantigravity",
+        )
+        .unwrap();
+        assert!(!done(Some(&first)));
+        mark_backfill_groups(&cache, groups(None));
+        assert!(done(None));
+        assert!(!done(Some(&first)));
+        mark_backfill_groups(&cache, groups(Some(&first)));
+        assert!(done(Some(&first)));
+        assert!(!done(Some(&second)));
+        mark_backfill_groups(&cache, groups(Some(&second)));
+        assert!(!done(Some(&first)));
+        assert!(done(Some(&second)));
+        assert!(backfill_done(&cache, &["codex"]));
+        assert!(
+            !fs::read_to_string(backfill_marker_path(&cache))
+                .unwrap()
+                .contains("second")
+        );
+    }
+
+    #[test]
     fn a_deferred_backfill_waits_its_hour() {
         let root = cache_test_dir("backfill-retry");
         let cache = root.join("tokengauge-usage.json");

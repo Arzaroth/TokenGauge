@@ -1140,6 +1140,52 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_keeps_missing_prices_across_the_daily_fold() {
+        let today = day(2026, 12, 1);
+        let yesterday = day(2026, 11, 30);
+        let mut events = vec![event("antigravity", "a", today, 10)];
+        let price: pricing::ModelPrice =
+            serde_json::from_str(r#"{"input_cost_per_token":0.01,"output_cost_per_token":0.01}"#)
+                .unwrap();
+        let prices =
+            pricing::PriceTable::from_models(["a", "b", "c", "d"].map(|name| (name, price)));
+        for (name, tokens) in [("a", 500), ("b", 400), ("c", 300), ("d", 200)] {
+            events.push(event("antigravity", name, yesterday, tokens));
+        }
+        let report = build_report(&events, &prices, today);
+        let priced = &report.costs["antigravity"];
+        assert!(
+            serde_json::to_value(priced)
+                .unwrap()
+                .get("has_unpriced")
+                .is_none()
+        );
+        events.push(event("antigravity", "missing", yesterday, 100));
+        let report = build_report(&events, &prices, today);
+        let cost = &report.costs["antigravity"];
+        let other = cost
+            .weekly_history
+            .iter()
+            .find(|d| d.date == "2026-11-30")
+            .unwrap()
+            .by_model
+            .iter()
+            .find(|m| m.model == "other")
+            .unwrap();
+        assert_eq!(other.tokens, 300);
+        assert!(other.usd > 0.0);
+        let saved = serde_json::to_value(cost).unwrap();
+        assert_eq!(saved["has_unpriced"], true);
+        assert!(
+            serde_json::from_value::<CostInfo>(saved)
+                .unwrap()
+                .has_unpriced
+        );
+        let later = build_report(&events, &prices, day(2026, 12, 8));
+        assert!(!later.costs["antigravity"].has_unpriced);
+    }
+
+    #[test]
     fn an_unpriced_model_is_reported_rather_than_billed_at_zero() {
         let prices = pricing::PriceTable::vendored();
         let events = vec![event(

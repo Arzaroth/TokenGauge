@@ -213,6 +213,18 @@ mod tests {
     }
 
     #[test]
+    fn the_first_readable_copy_supplies_the_step_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("a/.system_generated/logs");
+        write(&logs, "transcript_full.jsonl", STEP.replace("3167", "99"));
+        write(&logs, "chunks/transcript/00000000.jsonl", STEP);
+        let read = read_checked(&roots(dir.path()), NaiveDate::MIN);
+        assert!(read.gaps.is_empty());
+        assert_eq!(read.events.len(), 1);
+        assert_eq!(read.events[0].tokens.input, 3167);
+    }
+
+    #[test]
     fn a_bad_tail_leaves_the_step_to_the_readable_copy() {
         let dir = tempfile::tempdir().unwrap();
         let logs = dir.path().join("a/.system_generated/logs");

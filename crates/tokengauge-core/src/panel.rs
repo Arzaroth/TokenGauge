@@ -2029,6 +2029,16 @@ mod tests {
         let mut r = row();
         r.provider = "Antigravity".into();
         let mut data = cost();
+        data.monthly_models[0].usd = 0.0;
+        r.cost = Some(data.clone());
+        assert_eq!(
+            panel_spec(&r)
+                .iter()
+                .find(|s| s.id == "cost")
+                .unwrap()
+                .title,
+            "COST"
+        );
         data.has_unpriced = true;
         r.cost = Some(data);
         let panel = panel_spec(&r);

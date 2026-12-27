@@ -456,6 +456,29 @@ mod tests {
     }
 
     #[test]
+    fn unpriced_antigravity_history_uses_token_heights() {
+        let mut step = bucket("2026-08-25", 210);
+        step.provider = "antigravity".into();
+        step.model = "gemini-test-unpriced".into();
+        let panel = history_panel(
+            &store_with(vec![step]),
+            "antigravity",
+            day("2026-08-25"),
+            utc(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+        );
+        assert!(
+            panel.series[0]
+                .token_summary
+                .as_ref()
+                .unwrap()
+                .contains("210 tokens")
+        );
+        assert_eq!(panel.series[0].points.last().unwrap().fraction, 1.0);
+    }
+
+    #[test]
     fn local_history_averages_completed_steps_in_tokens() {
         let mut yesterday = bucket("2026-08-24", 290);
         yesterday.provider = "local".into();

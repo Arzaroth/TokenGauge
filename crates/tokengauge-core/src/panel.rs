@@ -2032,6 +2032,27 @@ mod tests {
     }
 
     #[test]
+    fn unpriced_antigravity_keeps_token_counts_without_dollars() {
+        let mut r = row();
+        r.provider = "Antigravity".into();
+        let mut data = cost();
+        data.monthly_models[0].usd = 0.0;
+        r.cost = Some(data);
+        let panel = panel_spec(&r);
+        let totals = panel.iter().find(|s| s.id == "cost").unwrap();
+        assert_eq!(totals.title, "TOKENS");
+        assert_eq!(totals.rows[1].value, format_tokens(1_400_000_000));
+        for section in panel
+            .iter()
+            .filter(|s| s.id.starts_with("tokens_by") || s.id == "cost")
+        {
+            for item in &section.rows {
+                assert!(!format!("{}{}{}", item.value, item.suffix, item.tooltip).contains('$'));
+            }
+        }
+    }
+
+    #[test]
     fn highest_usage_compares_the_configured_window_and_preserves_a_real_zero() {
         use crate::WaybarWindow::{Daily, Weekly};
         let mut a = row();

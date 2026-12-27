@@ -130,3 +130,106 @@ fn read_file(
     }
     Ok(file)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cost::{Roots, build_report, pricing::PriceTable, read_checked};
+
+    const STEP: &str = r#"{"type":"PLANNER_RESPONSE","step_index":3,"model":"gemini-test-unpriced","created_at":"2026-12-20T12:04:19Z","input_tokens":3167,"cache_read_tokens":18378,"output_tokens":185}"#;
+
+    fn write(root: &Path, name: &str, data: impl AsRef<[u8]>) -> PathBuf {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, data).unwrap();
+        path
+    }
+
+    fn roots(path: &Path) -> Roots {
+        Roots {
+            antigravity: vec![path.to_owned()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn counts_each_planner_step_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("a/.system_generated/logs");
+        for name in [
+            "transcript.jsonl",
+            "transcript_full.jsonl",
+            "chunks/transcript/00000000.jsonl",
+            "chunks/transcript_full/00000000.jsonl",
+        ] {
+            write(&logs, name, STEP);
+        }
+        let next = STEP.replace("index\":3", "index\":4");
+        write(&logs, "chunks/transcript/00000001.jsonl", &next);
+        write(
+            &logs,
+            "unrelated.jsonl",
+            STEP.replace("index\":3", "index\":5"),
+        );
+        write(dir.path(), "other/scratch/transcript.jsonl", STEP);
+        write(
+            dir.path(),
+            "b/.system_generated/logs/transcript.jsonl",
+            STEP,
+        );
+        let date = "2026-12-01".parse().unwrap();
+        let read = read_checked(&roots(dir.path()), date);
+        assert!(read.gaps.is_empty());
+        assert_eq!(read.events.len(), 3);
+        assert_eq!(read.events.iter().filter(|e| e.starts_session).count(), 2);
+        for event in &read.events {
+            assert_eq!(event.provider, "antigravity");
+            assert_eq!(event.tokens.input, 3167);
+            assert_eq!(event.tokens.cache_read, 18378);
+            assert_eq!(event.tokens.output, 185);
+            assert!(event.one_request);
+        }
+        let report = build_report(
+            &read.events,
+            &PriceTable::vendored(),
+            "2026-12-25".parse().unwrap(),
+        );
+        assert_eq!(report.costs["antigravity"].monthly_tokens, 3 * 21730);
+        assert_eq!(report.unpriced, ["gemini-test-unpriced"]);
+    }
+
+    #[test]
+    fn a_bad_tail_leaves_the_step_to_the_readable_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("a/.system_generated/logs");
+        let bad = write(
+            &logs,
+            "transcript.jsonl",
+            [STEP.as_bytes(), b"\n\xff"].concat(),
+        );
+        write(&logs, "transcript_full.jsonl", STEP.replace("3167", "5"));
+        let read = read_checked(&roots(dir.path()), NaiveDate::MIN);
+        assert_eq!(read.gaps, [bad]);
+        assert_eq!(read.events.len(), 1);
+        assert_eq!(read.events[0].tokens.input, 5);
+    }
+
+    #[test]
+    fn an_older_step_keeps_the_session_start_outside_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = STEP
+            .replace("12-20", "12-05")
+            .replace("index\":3", "index\":1");
+        let tool = STEP
+            .replace("PLANNER_RESPONSE", "TOOL_RESULT")
+            .replace("index\":3", "index\":2");
+        write(
+            dir.path(),
+            "a/.system_generated/logs/transcript.jsonl",
+            format!("{before}\n{tool}\n{STEP}\n{{"),
+        );
+        let read = read_checked(&roots(dir.path()), "2026-12-10".parse().unwrap());
+        assert_eq!(read.events.len(), 1);
+        assert!(!read.events[0].starts_session);
+    }
+}

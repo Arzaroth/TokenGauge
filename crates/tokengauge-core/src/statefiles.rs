@@ -552,6 +552,12 @@ pub(crate) mod tests {
         assert!(!backfill_done(&cache, &["codex", "mistral"]));
         mark_backfilled(&cache, &["mistral"]);
         assert!(backfill_done(&cache, &["codex", "local", "mistral"]));
+        assert!(!backfill_done(&cache, &["antigravity"]));
+        mark_backfilled(&cache, &["antigravity"]);
+        assert!(backfill_done(
+            &cache,
+            &["codex", "local", "mistral", "antigravity"]
+        ));
         let _ = fs::remove_dir_all(&root);
     }
 

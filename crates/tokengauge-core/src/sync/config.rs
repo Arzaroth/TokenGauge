@@ -253,6 +253,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn antigravity_can_be_left_out_of_sync() {
+        let path = config_with("antigravity", "");
+        config_set_sync_provider(&path, "Antigravity", false).unwrap();
+        let config: crate::TokenGaugeConfig =
+            toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(
+            config.sync.providers.resolve(&["claude", "antigravity"]),
+            ["claude"]
+        );
+        assert!(config.unknown_config_keys().is_empty());
+    }
+
+    #[test]
     fn mistral_can_be_left_out_and_put_back() {
         let path = config_with("mistral", "");
         for (on, synced) in [(false, vec!["claude"]), (true, vec!["claude", "mistral"])] {

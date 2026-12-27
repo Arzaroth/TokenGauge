@@ -60,7 +60,10 @@ All providers are read-only: TokenGauge never refreshes a token. Codex refreshes
 - **opencode Go** (opencode.ai): the key minted at opencode.ai/auth, from `OPENCODE_API_KEY` or from where opencode files it once pasted into the TUI with `/connect` (`opencode.db` in opencode 2, `auth.json` in opencode 1). Go only; Zen has no limits to draw.
 - **Cursor** (cursor.com): reads the `cursor-agent` CLI login, or set `CURSOR_ACCESS_TOKEN` (which takes precedence). `CURSOR_CONFIG_DIR` overrides the CLI's directory. On macOS the CLI keeps its login in `~/.cursor/auth.json` or, more often, the Keychain, and both are read. The IDE's own login is not read, so an IDE-only user signs in with `cursor-agent` once.
 - **Copilot**: the monthly allowance, from the endpoint the Copilot CLI reads. GitHub documents no personal-account usage API, so it may change without notice.
-- **Antigravity**: session and weekly limits. TokenGauge only reads `agy`'s sign-in. Its access token lapses within the hour, and TokenGauge then runs `agy usage` in the background so `agy` renews it. The plan reads Pro, Ultra 5x or Ultra 20x, weighed 1, 5 and 20 against Pro.
+- **Antigravity**: session and weekly limits, including the Starter weekly quota.
+  Native token counts come from `~/.gemini/antigravity-cli/brain` or `$AGY_DIR/brain`.
+  Copies of a step count once. Unpriced models such as Gemini Helium still show token totals.
+  TokenGauge only reads `agy`'s sign-in. Its access token lapses within the hour, and TokenGauge then runs `agy usage` in the background so `agy` renews it. The plan reads Pro, Ultra 5x or Ultra 20x, weighed 1, 5 and 20 against Pro.
 - **DeepSeek**: the prepaid balance.
 - **MiniMax**: Token Plan session and weekly limits.
 - **Mistral**: the monthly Vibe allowance, with its 5-hour and weekly windows when the plan has them, and the monthly API allowance. The key needs Mistral's `see_org_inference_usage` permission to report the whole organization. With Vibe's browser sign-in the figures update while you use Vibe and stay at the last reading otherwise, because that sign-in lapses after 15 minutes; an API key keeps them current. Spend and token history come from Vibe's own session logs.
@@ -556,8 +559,8 @@ codex = true
 
 GLM cannot sync yet: it has no transcript reader of its own - its spend is read
 only when the plan is driven through Claude Code - and sync buckets per-call
-events, so there is nothing behind it to bucket. Claude, Codex, Kimi, Grok, Mistral
-and Local take part when enabled.
+events, so there is nothing behind it to bucket. Claude, Codex, Kimi, Grok, Antigravity,
+Mistral and Local take part when enabled.
 
 ### Checking on it
 

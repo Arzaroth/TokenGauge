@@ -30,6 +30,10 @@ The drift check subtracts the month’s OpenBot background tokens from the Codex
 comparison. ccusage only sees the transcripts. Missing ordinary sessions still
 count as drift, and the reported native totals retain all calls.
 
+The [comparison](../../crates/tokengauge-core/src/fetch.rs) skips Antigravity
+because the ccusage parser cannot attribute agy sessions
+(`agy_has_no_ccusage_counterpart`). Unpriced models still appear in diagnostics.
+
 ## Sources
 
 - [Cost comparison and regression test](../../crates/tokengauge-core/src/fetch.rs) (`worst_token_drift`, `background_usage_stays_out_of_transcript_drift`) and [OpenBot totals](../../crates/tokengauge-core/src/cost/openbot.rs)

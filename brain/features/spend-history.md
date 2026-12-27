@@ -67,7 +67,7 @@ A normal fetch covers the current month and the last seven days.
 `cost::read_history` reaches back through the store's retention period.
 `sync::backfill` saves this history on the first fetch and writes
 `tokengauge-backfilled` even if it finds no events. The marker records
-`cloud`, `local` and `mistral` coverage separately (`statefiles::LATER_READERS`).
+`cloud`, `local`, `mistral` and `antigravity` coverage separately (`statefiles::LATER_READERS`).
 Legacy timestamps cover cloud readers only. Enabling a missing group triggers
 one more deep read.
 
@@ -144,6 +144,8 @@ Per-project history (needs a project key on every `UsageEvent`), editing or
 annotating the past, budgets and forecasts, exports beyond the raw rows.
 
 ## Sources
+
+- [Antigravity history](../../crates/tokengauge-core/src/history.rs) uses token heights and totals for a range with missing prices (`unpriced_antigravity_history_uses_token_heights`). [Backfill markers](../../crates/tokengauge-core/src/statefiles.rs) include Antigravity separately (`backfill_tracks_each_reader_group`).
 
 - [`crates/tokengauge-core/src/history.rs`](../../crates/tokengauge-core/src/history.rs) (`history_panel`, `covers`)
 - [`crates/tokengauge-core/src/sync/fleet.rs`](../../crates/tokengauge-core/src/sync/fleet.rs) (retention constants, rollup, `upsert_local`), [`crates/tokengauge-core/src/sync/hour.rs`](../../crates/tokengauge-core/src/sync/hour.rs), [`crates/tokengauge-core/src/sync/run.rs`](../../crates/tokengauge-core/src/sync/run.rs) (`backfill`)

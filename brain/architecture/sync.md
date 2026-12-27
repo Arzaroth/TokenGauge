@@ -176,7 +176,10 @@ maintained on every fetch whether or not sync is on (the gate is in
   peer's print for (it joined the fleet after those calls left the wire).
   Kimi's session is the directory under the group or
   workspace (every agent of it shares one), Grok's the `sessionId` its turns
-  name.
+  name. For Antigravity the session is the conversation directory prefixed
+  with `agy:`. The [provider override](../../crates/tokengauge-core/src/sync/config.rs)
+  and its test `antigravity_can_be_left_out_of_sync` cover exclusion.
+  [Setup bundles](../../crates/tokengauge-core/src/sync/bundle.rs) preserve that choice.
 - Separate file from the snapshot on purpose: the snapshot is rewritten wholesale
   on every fetch; the store must not be.
 - **Store retention and wire retention differ.** The store keeps

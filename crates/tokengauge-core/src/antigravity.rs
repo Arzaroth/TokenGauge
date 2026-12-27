@@ -1070,6 +1070,66 @@ mod tests {
     }
 
     #[test]
+    fn a_consumer_gets_the_exhausted_weekly_quota_on_its_own_project() {
+        let (base, served) = mock(vec![
+            (
+                200,
+                r#"{"paidTier":{"id":"free-tier"},"cloudaicompanionProject":"starter"}"#,
+            ),
+            (
+                200,
+                r#"{"groups":[{"displayName":"Gemini Models","buckets":[{
+                "bucketId":"gemini-weekly","window":"weekly","remainingFraction":0,
+                "resetTime":"2030-01-03T12:04:16Z"}]}]}"#,
+            ),
+        ]);
+        let text = r#"{"auth_method":"consumer","token":{"access_token":"sample"}}"#;
+        let sign_in = SignIn::parse(text).unwrap();
+        assert!(matches!(
+            sign_in.state(Utc::now()),
+            Login::Fresh { consumer: true, .. }
+        ));
+        let usage = fetch_stored_at(&base, text, Duration::from_secs(5), Utc::now())
+            .unwrap()
+            .usage
+            .unwrap();
+        let asked = served.join().unwrap();
+        for request in &asked {
+            assert!(
+                request
+                    .to_lowercase()
+                    .contains("x-aicode-account-track: consumer\r\n")
+            );
+        }
+        assert!(asked[1].contains(r#"{"project":"starter"}"#));
+        assert!(usage.primary.is_none() && usage.extra_rate_windows.is_empty());
+        let week = usage.secondary.unwrap();
+        assert_eq!(week.used_percent, Some(100));
+        assert_eq!(week.resets_at.as_deref(), Some("2030-01-03T12:04:16Z"));
+    }
+
+    #[test]
+    fn other_logins_do_not_claim_the_consumer_track() {
+        for method in [None, Some("enterprise")] {
+            let (base, served) = mock(vec![(200, "{}"), (200, "{}")]);
+            let mut login = json!({"access_token":"sample"});
+            if let Some(method) = method {
+                login["auth_method"] = json!(method);
+            }
+            fetch_stored_at(
+                &base,
+                &login.to_string(),
+                Duration::from_secs(5),
+                Utc::now(),
+            )
+            .unwrap();
+            for request in served.join().unwrap() {
+                assert!(!request.to_lowercase().contains("x-aicode-account-track:"));
+            }
+        }
+    }
+
+    #[test]
     fn a_stored_login_google_refuses_is_remudas_to_refresh() {
         let (base, served) = mock(vec![(401, "{}")]);
         let text = saved("perso", 30);

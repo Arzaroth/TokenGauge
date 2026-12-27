@@ -63,6 +63,7 @@ struct SignIn {
     #[serde(flatten)]
     flat: TokenBlock,
     id_token_email: Option<String>,
+    auth_method: Option<String>,
     tier_display_name: Option<String>,
 }
 
@@ -78,6 +79,7 @@ pub(crate) enum Login {
     Fresh {
         token: String,
         account: Option<String>,
+        consumer: bool,
     },
     Lapsed,
     Absent,
@@ -133,6 +135,7 @@ impl SignIn {
             Some(token) => Login::Fresh {
                 token: token.to_string(),
                 account: self.account(),
+                consumer: self.auth_method.as_deref() == Some("consumer"),
             },
             None => Login::Absent,
         }
@@ -239,10 +242,14 @@ fn fetch_stored_at(
     now: DateTime<Utc>,
 ) -> Result<ProviderPayload> {
     let sign_in = stored_sign_in(text)?;
-    if let Login::Fresh { token, .. } = sign_in.state(now) {
+    if let Login::Fresh {
+        token, consumer, ..
+    } = sign_in.state(now)
+    {
         return usage_for(
             base,
             &token,
+            consumer,
             timeout,
             now,
             "remuda refreshes stored credentials (`remuda refresh`)",
@@ -597,15 +604,20 @@ fn post<T: DeserializeOwned>(
     client: &reqwest::blocking::Client,
     base: &str,
     token: &str,
+    consumer: bool,
     method: &str,
     body: &Value,
     unauthorized_hint: &str,
 ) -> Result<T> {
-    let response = client
+    let mut request = client
         .post(format!("{base}/v1internal:{method}"))
         .bearer_auth(token)
         .header("user-agent", user_agent())
-        .json(body)
+        .json(body);
+    if consumer {
+        request = request.header("X-Aicode-Account-Track", "consumer");
+    }
+    let response = request
         .send()
         .with_context(|| format!("Antigravity {method} request failed"))?;
     check_status(response.status(), "Antigravity", unauthorized_hint)?;
@@ -616,13 +628,18 @@ fn post<T: DeserializeOwned>(
 
 pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
     static FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
-    let (token, account) = match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now) {
-        Login::Fresh { token, account } => (token, account),
-        Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
-        Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
-    };
+    let (token, account, consumer) =
+        match renewed_login(login, run_agy_usage, &FAILED_AT, Instant::now) {
+            Login::Fresh {
+                token,
+                account,
+                consumer,
+            } => (token, account, consumer),
+            Login::Lapsed => return Err(anyhow!("Antigravity sign-in expired - run `agy`")),
+            Login::Absent => return Err(anyhow!("Antigravity not signed in - run `agy`")),
+        };
     let hint = "run `agy` to sign in again";
-    let mut payload = usage_for(API_BASE, &token, timeout, Utc::now(), hint)?;
+    let mut payload = usage_for(API_BASE, &token, consumer, timeout, Utc::now(), hint)?;
     payload.credential.account_digest = account.as_deref().map(inferfolio::usage::account_digest);
     Ok(vec![payload])
 }
@@ -630,16 +647,26 @@ pub(crate) fn fetch(timeout: Duration) -> Result<Vec<ProviderPayload>> {
 fn usage_for(
     base: &str,
     token: &str,
+    consumer: bool,
     timeout: Duration,
     now: DateTime<Utc>,
     hint: &str,
 ) -> Result<ProviderPayload> {
     let client = http_client(timeout)?;
-    let assist: AssistResponse = post(&client, base, token, "loadCodeAssist", &json!({}), hint)?;
+    let assist: AssistResponse = post(
+        &client,
+        base,
+        token,
+        consumer,
+        "loadCodeAssist",
+        &json!({}),
+        hint,
+    )?;
     let summary: QuotaSummary = post(
         &client,
         base,
         token,
+        consumer,
         "retrieveUserQuotaSummary",
         &assist.project_body(),
         hint,
@@ -655,6 +682,7 @@ mod tests {
         Login::Fresh {
             token: token.into(),
             account: None,
+            consumer: false,
         }
     }
 

@@ -153,7 +153,7 @@ columns. The panel wire shape stays the same.
 
 ## Sources
 
-- [Antigravity panel](../../crates/tokengauge-core/src/panel.rs) keeps the `cost` section ID and uses a TOKENS heading with token totals when a model or day has tokens but no rated spend. The same choice hides dollar suffixes and preserves device freshness (`unpriced_antigravity_keeps_token_counts_without_dollars`).
+- [Antigravity panel](../../crates/tokengauge-core/src/panel.rs) keeps the `cost` section ID and uses a TOKENS heading with token totals when `CostInfo.has_unpriced` records a missing price before daily models are grouped. A known zero rate keeps the COST heading. The same choice hides dollar suffixes and preserves device freshness (`unpriced_antigravity_keeps_token_counts_without_dollars`).
 
 - [Planned forecast and overview tests](../../crates/tokengauge-core/src/planned.rs)
 

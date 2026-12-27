@@ -88,7 +88,10 @@ time, so it survives the rotation. See
 
 Antigravity records planner steps in `transcript.jsonl`, `transcript_full.jsonl`
 and their numbered chunks. The conversation directory and `step_index` identify
-one call across all copies. The reader skips a conversation only if all its
+one call across all copies. Files are read in sorted path order. If copies
+disagree, the first billed record from a file read successfully to EOF supplies
+the counts. A later copy can supply a missing step. The reader skips a
+conversation only if all its
 transcript files predate the file cutoff. For an active conversation, older
 chunks establish the first billed step. Only steps within the requested date
 range contribute tokens. A `PLANNER_RESPONSE` has disjoint input, cached
@@ -261,7 +264,12 @@ record, the decoder window, billed events and fleet data still take space.
 
 ## Sources
 
-- [Antigravity reader and tests](../../crates/tokengauge-core/src/cost/agy_cli.rs) (`read_events`, `counts_each_planner_step_once`, `an_old_chunk_keeps_a_resumed_session_out_of_the_start_count`, `a_bad_tail_leaves_the_step_to_the_readable_copy`).
+- [Native aggregation](../../crates/tokengauge-core/src/cost/mod.rs) sets
+  [`CostInfo.has_unpriced`](../../crates/tokengauge-core/src/payload.rs) for
+  missing prices in the current month or rolling week before grouping smaller
+  models under Other. See `antigravity_keeps_missing_prices_across_the_daily_fold`.
+
+- [Antigravity reader and tests](../../crates/tokengauge-core/src/cost/agy_cli.rs) (`read_events`, `counts_each_planner_step_once`, `the_first_readable_copy_supplies_the_step_counts`, `an_old_chunk_keeps_a_resumed_session_out_of_the_start_count`, `a_bad_tail_leaves_the_step_to_the_readable_copy`).
 
 - [OpenBot reader and regression tests](../../crates/tokengauge-core/src/cost/openbot.rs) cover the exporter with SQLite, transcript coexistence, duplicates, account refusal and incomplete reads.
 

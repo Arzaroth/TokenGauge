@@ -16,8 +16,9 @@ rated against LiteLLM's prices. Mechanism (readers, traps, pricing, ccusage):
 - **TOKENS BY DAY / BY MODEL / BY DEVICE** (`Bars`): per-day and per-model shares;
   the device split appears only for a fleet-merged provider
   ([fleet-sync.md](fleet-sync.md)).
-- Antigravity shows token totals for today and the month when a model or day
-  has usage without rated spend. The [panel test](../../crates/tokengauge-core/src/panel.rs)
+- Antigravity shows token totals for today and the month if any tokens in the
+  month or rolling week lack a price, including models grouped under Other.
+  A known zero rate keeps the cost display. The [panel test](../../crates/tokengauge-core/src/panel.rs)
   `unpriced_antigravity_keeps_token_counts_without_dollars` covers the labels and tooltips.
   Resuming an earlier conversation adds the new tokens without counting another
   session start ([reader and regression test](../../crates/tokengauge-core/src/cost/agy_cli.rs),

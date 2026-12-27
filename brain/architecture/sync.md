@@ -520,6 +520,11 @@ past the printed hours leaves them out again; an adoption moves the record
 
 ## Sources
 
+- [Backfill](../../crates/tokengauge-core/src/sync/run.rs) captures the enabled
+  reader groups before scanning. After a successful save without read gaps the
+  [marker](../../crates/tokengauge-core/src/statefiles.rs) retains only the latest
+  Antigravity root fingerprint (`antigravity_backfill_tracks_the_last_available_root`).
+
 - `crates/tokengauge-core/src/sync/{mod,contribution,fleet,hour,crypto,transport,s3,run,report,store,config}.rs` (`adopt`, `settle_adoptions`, `drop_vanished`, `store::lock`, `merge_local`, `KeySet`, `left_out`, `release_left_out`, `LeftOut`, `session_prints`, `PrintSet`)
 - [`crates/tokengauge-core/src/window_history.rs`](../../crates/tokengauge-core/src/window_history.rs) (`SharedWindows`, `WindowHistory::fold`, `WindowHistory::fold_closed`, `original_refill_openings_still_match_after_an_earlier_peer_joins`, `a_peer_refill_preserves_plans_between_compressed_usage_samples`, `nominal_reset_drift_never_absorbs_a_refill_in_any_peer_order`, `overlapping_refill_estimates_need_overlapping_readings`, `nearby_closed_refills_stay_separate_despite_reset_jitter`, `record`, `refresh_fleet_view`)
 - [`crates/tokengauge-core/src/fetch.rs`](../../crates/tokengauge-core/src/fetch.rs) (`native_costs`), [`crates/tokengauge-core/src/cost/mod.rs`](../../crates/tokengauge-core/src/cost/mod.rs) (`window_start`, `dedup_key`, `read_checked`, `TranscriptRead`)

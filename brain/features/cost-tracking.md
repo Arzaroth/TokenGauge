@@ -19,6 +19,9 @@ rated against LiteLLM's prices. Mechanism (readers, traps, pricing, ccusage):
 - Antigravity shows token totals for today and the month when a model or day
   has usage without rated spend. The [panel test](../../crates/tokengauge-core/src/panel.rs)
   `unpriced_antigravity_keeps_token_counts_without_dollars` covers the labels and tooltips.
+  Resuming an earlier conversation adds the new tokens without counting another
+  session start ([reader and regression test](../../crates/tokengauge-core/src/cost/agy_cli.rs),
+  `an_old_chunk_keeps_a_resumed_session_out_of_the_start_count`).
 - OpenRouter's figures are its own billing numbers (`ReportedCost`), not a
   transcript estimate.
 - A Claude message or Codex response whose prompt ran past the model's

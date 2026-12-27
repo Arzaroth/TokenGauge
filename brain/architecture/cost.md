@@ -88,7 +88,10 @@ time, so it survives the rotation. See
 
 Antigravity records planner steps in `transcript.jsonl`, `transcript_full.jsonl`
 and their numbered chunks. The conversation directory and `step_index` identify
-one call across all copies. A `PLANNER_RESPONSE` has disjoint input, cached
+one call across all copies. The reader skips a conversation only if all its
+transcript files predate the file cutoff. For an active conversation, older
+chunks establish the first billed step. Only steps within the requested date
+range contribute tokens. A `PLANNER_RESPONSE` has disjoint input, cached
 reads and output. Each model stays under Antigravity, including models from
 another vendor. See the [reader decision](../decisions/DEC-20261227-3a3c2f-agy-transcript-tokens.md).
 
@@ -258,7 +261,7 @@ record, the decoder window, billed events and fleet data still take space.
 
 ## Sources
 
-- [Antigravity reader and tests](../../crates/tokengauge-core/src/cost/agy_cli.rs) (`read_events`, `counts_each_planner_step_once`, `a_bad_tail_leaves_the_step_to_the_readable_copy`).
+- [Antigravity reader and tests](../../crates/tokengauge-core/src/cost/agy_cli.rs) (`read_events`, `counts_each_planner_step_once`, `an_old_chunk_keeps_a_resumed_session_out_of_the_start_count`, `a_bad_tail_leaves_the_step_to_the_readable_copy`).
 
 - [OpenBot reader and regression tests](../../crates/tokengauge-core/src/cost/openbot.rs) cover the exporter with SQLite, transcript coexistence, duplicates, account refusal and incomplete reads.
 

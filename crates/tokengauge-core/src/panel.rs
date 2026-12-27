@@ -318,15 +318,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     let local = row.provider.eq_ignore_ascii_case("local");
 
     let agy_tokens = row.provider.eq_ignore_ascii_case("antigravity")
-        && row.cost.as_ref().is_some_and(|cost| {
-            cost.monthly_models
-                .iter()
-                .any(|m| m.tokens > 0 && m.usd == 0.0)
-                || cost.weekly_history.iter().any(|d| {
-                    d.tokens > 0
-                        && (d.usd == 0.0 || d.by_model.iter().any(|m| m.tokens > 0 && m.usd == 0.0))
-                })
-        });
+        && row.cost.as_ref().is_some_and(|cost| cost.has_unpriced);
 
     if !row.credentials.is_empty() {
         out.extend(credential_sections(&row.credentials, options));
@@ -2005,6 +1997,7 @@ mod tests {
                     is_local: false,
                 },
             ],
+            has_unpriced: false,
             sync_note: Some(SyncNote {
                 devices: 2,
                 tone: Tone::Good,
@@ -2036,7 +2029,7 @@ mod tests {
         let mut r = row();
         r.provider = "Antigravity".into();
         let mut data = cost();
-        data.monthly_models[0].usd = 0.0;
+        data.has_unpriced = true;
         r.cost = Some(data);
         let panel = panel_spec(&r);
         let totals = panel.iter().find(|s| s.id == "cost").unwrap();

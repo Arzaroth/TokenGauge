@@ -593,6 +593,8 @@ pub fn build_report(
 ) -> NativeCostReport {
     // provider -> day -> model -> totals
     let mut buckets: HashMap<&str, HashMap<NaiveDate, HashMap<&str, Totals>>> = HashMap::new();
+    let window = window_start(today)..=today;
+    let mut unpriced_providers = HashSet::new();
     let mut unpriced: HashSet<String> = HashSet::new();
     let mut recent: HashMap<String, Vec<RecentEvent>> = HashMap::new();
     // A week back covers the longest window any provider reports, so a session
@@ -618,6 +620,9 @@ pub fn build_report(
             None => {
                 if event.tokens.total() > 0 {
                     unpriced.insert(event.model.clone());
+                    if window.contains(&event.date) {
+                        unpriced_providers.insert(event.provider);
+                    }
                 }
                 0.0
             }
@@ -704,6 +709,7 @@ pub fn build_report(
         costs.insert(
             provider.to_string(),
             CostInfo {
+                has_unpriced: unpriced_providers.contains(provider),
                 today_usd,
                 today_tokens,
                 monthly_usd,
@@ -726,7 +732,6 @@ pub fn build_report(
     for series in recent.values_mut() {
         series.sort_by_key(|e| e.at);
     }
-    let window = window_start(today)..=today;
     let codex = events
         .iter()
         .filter(|e| e.provider == "codex" && window.contains(&e.date));

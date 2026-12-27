@@ -1527,6 +1527,7 @@ mod tests {
             weekly_cost_history: Vec::new(),
             weekly_history: Vec::new(),
             by_device: Vec::new(),
+            has_unpriced: false,
             sync_note: None,
         }
     }

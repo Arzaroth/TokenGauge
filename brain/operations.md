@@ -78,9 +78,10 @@ the frontend manifests as JSON.
 The `release` skill (`.claude/skills/release/SKILL.md`) is the procedure: docs
 sweep, version bump in the four crate `Cargo.toml`s, `Cargo.lock`, the GNOME
 (`version-name`), Omarchy and Plasma manifests and `tests/qml/fixtures/panel.json`,
-the pre-commit build checks, `[master] chore(release): x.y.z`, the full
-`BASE_REF=origin/master mise run gate`, annotated `vx.y.z` tag, push, then
-watch `release.yml` until the GitHub release has its assets (seven archives and
+and pre-commit build checks. Commit the bump on a release branch, run
+`BASE_REF=origin/master mise run gate` and merge the verified PR on GitHub.
+Check the integrated version and changelog, then push the annotated
+`vx.y.z` tag on that exact squash commit to origin. Watch `release.yml` until the GitHub release has its assets (seven archives and
 installers, six Linux packages, the PKGBUILD bundle, `SHA256SUMS`, and once the
 key is committed the signatures and the public key). A pull request touching the
 release or the packaging rehearses all of it without publishing. `CHANGELOG.md`

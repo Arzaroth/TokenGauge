@@ -17,6 +17,7 @@ are read, not shelled out for"). User-facing figures:
 | `openbot.rs` | Optional `TOKENGAUGE_OPENBOT_USAGE` file for background Codex calls |
 | `kimi_cli.rs` | `~/.kimi-code/sessions/**/wire.jsonl` and `~/.kimi/sessions` (`KIMI_DATA_DIR` overrides) |
 | `grok_cli.rs` | `~/.grok/sessions/**/updates.jsonl` |
+| `agy_cli.rs` | `$AGY_DIR/brain/*/.system_generated/logs` (default `~/.gemini/antigravity-cli/brain`) |
 | `vibe_cli.rs` | Mistral Vibe sessions under `$VIBE_HOME/logs/session` (or `[session_logging] save_dir`): `unified/<id>/` since Vibe 2.25, `session_*/meta.json` before |
 | `local.rs` | Pi sessions under `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`) and OpenCode's read-only SQLite `message` and `session_message` tables |
 
@@ -85,7 +86,19 @@ between days only for a session resumed on another day. A turn's key is its
 time, so it survives the rotation. See
 [the decision](../decisions/DEC-20261223-a76986-mistral-history-from-running-totals.md).
 
-Claude, Codex, Kimi, Grok and Vibe share the line buffer in `cost/jsonl.rs`.
+Antigravity records planner steps in `transcript.jsonl`, `transcript_full.jsonl`
+and their numbered chunks. The conversation directory and `step_index` identify
+one call across all copies. Files are read in sorted path order. If copies
+disagree, the first billed record from a file read successfully to EOF supplies
+the counts. A later copy can supply a missing step. The reader skips a
+conversation only if all its
+transcript files predate the file cutoff. For an active conversation, older
+chunks establish the first billed step. Only steps within the requested date
+range contribute tokens. A `PLANNER_RESPONSE` has disjoint input, cached
+reads and output. Each model stays under Antigravity, including models from
+another vendor. See the [reader decision](../decisions/DEC-20261227-3a3c2f-agy-transcript-tokens.md).
+
+Claude, Codex, Kimi, Grok, Antigravity and Vibe share the line buffer in `cost/jsonl.rs`.
 Each reader reuses one string for its whole scan. A file contributes its
 events, dedup keys, earliest session times and any cumulative counters only
 after EOF. A malformed JSON record is still skipped individually. See
@@ -123,8 +136,8 @@ read with gaps instead of replacing with it ([sync.md](sync.md#the-fleet-store-i
 does not exist is a CLI never used and reads as empty.
 
 `ProviderMeta.natively_read` marks the providers with a reader (codex, claude,
-kimi, grok and [Local](../features/local-usage.md)). It gates fleet sync and
-the `--doctor` drift check. Set it when a reader lands.
+kimi, grok, antigravity, mistral and [Local](../features/local-usage.md)). It gates fleet sync and
+the `--doctor` drift check. The comparison skips Antigravity because the ccusage parser has no matching agent.
 
 ## The five traps
 
@@ -250,6 +263,13 @@ own fetch duration. Peak RSS includes file-backed pages. The longest JSON
 record, the decoder window, billed events and fleet data still take space.
 
 ## Sources
+
+- [Native aggregation](../../crates/tokengauge-core/src/cost/mod.rs) sets
+  [`CostInfo.has_unpriced`](../../crates/tokengauge-core/src/payload.rs) for
+  missing prices in the current month or rolling week before grouping smaller
+  models under Other. See `antigravity_keeps_missing_prices_across_the_daily_fold`.
+
+- [Antigravity reader and tests](../../crates/tokengauge-core/src/cost/agy_cli.rs) (`read_events`, `counts_each_planner_step_once`, `the_first_readable_copy_supplies_the_step_counts`, `an_old_chunk_keeps_a_resumed_session_out_of_the_start_count`, `a_bad_tail_leaves_the_step_to_the_readable_copy`).
 
 - [OpenBot reader and regression tests](../../crates/tokengauge-core/src/cost/openbot.rs) cover the exporter with SQLite, transcript coexistence, duplicates, account refusal and incomplete reads.
 

@@ -1,4 +1,10 @@
 {
+  "brain/features/providers.md": [
+    "crates/tokengauge-core/src/antigravity.rs"
+  ],
+  "brain/features/cost-tracking.md": [
+    "crates/tokengauge-core/src/cost/agy_cli.rs"
+  ],
   "brain/features/pace.md": [
     "crates/tokengauge-core/src/planned.rs",
     "crates/tokengauge-core/src/rows.rs"

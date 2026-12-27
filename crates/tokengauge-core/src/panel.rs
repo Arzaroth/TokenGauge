@@ -317,6 +317,9 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     let mut out = Vec::new();
     let local = row.provider.eq_ignore_ascii_case("local");
 
+    let agy_tokens = row.provider.eq_ignore_ascii_case("antigravity")
+        && row.cost.as_ref().is_some_and(|cost| cost.has_unpriced);
+
     if !row.credentials.is_empty() {
         out.extend(credential_sections(&row.credentials, options));
     } else {
@@ -358,6 +361,13 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     // and writes nothing to read.
     let cost_rows = if local {
         Vec::new()
+    } else if agy_tokens && let Some(cost) = &row.cost {
+        let mut rows = vec![
+            PanelRow::new(tr("Today"), format_tokens(cost.today_tokens)),
+            PanelRow::new(tr("This month"), format_tokens(cost.monthly_tokens)),
+        ];
+        rows.extend(cost.sync_note.as_ref().map(sync_row));
+        rows
     } else {
         cost_rows(
             row.cost.as_ref(),
@@ -368,7 +378,11 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     if !cost_rows.is_empty() {
         out.push(Section {
             id: "cost",
-            title: tr("COST").into(),
+            title: if agy_tokens {
+                tr("tokens").to_uppercase()
+            } else {
+                tr("COST").into()
+            },
             kind: SectionKind::Rows,
             rows: cost_rows,
             group: None,
@@ -377,7 +391,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     }
 
     if let Some(cost) = row.cost.as_ref() {
-        let days = day_rows(cost, local);
+        let days = day_rows(cost, local || agy_tokens);
         if !days.is_empty() {
             out.push(Section {
                 id: "tokens_by_day",
@@ -389,7 +403,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let models = model_rows(cost, local);
+        let models = model_rows(cost, local || agy_tokens);
         if !models.is_empty() {
             out.push(Section {
                 id: "tokens_by_model",
@@ -408,7 +422,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             .by_device
             .iter()
             .any(|d| d.cache_read_tokens.is_some_and(|n| n > 0 && n <= d.tokens));
-        let devices = device_rows(cost, local, split);
+        let devices = device_rows(cost, local || agy_tokens, split);
         if !devices.is_empty() {
             out.push(Section {
                 id: "tokens_by_device",
@@ -1983,6 +1997,7 @@ mod tests {
                     is_local: false,
                 },
             ],
+            has_unpriced: false,
             sync_note: Some(SyncNote {
                 devices: 2,
                 tone: Tone::Good,
@@ -2006,6 +2021,37 @@ mod tests {
                     by_model: Vec::new(),
                 },
             ],
+        }
+    }
+
+    #[test]
+    fn unpriced_antigravity_keeps_token_counts_without_dollars() {
+        let mut r = row();
+        r.provider = "Antigravity".into();
+        let mut data = cost();
+        data.monthly_models[0].usd = 0.0;
+        r.cost = Some(data.clone());
+        assert_eq!(
+            panel_spec(&r)
+                .iter()
+                .find(|s| s.id == "cost")
+                .unwrap()
+                .title,
+            "COST"
+        );
+        data.has_unpriced = true;
+        r.cost = Some(data);
+        let panel = panel_spec(&r);
+        let totals = panel.iter().find(|s| s.id == "cost").unwrap();
+        assert_eq!(totals.title, "TOKENS");
+        assert_eq!(totals.rows[1].value, format_tokens(1_400_000_000));
+        for section in panel
+            .iter()
+            .filter(|s| s.id.starts_with("tokens_by") || s.id == "cost")
+        {
+            for item in &section.rows {
+                assert!(!format!("{}{}{}", item.value, item.suffix, item.tooltip).contains('$'));
+            }
         }
     }
 

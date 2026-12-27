@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Count Antigravity CLI input, cache reads and output once per conversation
+  step. Token totals and history remain visible when model prices are missing.
+
+### Fixed
+
+- Show the actual Gemini weekly limit and reset for Antigravity consumer
+  accounts. An exhausted Starter plan could previously appear unused.
+
 ## [0.71.0] - 2026-12-26
 
 ### Added

@@ -21,6 +21,7 @@ use crate::{
     recent_periods,
 };
 
+mod agy_cli;
 pub mod claude_code;
 pub mod codex_cli;
 pub mod grok_cli;
@@ -425,11 +426,18 @@ pub struct Roots {
     pub codex: Vec<PathBuf>,
     pub kimi: Vec<PathBuf>,
     pub grok: Vec<PathBuf>,
+    pub antigravity: Vec<PathBuf>,
     pub mistral: Vec<PathBuf>,
     pub openbot: Option<PathBuf>,
     /// remuda's store, whose ledger and proxy log say which login spent what.
     /// Not a transcript tree, so not in [`Roots::all`].
     pub remuda: Option<PathBuf>,
+}
+
+pub(crate) fn antigravity_root() -> Option<PathBuf> {
+    crate::antigravity::sign_in_dir()
+        .map(|dir| dir.join("brain"))
+        .filter(|root| root.try_exists().unwrap_or(true))
 }
 
 impl Roots {
@@ -440,6 +448,7 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
+            antigravity: antigravity_root().into_iter().collect(),
             mistral: vibe_cli::roots(),
             openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
                 .filter(|path| !path.is_empty())
@@ -461,6 +470,7 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
+        out.extend(self.antigravity.iter().cloned());
         out.extend(self.mistral.iter().cloned());
         out
     }
@@ -513,6 +523,12 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &roots.grok,
         since,
         &mut grok_seen,
+        &mut firsts,
+        &mut gaps,
+    ));
+    events.extend(agy_cli::read_events(
+        &roots.antigravity,
+        since,
         &mut firsts,
         &mut gaps,
     ));
@@ -577,6 +593,8 @@ pub fn build_report(
 ) -> NativeCostReport {
     // provider -> day -> model -> totals
     let mut buckets: HashMap<&str, HashMap<NaiveDate, HashMap<&str, Totals>>> = HashMap::new();
+    let window = window_start(today)..=today;
+    let mut unpriced_providers = HashSet::new();
     let mut unpriced: HashSet<String> = HashSet::new();
     let mut recent: HashMap<String, Vec<RecentEvent>> = HashMap::new();
     // A week back covers the longest window any provider reports, so a session
@@ -602,6 +620,9 @@ pub fn build_report(
             None => {
                 if event.tokens.total() > 0 {
                     unpriced.insert(event.model.clone());
+                    if window.contains(&event.date) {
+                        unpriced_providers.insert(event.provider);
+                    }
                 }
                 0.0
             }
@@ -688,6 +709,7 @@ pub fn build_report(
         costs.insert(
             provider.to_string(),
             CostInfo {
+                has_unpriced: unpriced_providers.contains(provider),
                 today_usd,
                 today_tokens,
                 monthly_usd,
@@ -710,7 +732,6 @@ pub fn build_report(
     for series in recent.values_mut() {
         series.sort_by_key(|e| e.at);
     }
-    let window = window_start(today)..=today;
     let codex = events
         .iter()
         .filter(|e| e.provider == "codex" && window.contains(&e.date));
@@ -1116,6 +1137,52 @@ mod tests {
             700
         );
         assert!(claude.weekly_usd > claude.monthly_usd);
+    }
+
+    #[test]
+    fn antigravity_keeps_missing_prices_across_the_daily_fold() {
+        let today = day(2026, 12, 1);
+        let yesterday = day(2026, 11, 30);
+        let mut events = vec![event("antigravity", "a", today, 10)];
+        let price: pricing::ModelPrice =
+            serde_json::from_str(r#"{"input_cost_per_token":0.01,"output_cost_per_token":0.01}"#)
+                .unwrap();
+        let prices =
+            pricing::PriceTable::from_models(["a", "b", "c", "d"].map(|name| (name, price)));
+        for (name, tokens) in [("a", 500), ("b", 400), ("c", 300), ("d", 200)] {
+            events.push(event("antigravity", name, yesterday, tokens));
+        }
+        let report = build_report(&events, &prices, today);
+        let priced = &report.costs["antigravity"];
+        assert!(
+            serde_json::to_value(priced)
+                .unwrap()
+                .get("has_unpriced")
+                .is_none()
+        );
+        events.push(event("antigravity", "missing", yesterday, 100));
+        let report = build_report(&events, &prices, today);
+        let cost = &report.costs["antigravity"];
+        let other = cost
+            .weekly_history
+            .iter()
+            .find(|d| d.date == "2026-11-30")
+            .unwrap()
+            .by_model
+            .iter()
+            .find(|m| m.model == "other")
+            .unwrap();
+        assert_eq!(other.tokens, 300);
+        assert!(other.usd > 0.0);
+        let saved = serde_json::to_value(cost).unwrap();
+        assert_eq!(saved["has_unpriced"], true);
+        assert!(
+            serde_json::from_value::<CostInfo>(saved)
+                .unwrap()
+                .has_unpriced
+        );
+        let later = build_report(&events, &prices, day(2026, 12, 8));
+        assert!(!later.costs["antigravity"].has_unpriced);
     }
 
     #[test]

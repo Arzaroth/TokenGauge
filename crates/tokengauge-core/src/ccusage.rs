@@ -632,6 +632,7 @@ pub fn fetch_ccusage_costs(timeout: Duration) -> HashMap<String, CostInfo> {
                 weekly_cost_history,
                 weekly_history: history,
                 by_device: Vec::new(),
+                has_unpriced: false,
                 sync_note: None,
             },
         );

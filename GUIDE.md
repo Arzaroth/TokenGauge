@@ -424,7 +424,8 @@ Rules that are easy to regress:
 
 `crates/tokengauge-core/src/cost/` parses the transcripts the CLIs already
 write - `~/.claude/projects`, `~/.codex/sessions` and `archived_sessions`,
-`~/.kimi-code/sessions/**/wire.jsonl`, `~/.grok/sessions/**/updates.jsonl` and
+`~/.kimi-code/sessions/**/wire.jsonl`, `~/.grok/sessions/**/updates.jsonl`,
+`~/.gemini/antigravity-cli/brain/*/.system_generated/logs` and
 `~/.vibe/logs/session` -
 and rates them against LiteLLM's price table (`pricing.rs`: fetched, cached
 beside the snapshot, with `prices.json` vendored in for a cold or offline

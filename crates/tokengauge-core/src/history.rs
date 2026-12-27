@@ -265,12 +265,10 @@ fn build_series(
     let walk = store.totals_by_step(provider, (from, today), offset, step, prices, archive);
     let totals = walk.steps;
 
+    let tokens_only = provider.eq_ignore_ascii_case("local")
+        || (provider.eq_ignore_ascii_case("antigravity") && !walk.unpriced.is_empty());
     let quantity = |tokens: u64, usd: f64| {
-        if provider.eq_ignore_ascii_case("local") {
-            tokens as f64
-        } else {
-            usd
-        }
+        if tokens_only { tokens as f64 } else { usd }
     };
     let peak = totals
         .values()
@@ -333,7 +331,7 @@ fn build_series(
         0.0
     };
 
-    let token_summary = provider.eq_ignore_ascii_case("local").then(|| {
+    let token_summary = tokens_only.then(|| {
         let sum: u64 = points[..completed]
             .iter()
             .filter_map(|p| totals.get(&p.key))
@@ -455,6 +453,29 @@ mod tests {
 
     fn day(text: &str) -> NaiveDate {
         text.parse().expect("date")
+    }
+
+    #[test]
+    fn unpriced_antigravity_history_uses_token_heights() {
+        let mut step = bucket("2026-08-25", 210);
+        step.provider = "antigravity".into();
+        step.model = "gemini-test-unpriced".into();
+        let panel = history_panel(
+            &store_with(vec![step]),
+            "antigravity",
+            day("2026-08-25"),
+            utc(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+        );
+        assert!(
+            panel.series[0]
+                .token_summary
+                .as_ref()
+                .unwrap()
+                .contains("210 tokens")
+        );
+        assert_eq!(panel.series[0].points.last().unwrap().fraction, 1.0);
     }
 
     #[test]

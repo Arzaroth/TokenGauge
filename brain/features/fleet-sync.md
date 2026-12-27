@@ -107,7 +107,10 @@ See `compacted_openbot_history_needs_a_full_day_on_each_receiver`,
 
 ## Who takes part
 
-Claude, Codex, Kimi, Grok, Mistral and Local have native transcript readers.
+Claude, Codex, Kimi, Grok, Antigravity, Mistral and Local have native transcript readers.
+For Antigravity, set `antigravity = false` under `[sync.providers]` to exclude
+the CLI's usage ([override and test](../../crates/tokengauge-core/src/sync/config.rs),
+`antigravity_can_be_left_out_of_sync`).
 Enabling Local includes its buckets in fleet sync by default. To keep them on the
 current machine, set `local = false` under `[sync.providers]` before enabling
 Local. Published data omits the whole-day fingerprint on dates that include

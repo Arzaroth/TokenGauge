@@ -234,6 +234,7 @@ pub struct BackfillOutcome {
 /// Slow by construction - see [`crate::cost::read_history`] - so it is called
 /// behind [`crate::statefiles::backfill_due`] and never on a poll.
 pub fn backfill(config: &TokenGaugeConfig, today: NaiveDate) -> BackfillOutcome {
+    let groups = crate::statefiles::backfill_groups(&config.providers.enabled_providers());
     let crate::cost::TranscriptRead {
         events,
         since,
@@ -271,10 +272,9 @@ pub fn backfill(config: &TokenGaugeConfig, today: NaiveDate) -> BackfillOutcome 
     // permanently empty with the one expensive read that could fill it already
     // spent. A read with gaps is not the work landing either.
     match store::save(&config.cache_file, &store) {
-        Ok(()) if gap.is_none() => crate::statefiles::mark_backfilled(
-            &config.cache_file,
-            &config.providers.enabled_providers(),
-        ),
+        Ok(()) if gap.is_none() => {
+            crate::statefiles::mark_backfill_groups(&config.cache_file, groups)
+        }
         Ok(()) => {
             crate::statefiles::defer_backfill(&config.cache_file, now + chrono::Duration::hours(1))
         }

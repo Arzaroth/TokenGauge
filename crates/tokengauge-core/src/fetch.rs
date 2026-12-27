@@ -666,7 +666,9 @@ impl CostDiagnostics {
         let providers: std::collections::BTreeSet<&String> =
             self.native.keys().chain(ccusage.keys()).collect();
         for provider in providers {
-            if provider == "local" || self.ccusage_overlap.contains(provider.as_str()) {
+            if matches!(provider.as_str(), "local" | "antigravity")
+                || self.ccusage_overlap.contains(provider.as_str())
+            {
                 continue;
             }
             let mine = self.native.get(provider).map(|(tokens, _)| {
@@ -1245,6 +1247,15 @@ mod tests {
     }
 
     #[test]
+    fn agy_has_no_ccusage_counterpart() {
+        assert!(
+            diagnostics(&[("antigravity", 42)], &[])
+                .worst_token_drift()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn a_provider_only_ccusage_can_see_is_not_drift() {
         // GLM has no reader of its own - it is read only when the plan is
         // driven through Claude Code - so the `auto` fallback is what covers a
@@ -1516,6 +1527,7 @@ mod tests {
             weekly_cost_history: Vec::new(),
             weekly_history: Vec::new(),
             by_device: Vec::new(),
+            has_unpriced: false,
             sync_note: None,
         }
     }

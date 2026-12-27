@@ -17,7 +17,7 @@ its live `auth.json`.
 | opencode Go | `OPENCODE_API_KEY` / `OPENCODE_GO_API_KEY`, then opencode 2's `opencode.db`, then opencode 1's `auth.json` | 5-hour, Weekly, Monthly | no | yes (key) | none |
 | Cursor | `CURSOR_ACCESS_TOKEN`, `~/.config/cursor/auth.json` (`~/.cursor/auth.json` on macOS, `CURSOR_CONFIG_DIR`) from `cursor-agent`, then the macOS Keychain | Included, Cursor models, Other models | no | yes | vs Pro |
 | Copilot | `COPILOT_QUOTA_TOKEN`, `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh auth token` | Monthly | no | yes (key) | none |
-| Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token-unified` | Session, Weekly + other model groups | no | yes | vs Pro |
+| Antigravity | `agy`'s sign-in: Secret Service keyring, then `antigravity-oauth-token-unified` | Session, Weekly + other model groups | yes | yes | vs Pro |
 | DeepSeek | `DEEPSEEK_API_KEY`, opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | balance only | no | yes (key) | none |
 | MiniMax | `MINIMAX_API_KEY` (+ `MINIMAX_REGION=cn`), opencode's saved key (`opencode.db` once opencode 2 imported `auth.json`), pi's | Session, Weekly | no | yes (key + `region`) | none |
 | Mistral | `MISTRAL_API_KEY`, Vibe's saved key (`$VIBE_HOME/.env`, then the keyring entry `ai.mistral.vibe`), Vibe's browser sign-in, opencode's key, pi's | 5-hour, Weekly, Monthly (Vibe) + API monthly | yes | no | none |
@@ -65,10 +65,15 @@ Notes:
   A stored login is asked with its own token, and `agy` is never run for it. On Linux the keyring
   goes through `secret-tool`, so no dbus is linked. The plan is the paid tier's
   id before its name: Ultra 5x and Ultra 20x both send `Google AI Ultra`.
+  For a live or stored sign-in with `auth_method` set to `consumer`, both requests
+  send `X-Aicode-Account-Track: consumer`. Omitting it can return a generic
+  model list instead of the Starter plan's weekly quota and reset
+  ([account track](../decisions/DEC-20261227-dc1f44-agy-account-track.md)).
+  Local [transcript counts](../architecture/cost.md) are independent of quota.
   Requests carry the Hub's agent, `antigravity/hub/2.38.0 <os>/<arch>`, since
   Cloud Code leaves quota groups out for another client. The Gemini group is the
   plan's gauges; an answer with none (Ultra's lists only Claude and GPT) has no
-  gauges, and every group is an extra row. An account without a plan gets one
+  gauges, and every group is an extra row. Some responses contain one
   "All Models" group with a bucket per model and effort, none naming its window.
   They fold into one row per family, Gemini and Claude/GPT, showing the bucket
   closest to its cap with no window length
@@ -178,6 +183,8 @@ Notes:
 - Plan weights per provider are in [several-plans.md](several-plans.md).
 
 ## Sources
+
+- [Antigravity requests and tests](../../crates/tokengauge-core/src/antigravity.rs) (`usage_for`, `a_consumer_gets_the_exhausted_weekly_quota_on_its_own_project`, `other_logins_do_not_claim_the_consumer_track`).
 
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax,mistral}.rs`

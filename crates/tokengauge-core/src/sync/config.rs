@@ -23,6 +23,7 @@ pub struct SyncProvidersConfig {
     pub codex: Option<bool>,
     pub local: Option<bool>,
     pub mistral: Option<bool>,
+    pub antigravity: Option<bool>,
     #[serde(flatten)]
     pub unknown: HashMap<String, toml::Value>,
 }
@@ -40,6 +41,7 @@ impl SyncProvidersConfig {
                 "codex" => self.codex.unwrap_or(true),
                 "local" => self.local.unwrap_or(true),
                 "mistral" => self.mistral.unwrap_or(true),
+                "antigravity" => self.antigravity.unwrap_or(true),
                 _ => true,
             })
             .map(|name| name.to_lowercase())
@@ -249,6 +251,19 @@ pub fn config_set_sync_provider(path: &Path, name: &str, enabled: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_can_be_left_out_of_sync() {
+        let path = config_with("antigravity", "");
+        config_set_sync_provider(&path, "Antigravity", false).unwrap();
+        let config: crate::TokenGaugeConfig =
+            toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(
+            config.sync.providers.resolve(&["claude", "antigravity"]),
+            ["claude"]
+        );
+        assert!(config.unknown_config_keys().is_empty());
+    }
 
     #[test]
     fn mistral_can_be_left_out_and_put_back() {

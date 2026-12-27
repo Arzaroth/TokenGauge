@@ -461,6 +461,8 @@ impl Default for TokenGaugeConfig {
 /// Cost info for a provider (sourced from ccusage).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CostInfo {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_unpriced: bool,
     pub today_usd: f64,
     pub today_tokens: u64,
     pub monthly_usd: f64,
@@ -867,6 +869,7 @@ mod tests {
             weekly_cost_history: vec![10.0, 10.0, 10.0, 20.0],
             weekly_history: Vec::new(),
             by_device: Vec::new(),
+            has_unpriced: false,
             sync_note: None,
         };
         assert_eq!(cost.avg_daily_cost(), Some(10.0));

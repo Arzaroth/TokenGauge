@@ -434,6 +434,12 @@ pub struct Roots {
     pub remuda: Option<PathBuf>,
 }
 
+pub(crate) fn antigravity_root() -> Option<PathBuf> {
+    crate::antigravity::sign_in_dir()
+        .map(|dir| dir.join("brain"))
+        .filter(|root| root.try_exists().unwrap_or(true))
+}
+
 impl Roots {
     /// Every reader's own default locations.
     pub fn discover() -> Self {
@@ -442,11 +448,7 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
-            antigravity: crate::antigravity::sign_in_dir()
-                .map(|dir| dir.join("brain"))
-                .filter(|root| root.try_exists().unwrap_or(true))
-                .into_iter()
-                .collect(),
+            antigravity: antigravity_root().into_iter().collect(),
             mistral: vibe_cli::roots(),
             openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
                 .filter(|path| !path.is_empty())

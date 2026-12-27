@@ -332,10 +332,26 @@ pub fn backfill_marker_path(cache_file: &Path) -> PathBuf {
     parent.join("tokengauge-backfilled")
 }
 
-fn backfill_groups(providers: &[&str]) -> BTreeSet<String> {
-    let group = |name: &&str| match LATER_READERS.contains(name) {
-        true => name.to_string(),
-        false => "cloud".to_string(),
+pub(crate) fn backfill_groups(providers: &[&str]) -> BTreeSet<String> {
+    let root = providers
+        .contains(&"antigravity")
+        .then(crate::cost::antigravity_root)
+        .flatten();
+    groups_for_root(providers, root.as_deref())
+}
+
+fn groups_for_root(providers: &[&str], root: Option<&Path>) -> BTreeSet<String> {
+    let group = |name: &&str| match *name {
+        "antigravity" => match root {
+            Some(path) => {
+                let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+                let id = crate::cost::digest_u64(&[path.as_os_str().as_encoded_bytes()]);
+                format!("antigravity:{id:016x}")
+            }
+            None => "antigravity:absent".to_owned(),
+        },
+        name if LATER_READERS.contains(&name) => name.to_owned(),
+        _ => "cloud".to_string(),
     };
     match providers.is_empty() {
         true => BTreeSet::from(["cloud".to_string()]),
@@ -347,8 +363,12 @@ fn backfill_coverage(cache_file: &Path) -> BTreeSet<String> {
     let Ok(stamp) = fs::read_to_string(backfill_marker_path(cache_file)) else {
         return BTreeSet::new();
     };
-    let groups: Vec<&str> = stamp.lines().skip(1).collect();
-    backfill_groups(&groups)
+    let groups: BTreeSet<_> = stamp.lines().skip(1).map(str::to_owned).collect();
+    if groups.is_empty() {
+        BTreeSet::from(["cloud".to_string()])
+    } else {
+        groups
+    }
 }
 
 pub fn backfill_done(cache_file: &Path, providers: &[&str]) -> bool {
@@ -356,12 +376,19 @@ pub fn backfill_done(cache_file: &Path, providers: &[&str]) -> bool {
 }
 
 pub fn mark_backfilled(cache_file: &Path, providers: &[&str]) {
+    mark_backfill_groups(cache_file, backfill_groups(providers));
+}
+
+pub(crate) fn mark_backfill_groups(cache_file: &Path, groups: BTreeSet<String>) {
     let path = backfill_marker_path(cache_file);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ok();
     }
     let mut covered = backfill_coverage(cache_file);
-    covered.extend(backfill_groups(providers));
+    if groups.iter().any(|g| g.starts_with("antigravity:")) {
+        covered.retain(|g| g != "antigravity" && !g.starts_with("antigravity:"));
+    }
+    covered.extend(groups);
     let mut stamp = chrono::Utc::now().to_rfc3339();
     for group in covered {
         stamp.push('\n');

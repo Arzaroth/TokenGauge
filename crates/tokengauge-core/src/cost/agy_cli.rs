@@ -229,6 +229,36 @@ mod tests {
     }
 
     #[test]
+    fn an_old_chunk_keeps_a_resumed_session_out_of_the_start_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let chunks = dir
+            .path()
+            .join("a/.system_generated/logs/chunks/transcript");
+        let before = STEP
+            .replace("12-20", "12-05")
+            .replace("index\":3", "index\":1");
+        for (name, data, day) in [
+            ("00000000.jsonl", before.as_str(), 5),
+            ("00000001.jsonl", STEP, 20),
+        ] {
+            let path = write(&chunks, name, data);
+            let modified =
+                chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, day, 12, 0, 0).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(modified.into())
+                .unwrap();
+        }
+        let read = read_checked(&roots(dir.path()), "2026-12-10".parse().unwrap());
+        assert!(read.gaps.is_empty());
+        assert_eq!(read.events.len(), 1);
+        assert_eq!(read.events[0].tokens.total(), 21730);
+        assert!(!read.events[0].starts_session);
+    }
+
+    #[test]
     fn an_older_step_keeps_the_session_start_outside_the_window() {
         let dir = tempfile::tempdir().unwrap();
         let before = STEP

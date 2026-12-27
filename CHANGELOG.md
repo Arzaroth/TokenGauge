@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-27
+
 ### Added
 
 - Count Antigravity CLI input, cache reads and output once per conversation

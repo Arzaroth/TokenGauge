@@ -74,6 +74,7 @@ pub fn export(config: &TokenGaugeConfig) -> Result<SyncBundle> {
         ("codex", sync.providers.codex),
         ("local", sync.providers.local),
         ("mistral", sync.providers.mistral),
+        ("antigravity", sync.providers.antigravity),
     ] {
         if let Some(on) = set {
             providers.insert(name.to_string(), on);

@@ -317,6 +317,17 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     let mut out = Vec::new();
     let local = row.provider.eq_ignore_ascii_case("local");
 
+    let agy_tokens = row.provider.eq_ignore_ascii_case("antigravity")
+        && row.cost.as_ref().is_some_and(|cost| {
+            cost.monthly_models
+                .iter()
+                .any(|m| m.tokens > 0 && m.usd == 0.0)
+                || cost.weekly_history.iter().any(|d| {
+                    d.tokens > 0
+                        && (d.usd == 0.0 || d.by_model.iter().any(|m| m.tokens > 0 && m.usd == 0.0))
+                })
+        });
+
     if !row.credentials.is_empty() {
         out.extend(credential_sections(&row.credentials, options));
     } else {
@@ -358,6 +369,13 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     // and writes nothing to read.
     let cost_rows = if local {
         Vec::new()
+    } else if agy_tokens && let Some(cost) = &row.cost {
+        let mut rows = vec![
+            PanelRow::new(tr("Today"), format_tokens(cost.today_tokens)),
+            PanelRow::new(tr("This month"), format_tokens(cost.monthly_tokens)),
+        ];
+        rows.extend(cost.sync_note.as_ref().map(sync_row));
+        rows
     } else {
         cost_rows(
             row.cost.as_ref(),
@@ -368,7 +386,11 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     if !cost_rows.is_empty() {
         out.push(Section {
             id: "cost",
-            title: tr("COST").into(),
+            title: if agy_tokens {
+                tr("tokens").to_uppercase()
+            } else {
+                tr("COST").into()
+            },
             kind: SectionKind::Rows,
             rows: cost_rows,
             group: None,
@@ -377,7 +399,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
     }
 
     if let Some(cost) = row.cost.as_ref() {
-        let days = day_rows(cost, local);
+        let days = day_rows(cost, local || agy_tokens);
         if !days.is_empty() {
             out.push(Section {
                 id: "tokens_by_day",
@@ -389,7 +411,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             });
         }
 
-        let models = model_rows(cost, local);
+        let models = model_rows(cost, local || agy_tokens);
         if !models.is_empty() {
             out.push(Section {
                 id: "tokens_by_model",
@@ -408,7 +430,7 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
             .by_device
             .iter()
             .any(|d| d.cache_read_tokens.is_some_and(|n| n > 0 && n <= d.tokens));
-        let devices = device_rows(cost, local, split);
+        let devices = device_rows(cost, local || agy_tokens, split);
         if !devices.is_empty() {
             out.push(Section {
                 id: "tokens_by_device",

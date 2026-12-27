@@ -33,7 +33,7 @@ const RENEWAL_RETRY: Duration = Duration::from_secs(15 * 60);
 const KEYRING_USERS: [&str; 2] = ["antigravity-unified", "antigravity"];
 const SIGN_IN_FILES: [&str; 2] = ["antigravity-oauth-token-unified", "antigravity-oauth-token"];
 
-fn sign_in_dir() -> Option<PathBuf> {
+pub(crate) fn sign_in_dir() -> Option<PathBuf> {
     std::env::var_os("AGY_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)

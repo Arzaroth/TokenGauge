@@ -21,6 +21,7 @@ use crate::{
     recent_periods,
 };
 
+mod agy_cli;
 pub mod claude_code;
 pub mod codex_cli;
 pub mod grok_cli;
@@ -425,6 +426,7 @@ pub struct Roots {
     pub codex: Vec<PathBuf>,
     pub kimi: Vec<PathBuf>,
     pub grok: Vec<PathBuf>,
+    pub antigravity: Vec<PathBuf>,
     pub mistral: Vec<PathBuf>,
     pub openbot: Option<PathBuf>,
     /// remuda's store, whose ledger and proxy log say which login spent what.
@@ -440,6 +442,11 @@ impl Roots {
             codex: codex_cli::roots(),
             kimi: kimi_cli::roots(),
             grok: grok_cli::roots(),
+            antigravity: crate::antigravity::sign_in_dir()
+                .map(|dir| dir.join("brain"))
+                .filter(|root| root.try_exists().unwrap_or(true))
+                .into_iter()
+                .collect(),
             mistral: vibe_cli::roots(),
             openbot: std::env::var_os("TOKENGAUGE_OPENBOT_USAGE")
                 .filter(|path| !path.is_empty())
@@ -461,6 +468,7 @@ impl Roots {
         out.extend(self.codex.iter().cloned());
         out.extend(self.kimi.iter().cloned());
         out.extend(self.grok.iter().cloned());
+        out.extend(self.antigravity.iter().cloned());
         out.extend(self.mistral.iter().cloned());
         out
     }
@@ -513,6 +521,12 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &roots.grok,
         since,
         &mut grok_seen,
+        &mut firsts,
+        &mut gaps,
+    ));
+    events.extend(agy_cli::read_events(
+        &roots.antigravity,
+        since,
         &mut firsts,
         &mut gaps,
     ));

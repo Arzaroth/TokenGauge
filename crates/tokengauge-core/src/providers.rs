@@ -239,7 +239,7 @@ pub const PROVIDER_META: &[ProviderMeta] = &[
             status: None,
         },
         windows: ("Session", "Weekly", "Tertiary"),
-        natively_read: false,
+        natively_read: true,
         fetch: |timeout, _| antigravity::fetch(timeout),
         store: Some(StoreReader {
             live: antigravity::live_login,
@@ -1337,7 +1337,15 @@ mod tests {
     fn only_the_transcript_backed_providers_claim_to_be_native() {
         assert_eq!(
             natively_read(),
-            vec!["codex", "claude", "kimi", "grok", "mistral", "local"]
+            vec![
+                "codex",
+                "claude",
+                "kimi",
+                "grok",
+                "antigravity",
+                "mistral",
+                "local"
+            ]
         );
     }
 }

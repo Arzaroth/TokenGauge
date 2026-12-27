@@ -322,7 +322,7 @@ pub fn notify_state_path(cache_file: &Path) -> PathBuf {
 
 /// Readers added after the marker, each covered by a line of its own. A marker
 /// that does not name one was written before it could read anything.
-const LATER_READERS: [&str; 2] = ["local", "mistral"];
+const LATER_READERS: [&str; 3] = ["local", "mistral", "antigravity"];
 
 /// Marks that the one-time history backfill has been attempted.
 ///

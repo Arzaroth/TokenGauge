@@ -666,7 +666,9 @@ impl CostDiagnostics {
         let providers: std::collections::BTreeSet<&String> =
             self.native.keys().chain(ccusage.keys()).collect();
         for provider in providers {
-            if provider == "local" || self.ccusage_overlap.contains(provider.as_str()) {
+            if matches!(provider.as_str(), "local" | "antigravity")
+                || self.ccusage_overlap.contains(provider.as_str())
+            {
                 continue;
             }
             let mine = self.native.get(provider).map(|(tokens, _)| {

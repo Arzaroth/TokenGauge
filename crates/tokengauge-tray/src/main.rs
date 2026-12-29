@@ -1802,9 +1802,9 @@ mod gui {
         action_rx: mpsc::Receiver<Action>,
         cfg_path: std::path::PathBuf,
     ) {
-        // AppKit sends PanelOpened once the status button has a usable frame.
-        let mut forced = cfg!(windows)
-            && !std::env::args().any(|arg| arg == "--hidden")
+        // Include a visible launch in the first pass, even if a failed
+        // cache write would make another open immediately look stale.
+        let mut forced = !std::env::args().any(|arg| arg == "--hidden")
             && load_config(Some(cfg_path.clone()))
                 .is_ok_and(|config| panel_open_wants_fetch(&config));
         loop {

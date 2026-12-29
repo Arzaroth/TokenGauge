@@ -18,6 +18,7 @@ struct Controller {
     changed: Arc<AtomicBool>,
     tx: mpsc::Sender<Action>,
     last_poll: Instant,
+    startup_open: bool,
     output: CString,
 }
 
@@ -26,19 +27,12 @@ pub fn run() {
     if !path.exists() {
         let _ = write_default_config(&path);
     }
-    let shared = Arc::new(Mutex::new(Snapshot::default()));
-    load_from_cache(&shared, &path);
-    let changed = Arc::new(AtomicBool::new(true));
-    let (tx, rx) = mpsc::channel();
-    let mut controller = Controller {
-        shared: shared.clone(),
-        changed: changed.clone(),
-        tx,
-        last_poll: Instant::now(),
-        output: CString::default(),
-    };
-    thread::spawn(move || fetch_loop(|| changed.store(true, Ordering::Release), shared, rx, path));
     let hidden = std::env::args().any(|arg| arg == "--hidden");
+    let (mut controller, rx) = Controller::new(hidden);
+    let shared = controller.shared.clone();
+    load_from_cache(&shared, &path);
+    let changed = controller.changed.clone();
+    thread::spawn(move || fetch_loop(|| changed.store(true, Ordering::Release), shared, rx, path));
     // SAFETY: tg_run borrows this stack frame for the synchronous NSApp.run.
     // Its main-thread controller stops the timer and detaches before returning.
     unsafe { tg_run(std::ptr::from_mut(&mut controller).cast(), dispatch, hidden) };
@@ -70,8 +64,26 @@ unsafe extern "C" fn dispatch(
 }
 
 impl Controller {
+    fn new(hidden: bool) -> (Self, mpsc::Receiver<Action>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            Self {
+                shared: Default::default(),
+                changed: Arc::new(AtomicBool::new(true)),
+                tx,
+                last_poll: Instant::now(),
+                startup_open: !hidden,
+                output: CString::default(),
+            },
+            rx,
+        )
+    }
+
     fn handle(&mut self, key: &str, value: &str) -> bool {
         match key {
+            // The first successful show of a visible launch is already
+            // covered by fetch_loop. Still return the latest display data.
+            "open" if std::mem::take(&mut self.startup_open) => true,
             "tick" => {
                 if value == "open" && self.last_poll.elapsed() >= Duration::from_secs(15) {
                     self.last_poll = Instant::now();
@@ -273,6 +285,20 @@ fn display(s: &Snapshot) -> CString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_visible_launch_consumes_the_first_open() {
+        for hidden in [false, true] {
+            let (mut app, rx) = Controller::new(hidden);
+            // No cache is published between callbacks, as after a write failure.
+            app.handle("tick", "");
+            assert!(app.handle("open", ""));
+            assert_eq!(matches!(rx.try_recv(), Ok(Action::PanelOpened)), hidden);
+            assert!(app.handle("open", ""));
+            assert!(matches!(rx.try_recv(), Ok(Action::PanelOpened)));
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn native_actions_use_the_existing_save_queue() {
         let mut s = Snapshot::default();

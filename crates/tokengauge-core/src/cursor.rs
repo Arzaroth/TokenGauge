@@ -128,22 +128,17 @@ fn agent_auth_path_in(home: &Path, config: &Path, macos: bool) -> PathBuf {
 /// On macOS the CLI normally keeps its login in the Keychain and writes no
 /// file at all.
 #[cfg(target_os = "macos")]
-fn keychain_login() -> Option<AgentAuth> {
-    let read = |service: &str| {
-        keyring::Entry::new(service, "cursor-user")
-            .ok()?
-            .get_password()
-            .ok()
-    };
-    Some(AgentAuth {
-        access_token: Some(read("cursor-access-token")?),
-        refresh_token: read("cursor-refresh-token"),
-    })
+fn keychain_login() -> Result<Option<AgentAuth>> {
+    let read = |service: &str| crate::credentials::keychain_password(service, "cursor-user");
+    Ok(read("cursor-access-token")?.map(|token| AgentAuth {
+        access_token: Some(token),
+        refresh_token: read("cursor-refresh-token").ok().flatten(),
+    }))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn keychain_login() -> Option<AgentAuth> {
-    None
+fn keychain_login() -> Result<Option<AgentAuth>> {
+    Ok(None)
 }
 
 /// cursor-agent writes camelCase: `{"accessToken", "refreshToken", "apiKey"}`.
@@ -180,7 +175,7 @@ pub(crate) fn access_token() -> Result<(String, String)> {
     {
         return Ok((token, path.display().to_string()));
     }
-    if let Some(token) = keychain_login().and_then(|auth| clean(auth.access_token)) {
+    if let Some(token) = keychain_login()?.and_then(|auth| clean(auth.access_token)) {
         return Ok((token, "macOS Keychain".to_string()));
     }
     match from_file {
@@ -773,7 +768,7 @@ pub(crate) fn live_login() -> LiveLogin {
             .and_then(|raw| serde_json::from_str::<AgentAuth>(&raw).ok())
             .map(agent_tokens)
             .filter(|tokens| tokens.access.is_some())
-            .or_else(|| keychain_login().map(agent_tokens))
+            .or_else(|| keychain_login().ok().flatten().map(agent_tokens))
             .unwrap_or_default(),
     };
     LiveLogin {

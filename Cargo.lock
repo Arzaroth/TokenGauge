@@ -5226,6 +5226,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "ruzstd",
+ "security-framework 3.7.0",
  "selvedge",
  "serde",
  "serde_json",

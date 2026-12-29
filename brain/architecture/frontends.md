@@ -90,7 +90,16 @@ keeps the standard terminal launch path.
   `Color` type that shadows it whatever the import order, and every bare
   `Color.*` read undefined.
 - **Tray.** Gated to Windows and macOS (GUI deps only there), so it does not
-  type-check on Linux; CI's Windows and macOS jobs are the authority. History is
+  type-check on Linux. Windows and macOS share a compact toolbar with visible
+  Refresh, History, Settings and Hide controls. Overview keeps reset times
+  aligned while percentages appear beside their labels. Plan names wrap
+  between the provider and its controls. Long usage labels wrap without
+  pushing reset times or percentages beyond the flyout. Details places the
+  value above a full-width meter and the reset and pace below it. A split
+  meter uses the same width. The flyout fits its content between 150 and
+  600 points high, then scrolls. A resize keeps the panel anchored to the tray
+  icon. See [DEC-20261229-d8ee04](../decisions/DEC-20261229-d8ee04-tray-hierarchy.md).
+  History is
   painted with egui (`draw_history_chart`). The tray quits when it launches an
   MSI update, and on macOS its Update item opens the release page instead.
 
@@ -98,7 +107,7 @@ keeps the standard terminal launch path.
 
 - `crates/tokengauge-waybar/src/{main,render,snapshot,daemon,table}.rs`, [`crates/tokengauge-core/src/term.rs`](../../crates/tokengauge-core/src/term.rs)
 - `crates/tokengauge-tui/src/{app,ui,history_view,sync_view,refresh}.rs`
-- [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs)
+- [`crates/tokengauge-tray/src/main.rs`](../../crates/tokengauge-tray/src/main.rs) (`overview_line`, `meter_row`, `meter_values_clear_the_track_even_at_zero`, `overview_reveals_usage_without_moving_the_reset`, `long_overview_names_keep_the_reset_and_percentage_in_bounds`)
 - `plasma/org.tokengauge.plasmoid/contents/ui/{main,Service,FullRep,CompactRep,ConfigGeneral}.qml`
 - `gnome/tokengauge@arzaroth.github.io/{extension,panel,widgets,prefs,util}.ts`
 - [Omarchy panel](../../omarchy/arzaroth.tokengauge/Panel.qml), [usage](../../omarchy/arzaroth.tokengauge/Usage.qml), [manifest](../../omarchy/arzaroth.tokengauge/manifest.json) and [panel tests](../../tests/qml/views/omarchy.qml)

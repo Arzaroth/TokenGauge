@@ -25,6 +25,14 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
   walk offline.
 - `claude_config_dir()` is the one resolver of `CLAUDE_CONFIG_DIR`, shared by the
   credential and transcript readers.
+- On macOS the core serializes Claude, Cursor and Vibe Keychain reads. It
+  disables interaction during each lookup and skips items that need a dialog.
+  This includes the tray, daemon, manual refresh and diagnostics. Previously
+  authorized items still work. Vibe uses the same in-process lookup. If a
+  Keychain item is inaccessible, the reader still tries other Vibe sources
+  and saved keys. With no usable fallback, fetch and diagnostics report the
+  access problem and suggest `MISTRAL_API_KEY`.
+  See [DEC-20261229-4b05cd](../decisions/DEC-20261229-4b05cd-quiet-keychain.md).
 - On macOS a login under a config directory lives in its own keychain item,
   `Claude Code-credentials-` and the first 8 hex of the SHA-256 of the
   directory's NFC form, taken literally (`CLAUDE_SECURESTORAGE_CONFIG_DIR`
@@ -297,6 +305,8 @@ the selected windows reopen or an hour passes. Existing rate-limit holds
 and verification still apply. See [pace](../features/pace.md#planned-resets).
 
 ## Sources
+
+- [Keychain guard and concurrency test](../../crates/tokengauge-core/src/credentials.rs) (`without_keychain_ui`, `parallel_keychain_reads_never_enable_dialogs`) and [Vibe lookup](../../crates/tokengauge-core/src/mistral/vibe.rs)
 
 - [Planned reset reader and tests](../../crates/tokengauge-core/src/planned.rs)
 - [Inactive refresh test](../../crates/tokengauge-core/src/credentials.rs) `a_planned_reset_rechecks_an_inactive_login`

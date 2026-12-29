@@ -60,7 +60,7 @@ mod gui {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use eframe::egui::{self, Color32, ProgressBar, RichText, ViewportCommand};
+    use eframe::egui::{self, Color32, RichText, ViewportCommand};
     use tokengauge_core::{
         HistoryPanel, PROVIDERS, PanelConfig, PlansTotal, ProviderRow, Section, SectionKind,
         TokenGaugeConfig, Tone, cache_is_stale, config_set_oauth_provider, config_set_panel,
@@ -74,22 +74,21 @@ mod gui {
 
     type DynErr = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-    // Catppuccin Mocha palette.
-    const BG: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x2e);
-    const CARD: Color32 = Color32::from_rgb(0x31, 0x32, 0x44);
-    const BORDER: Color32 = Color32::from_rgb(0x45, 0x47, 0x5a);
-    const TEXT: Color32 = Color32::from_rgb(0xcd, 0xd6, 0xf4);
-    const SUB: Color32 = Color32::from_rgb(0xa6, 0xad, 0xc8);
-    const BLUE: Color32 = Color32::from_rgb(0x89, 0xb4, 0xfa);
-    const MAUVE: Color32 = Color32::from_rgb(0xcb, 0xa6, 0xf7);
-    const GREEN: Color32 = Color32::from_rgb(0xa6, 0xe3, 0xa1);
-    const YELLOW: Color32 = Color32::from_rgb(0xf9, 0xe2, 0xaf);
-    const PEACH: Color32 = Color32::from_rgb(0xfa, 0xb3, 0x87);
-    const RED: Color32 = Color32::from_rgb(0xf3, 0x8b, 0xa8);
-    const DARK: Color32 = Color32::from_rgb(0x11, 0x11, 0x1b);
+    // Keep contrast independent of bar fill. Reserve saturated colours for
+    // usage, selection and actions that need attention.
+    const BG: Color32 = Color32::from_rgb(28, 29, 33);
+    const CARD: Color32 = Color32::from_rgb(39, 41, 46);
+    const BORDER: Color32 = Color32::from_rgb(62, 65, 73);
+    const TEXT: Color32 = Color32::from_rgb(244, 245, 248);
+    const SUB: Color32 = Color32::from_rgb(180, 185, 196);
+    const BLUE: Color32 = Color32::from_rgb(126, 186, 255);
+    const GREEN: Color32 = Color32::from_rgb(100, 211, 171);
+    const YELLOW: Color32 = Color32::from_rgb(247, 202, 110);
+    const PEACH: Color32 = Color32::from_rgb(255, 164, 107);
+    const RED: Color32 = Color32::from_rgb(255, 128, 132);
+    const DARK: Color32 = Color32::from_rgb(18, 19, 22);
 
-    /// Flyout size in points. Fixed: it is anchored to the tray icon, so a
-    /// user resizing it would only move it away from what it points at.
+    /// Fixed width and maximum height in points. Short views fit their content.
     pub(crate) const PANEL_WIDTH: f32 = 420.0;
     pub(crate) const PANEL_HEIGHT: f32 = 600.0;
     /// Gap between the flyout and both the tray icon and the screen edges.
@@ -260,10 +259,10 @@ mod gui {
     /// window behave like a flyout.
     #[derive(Default)]
     struct Flyout {
-        /// The tray icon's rectangle in physical pixels, set by a click and
-        /// consumed by the next frame, which is the only place that can move
-        /// the window.
+        /// Keep the clicked icon in physical pixels to re-anchor a resized
+        /// panel above a bottom taskbar as well as below a menu bar.
         anchor: Option<(f64, f64, f64, f64)>,
+        position_pending: bool,
         /// The panel has held focus since it was last shown. Losing focus only
         /// means "the user clicked away" once it has been focused at all -
         /// otherwise the window would dismiss itself before it appeared.
@@ -329,6 +328,10 @@ mod gui {
 
             let mut visuals = egui::Visuals::dark();
             visuals.panel_fill = BG;
+            visuals.widgets.noninteractive.bg_stroke.color = BORDER;
+            visuals.widgets.inactive.weak_bg_fill = CARD;
+            visuals.widgets.hovered.weak_bg_fill = BORDER;
+            visuals.selection.bg_fill = BORDER;
             visuals.window_fill = BG;
             visuals.override_text_color = Some(TEXT);
             // `set_visuals` writes the style of the *current* theme only. On a
@@ -441,16 +444,9 @@ mod gui {
             load_from_cache(&self.shared, &self.cfg_path);
         }
 
-        /// Move the panel to the tray icon a click came from, and dismiss it
-        /// when the user clicks away or presses Escape - the two things that
-        /// close a tray flyout and that a decorated window got for free from
-        /// its title bar.
+        /// Dismiss the flyout on focus loss or Escape.
         fn track_flyout(&mut self, ctx: &egui::Context) {
             let mut flyout = self.flyout.lock().unwrap_or_else(|e| e.into_inner());
-
-            if let Some(rect) = flyout.anchor.take() {
-                place_flyout(ctx, rect);
-            }
 
             let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
             if focused {
@@ -522,85 +518,62 @@ mod gui {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
 
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("TokenGauge").size(22.0).strong().color(BLUE));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // The flyout has no title bar, so the only way back
-                            // to the tray other than clicking away is here.
-                            let close = egui::Button::new(
-                                RichText::new("\u{d7}").size(16.0).strong().color(SUB),
-                            )
-                            .fill(CARD)
-                            .corner_radius(6)
-                            .min_size(egui::vec2(26.0, 26.0));
-                            if ui.add(close).on_hover_text(tr("Hide (Esc)")).clicked() {
-                                ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
-                            }
-                            let gear = egui::Button::new(
-                                RichText::new(format!("\u{2699} {}", tr("Settings")))
-                                    .strong()
-                                    .color(if self.settings_open { DARK } else { SUB }),
-                            )
-                            .fill(if self.settings_open { BLUE } else { CARD })
-                            .corner_radius(6)
-                            .min_size(egui::vec2(0.0, 26.0));
-                            if ui.add(gear).clicked() {
-                                self.settings_open = !self.settings_open;
-                                if self.settings_open {
-                                    self.history_open = false;
-                                }
-                            }
-                            let zone = egui::Rect::from_min_size(
-                                ui.max_rect().min,
-                                egui::vec2(ui.max_rect().width(), 32.),
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 28.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label(RichText::new("TokenGauge").size(16.0).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    let action = |text: &str, active: bool| {
+                                        egui::Button::new(RichText::new(text).color(if active {
+                                            BLUE
+                                        } else {
+                                            SUB
+                                        }))
+                                        .frame_when_inactive(active)
+                                        .min_size(egui::vec2(28.0, 28.0))
+                                        .corner_radius(6)
+                                    };
+                                    if ui
+                                        .add(action("×", false))
+                                        .on_hover_text(tr("Hide (Esc)"))
+                                        .clicked()
+                                    {
+                                        ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
+                                    }
+                                    if ui
+                                        .add(action("⚙", self.settings_open))
+                                        .on_hover_text(tr("Settings"))
+                                        .clicked()
+                                    {
+                                        self.settings_open = !self.settings_open;
+                                        self.history_open = false;
+                                    }
+                                    if ui.add(action(tr("History"), self.history_open)).clicked() {
+                                        self.history_open = !self.history_open;
+                                        self.settings_open = false;
+                                    }
+                                    let mut btn =
+                                        ui.add(action("⟳", false)).on_hover_text(tr("Refresh"));
+                                    if let Some(row) = snap.rows.get(self.selected) {
+                                        btn = btn.on_hover_text(row.refresh_hint.as_str());
+                                    }
+                                    if btn.clicked() {
+                                        let _ = self.action_tx.send(Action::Refresh);
+                                    }
+                                    if snap.fetching {
+                                        ui.spinner();
+                                    }
+                                },
                             );
-                            let reveal = ui.rect_contains_pointer(zone)
-                                || self.history_open
-                                || ui.memory(|m| m.focused().is_some());
-                            ui.set_opacity(if reveal { 1. } else { 0. });
-                            // No glyph on this one. egui's bundled fonts carry
-                            // the gear and the refresh arrow above, but not the
-                            // chart emoji, and a tofu box in the header is the
-                            // bug the cost trend badge already shipped once.
-                            let history = egui::Button::new(
-                                RichText::new(tr("History"))
-                                    .strong()
-                                    .color(if self.history_open { DARK } else { SUB }),
-                            )
-                            .fill(if self.history_open { BLUE } else { CARD })
-                            .corner_radius(6)
-                            .min_size(egui::vec2(0.0, 26.0));
-                            if ui.add(history).clicked() {
-                                self.history_open = !self.history_open;
-                                if self.history_open {
-                                    self.settings_open = false;
-                                }
-                            }
-                            let btn = egui::Button::new(
-                                RichText::new(format!("\u{27f3} {}", tr("Refresh")))
-                                    .strong()
-                                    .color(DARK),
-                            )
-                            .fill(BLUE)
-                            .corner_radius(6)
-                            .min_size(egui::vec2(0.0, 26.0));
-                            let mut btn = ui.add(btn);
-                            if let Some(row) = snap.rows.get(self.selected) {
-                                btn = btn.on_hover_text(row.refresh_hint.as_str());
-                            }
-                            if btn.clicked() {
-                                let _ = self.action_tx.send(Action::Refresh);
-                            }
-                            if snap.fetching {
-                                ui.spinner();
-                            }
-                        });
-                    });
-                    ui.add_space(6.0);
+                        },
+                    );
                     ui.separator();
-                    ui.add_space(6.0);
 
-                    egui::ScrollArea::vertical()
+                    let body = egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             if snap.rows.is_empty() && !self.settings_open {
@@ -660,6 +633,20 @@ mod gui {
                                     });
                             }
                         });
+                    let height = flyout_height(body.inner_rect.top(), body.content_size.y);
+                    let ctx = ui.ctx();
+                    let resize = (ctx.viewport_rect().height() - height).abs() >= 1.;
+                    let size = egui::vec2(PANEL_WIDTH, height);
+                    if resize {
+                        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+                    }
+                    let mut flyout = self.flyout.lock().unwrap_or_else(|e| e.into_inner());
+                    if (resize || flyout.position_pending)
+                        && let Some(rect) = flyout.anchor
+                    {
+                        place_flyout(ctx, rect, size);
+                        flyout.position_pending = false;
+                    }
                 });
         }
     }
@@ -710,23 +697,23 @@ mod gui {
         fn overview(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
             for (index, row) in snap.rows.iter().enumerate() {
                 ui.push_id(index, |ui| {
-                    let zone = egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        egui::vec2(ui.available_width(), 30. + row.overview.len() as f32 * 25.),
-                    );
-                    let hover = ui.rect_contains_pointer(zone);
+                    // Use the previous pass's actual bounds, including any
+                    // wrapped message, instead of guessing the provider height.
+                    let hover = ui.rect_contains_pointer(ui.response().rect);
                     let mut focus = false;
                     ui.horizontal(|ui| {
-                        let details = ui.button(
-                            RichText::new(tokengauge_core::provider_label(&row.provider)).strong(),
+                        let details = ui.add(
+                            egui::Button::new(
+                                RichText::new(tokengauge_core::provider_label(&row.provider))
+                                    .size(17.)
+                                    .strong(),
+                            )
+                            .frame_when_inactive(false),
                         );
                         focus = details.has_focus();
                         if details.clicked() {
                             self.selected = index;
                             self.set_overview(ui, false);
-                        }
-                        if let Some(plan) = &row.plan {
-                            ui.label(RichText::new(plan).small().color(SUB));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             focus |= self.start_button(ui, row);
@@ -740,49 +727,28 @@ mod gui {
                             if pin.clicked() {
                                 let _ = self.action_tx.send(Action::SetPrimary(choice));
                             }
+                            if let Some(plan) = &row.plan {
+                                ui.with_layout(
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(plan).small().color(SUB),
+                                            )
+                                            .wrap(),
+                                        );
+                                    },
+                                );
+                            }
                         });
                     });
                     for line in &row.overview {
-                        ui.horizontal(|ui| {
-                            let color = tone_color(line.tone);
-                            let Some(fraction) = line.fraction else {
-                                ui.label(
-                                    RichText::new(format!("{} {}", line.label, line.value))
-                                        .color(color),
-                                );
-                                return;
-                            };
-                            ui.add_sized([85., 18.], egui::Label::new(&line.label).truncate());
-                            let value = if hover || focus || line.tone == Tone::Critical {
-                                &line.value
-                            } else {
-                                ""
-                            };
-                            ui.add_sized(
-                                [38., 18.],
-                                egui::Label::new(RichText::new(value).color(color)),
-                            );
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2((ui.available_width() - 86.).max(1.), 5.),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter().rect_filled(rect, 2., CARD);
-                            let mut filled = rect;
-                            filled.set_width(rect.width() * fraction as f32);
-                            ui.painter().rect_filled(filled, 2., color);
-                            if let Some(marker) = line.marker {
-                                ui.painter().vline(
-                                    rect.left() + rect.width() * marker as f32,
-                                    rect.expand(3.).y_range(),
-                                    (2., SUB),
-                                );
-                            }
-                            ui.label(RichText::new(&line.reset).small().color(SUB));
-                        })
-                        .response
-                        .on_hover_text(&line.tooltip);
+                        overview_line(ui, line, hover || focus);
                     }
-                    ui.separator();
+                    if index + 1 < snap.rows.len() {
+                        ui.add_space(4.);
+                        ui.separator();
+                    }
                 });
             }
         }
@@ -803,22 +769,29 @@ mod gui {
                     ui.label(RichText::new(tr("stale")).small().color(PEACH));
                 }
                 if let Some(plan) = &row.plan {
-                    ui.label(RichText::new(plan).small().color(MAUVE));
+                    ui.label(RichText::new(plan).small().color(SUB));
                 }
             });
         }
 
         fn provider_panel(&mut self, ui: &mut egui::Ui, row: &Row) {
-            card(ui, |ui| {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 5.;
                 let tabs = tokengauge_core::panel::token_tabs(&row.panel);
                 let active = tokengauge_core::panel::selected_token_tab(&tabs, self.token_tab)
                     .map(|index| tabs[index]);
+                let mut first = true;
                 for section in &row.panel {
                     let tabbed = tabs.iter().any(|tab| tab.value == section.id);
                     if tabbed && active.is_some_and(|tab| tab.value != section.id) {
                         continue;
                     }
-                    ui.add_space(10.0);
+                    if !first {
+                        ui.add_space(5.);
+                        ui.separator();
+                    }
+                    first = false;
+                    ui.add_space(5.);
                     if let Some(selected) = active.filter(|_| tabbed) {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(selected.heading).small().strong().color(SUB));
@@ -860,13 +833,20 @@ mod gui {
 
                 if !row.updated.is_empty() && row.updated != "\u{2014}" {
                     ui.add_space(6.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(fill(tr("Updated {when}"), &[("when", &row.updated)]))
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 18.),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.label(
+                                RichText::new(fill(
+                                    tr("Updated {when}"),
+                                    &[("when", &row.updated)],
+                                ))
                                 .small()
                                 .color(SUB),
-                        );
-                    });
+                            );
+                        },
+                    );
                 }
             });
             ui.add_space(8.0);
@@ -1185,69 +1165,118 @@ mod gui {
         });
     }
 
-    /// Label and value on one line, a full-width bar under it, then the reset
-    /// note and the pace badge.
-    fn meter_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
-        let fill = tone_color(row.tone);
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                [110.0, 18.0],
-                egui::Label::new(RichText::new(&row.label).color(SUB)),
-            );
-            // Full width, like the bar rows below it. A bar pinned at 220pt
-            // left the limits section ending halfway across a panel whose
-            // other sections ran to the edge.
-            let width = ui.available_width();
-            if row.segments.is_empty() {
+    fn overview_line(ui: &mut egui::Ui, line: &tokengauge_core::panel::OverviewLine, reveal: bool) {
+        let response = ui.vertical(|ui| {
+            let color = tone_color(line.tone);
+            let Some(fraction) = line.fraction else {
                 ui.add(
-                    ProgressBar::new((row.fraction.unwrap_or(0.0) as f32).clamp(0.0, 1.0))
-                        .desired_width(width)
-                        .corner_radius(6)
-                        .fill(fill)
-                        .text(RichText::new(&row.value).small().strong().color(DARK)),
+                    egui::Label::new(
+                        RichText::new(format!("{} {}", line.label, line.value)).color(color),
+                    )
+                    .wrap(),
                 );
-            } else {
-                split_bar(ui, &row.segments, width);
-                ui.label(RichText::new(&row.value).small().strong().color(fill));
-            }
-        });
-        if !row.footnote.is_empty() || !row.badge.is_empty() {
+                return;
+            };
+            ui.spacing_mut().item_spacing.y = 4.;
+            // Lay out the reset first. Reserve the percentage even when
+            // hidden so revealing it cannot reflow a long window name.
             ui.horizontal(|ui| {
-                ui.add_space(110.0);
-                if !row.footnote.is_empty() {
-                    ui.label(RichText::new(&row.footnote).small().color(SUB));
-                }
-                if !row.badge.is_empty() {
-                    ui.label(
-                        RichText::new(format!("\u{b7} {}", row.badge))
-                            .small()
-                            .color(tone_color(row.badge_tone)),
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.scope(|ui| {
+                        ui.set_max_width(ui.available_width() * 0.5);
+                        ui.add(egui::Label::new(RichText::new(&line.reset).color(SUB)).truncate());
+                    });
+                    ui.with_layout(
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| {
+                            ui.add(egui::Label::new(&line.label).wrap());
+                            ui.add_visible(
+                                reveal || line.tone == Tone::Critical,
+                                egui::Label::new(RichText::new(&line.value).color(color).strong())
+                                    .extend(),
+                            );
+                        },
                     );
-                }
+                });
             });
+            usage_track(ui, fraction, color, line.marker);
+        });
+        hover_tooltip(&response.response, &line.tooltip);
+    }
+
+    fn usage_track(ui: &mut egui::Ui, fraction: f64, color: Color32, marker: Option<f64>) {
+        let (track, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.), egui::Sense::hover());
+        fill_track(ui.painter(), track, fraction, color);
+        if let Some(marker) = marker {
+            ui.painter().vline(
+                track.left() + track.width() * marker.clamp(0., 1.) as f32,
+                track.expand(2.).y_range(),
+                (1.5, TEXT),
+            );
         }
     }
 
-    /// One stretch per credential, as wide as its share and filled in its own
-    /// tier, so the value sits beside the bar rather than on it.
-    fn split_bar(ui: &mut egui::Ui, segments: &[tokengauge_core::Segment], width: f32) {
-        const GAP: f32 = 3.0;
-        let width = (width - 90.0).max(40.0);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 10.0), egui::Sense::hover());
+    fn fill_track(painter: &egui::Painter, track: egui::Rect, fraction: f64, color: Color32) {
+        painter.rect_filled(track, 3., BORDER);
+        if fraction > 0. {
+            let mut used = track;
+            used.set_width(track.width() * fraction.min(1.) as f32);
+            painter.rect_filled(used, 3., color);
+        }
+    }
+
+    fn meter_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
+        let meter = ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            let color = tone_color(row.tone);
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(&row.value).size(14.).strong().color(color));
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(&row.label).size(14.).strong()).wrap(),
+                        );
+                    });
+                });
+            });
+            if !row.segments.is_empty() {
+                split_bar(ui, &row.segments);
+            } else if let Some(fraction) = row.fraction {
+                usage_track(ui, fraction, color, None);
+            }
+            if !row.footnote.is_empty() || !row.badge.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    if !row.footnote.is_empty() {
+                        ui.label(RichText::new(&row.footnote).size(12.).color(SUB));
+                    }
+                    if !row.badge.is_empty() {
+                        ui.label(
+                            RichText::new(&row.badge)
+                                .size(12.)
+                                .color(tone_color(row.badge_tone)),
+                        );
+                    }
+                });
+            }
+        });
+        hover_tooltip(&meter.response, &row.tooltip);
+        ui.add_space(5.);
+    }
+
+    fn split_bar(ui: &mut egui::Ui, segments: &[tokengauge_core::Segment]) {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.), egui::Sense::hover());
         let painter = ui.painter_at(rect);
-        let usable = rect.width() - GAP * (segments.len().saturating_sub(1)) as f32;
+        let gap = 3.0_f32.min(rect.width() / (2. * segments.len() as f32));
+        let usable = rect.width() - gap * (segments.len() - 1) as f32;
         let mut x = rect.left();
         for seg in segments {
-            let w = (seg.width as f32 * usable).max(2.0);
+            let w = seg.width as f32 * usable;
             let track =
                 egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(w, rect.height()));
-            painter.rect_filled(track, 3.0, BG);
-            let filled = egui::Rect::from_min_size(
-                track.min,
-                egui::vec2(w * (seg.fraction as f32).clamp(0.0, 1.0), rect.height()),
-            );
-            painter.rect_filled(filled, 3.0, tone_color(seg.tone));
-            x += w + GAP;
+            fill_track(&painter, track, seg.fraction, tone_color(seg.tone));
+            x += w + gap;
         }
     }
 
@@ -1289,43 +1318,30 @@ mod gui {
         hover_tooltip(&response, &row.tooltip);
     }
 
-    /// Label and value on one line; a badge and a suffix drop to a caption line
-    /// under it, indented onto the value column the way a meter's footnote is.
     fn key_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
         let line = ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
             ui.horizontal(|ui| {
-                ui.add_sized(
-                    [110.0, 18.0],
-                    egui::Label::new(RichText::new(&row.label).color(SUB)),
-                );
-                ui.label(RichText::new(&row.value).monospace());
+                ui.label(RichText::new(&row.label).color(SUB));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(&row.value).strong());
+                });
             });
             if !row.badge.is_empty() || !row.suffix.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.add_space(110.0);
+                ui.horizontal_wrapped(|ui| {
                     if !row.badge.is_empty() {
                         ui.label(
                             RichText::new(&row.badge)
-                                .small()
+                                .size(12.)
                                 .color(tone_color(row.badge_tone)),
                         );
                     }
                     if !row.suffix.is_empty() {
-                        // The separator divides a badge from a suffix, so a row
-                        // with no badge must not open on one.
-                        let text = if row.badge.is_empty() {
-                            row.suffix.clone()
-                        } else {
-                            format!("\u{b7} {}", row.suffix)
-                        };
-                        ui.label(RichText::new(text).small().color(SUB));
+                        ui.label(RichText::new(&row.suffix).size(12.).color(SUB));
                     }
                 });
             }
         });
-        // The suffix is the spec's ellipsized copy for surfaces that cannot
-        // wrap; the tooltip carries the whole sentence, and the sync detail is
-        // the row that actually needs it.
         hover_tooltip(&line.response, &row.tooltip);
     }
 
@@ -1502,6 +1518,14 @@ mod gui {
         ctx.request_repaint();
     }
 
+    fn flyout_height(body_top: f32, content_height: f32) -> f32 {
+        // Match the outer frame's bottom inset. Leave room for the empty
+        // state and let the scroll area handle content beyond the cap.
+        (body_top + content_height + 14.)
+            .ceil()
+            .clamp(150., PANEL_HEIGHT)
+    }
+
     /// Put the panel against the tray icon it was opened from: centred on the
     /// icon and above it, which is where the taskbar is on all but a minority
     /// of setups. When there is no room above (a taskbar at the top), it drops
@@ -1510,11 +1534,8 @@ mod gui {
     /// The icon rectangle arrives in physical pixels and every viewport command
     /// speaks points, so nothing here is right on a scaled display without the
     /// conversion.
-    fn place_flyout(ctx: &egui::Context, (x, y, w, h): (f64, f64, f64, f64)) {
+    fn place_flyout(ctx: &egui::Context, (x, y, w, h): (f64, f64, f64, f64), size: egui::Vec2) {
         let ppp = ctx.pixels_per_point().max(0.1);
-        let size = ctx
-            .input(|i| i.viewport().outer_rect.map(|r| r.size()))
-            .unwrap_or(egui::vec2(PANEL_WIDTH, PANEL_HEIGHT));
 
         let icon_center_x = ((x + w / 2.0) as f32) / ppp;
         let icon_top = (y as f32) / ppp;
@@ -1666,6 +1687,7 @@ mod gui {
                     }
                     flyout.hidden_at = None;
                     flyout.focused_once = false;
+                    flyout.position_pending = true;
                     flyout.anchor = Some((
                         rect.position.x,
                         rect.position.y,
@@ -2016,6 +2038,140 @@ mod gui {
             assert!(snap.visible_errors(true, false).eq(&snap.config_error));
             snap.save_error = None;
             assert!(snap.visible_errors(true, false).eq(&snap.config_error));
+        }
+
+        #[test]
+        fn flyout_fits_short_views_and_caps_long_ones() {
+            assert_eq!(flyout_height(60., 0.), 150.);
+            assert_eq!(flyout_height(60., 220.5), 295.);
+            assert_eq!(flyout_height(60., 950.), PANEL_HEIGHT);
+        }
+
+        fn paint_row(draw: impl Fn(&mut egui::Ui)) -> Vec<egui::Shape> {
+            egui::Context::default()
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(360., 200.),
+                        )),
+                        ..Default::default()
+                    },
+                    draw,
+                )
+                .shapes
+                .into_iter()
+                .map(|shape| shape.shape)
+                .collect()
+        }
+
+        fn text_rect(shapes: &[egui::Shape], label: &str) -> Option<egui::Rect> {
+            shapes.iter().find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+        }
+
+        #[test]
+        fn meter_values_clear_the_track_even_at_zero() {
+            let mut row = tokengauge_core::PanelRow {
+                label: "Session".into(),
+                value: "0%".into(),
+                fraction: Some(0.),
+                footnote: "Resets in 2h".into(),
+                badge: "On pace".into(),
+                badge_tone: Tone::Good,
+                tone: Tone::Good,
+                emphasized: false,
+                segments: vec![],
+                suffix: String::new(),
+                tooltip: String::new(),
+            };
+            for split in [false, true] {
+                if split {
+                    row.label = "Weekly (all models available in this organization with extended context and custom credits)".into();
+                    row.segments = vec![
+                        tokengauge_core::Segment {
+                            width: 0.5,
+                            fraction: 0.,
+                            tone: Tone::Good
+                        };
+                        2
+                    ];
+                }
+                let shapes = paint_row(|ui| meter_row(ui, &row));
+                let tracks: Vec<_> = shapes
+                    .iter()
+                    .filter_map(|shape| match shape {
+                        egui::Shape::Rect(rect) if rect.fill == BORDER => Some(rect.rect),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(tracks.len(), if split { 2 } else { 1 });
+                let track = tracks[0].union(*tracks.last().unwrap());
+                assert_eq!(track.width(), 360.);
+                let value = text_rect(&shapes, "0%").unwrap();
+                assert!(value.bottom() < track.top() && value.left() > 300.);
+                let label = text_rect(&shapes, &row.label).unwrap();
+                assert!(label.bottom() < track.top() && label.right() < value.left());
+                if split {
+                    assert!(label.height() > value.height());
+                }
+                assert!(text_rect(&shapes, "Resets in 2h").unwrap().top() > track.bottom());
+                assert!(text_rect(&shapes, "On pace").unwrap().top() > track.bottom());
+            }
+        }
+
+        #[test]
+        fn overview_reveals_usage_without_moving_the_reset() {
+            let mut line = tokengauge_core::panel::OverviewLine {
+                label: "Weekly".into(),
+                value: "37%".into(),
+                tone: Tone::Good,
+                fraction: Some(0.37),
+                marker: Some(0.42),
+                tooltip: String::new(),
+                reset: "2d 3h".into(),
+            };
+            let rest = paint_row(|ui| overview_line(ui, &line, false));
+            let hover = paint_row(|ui| overview_line(ui, &line, true));
+            assert!(text_rect(&rest, "37%").is_none());
+            assert!(text_rect(&hover, "37%").is_some());
+            assert_eq!(
+                text_rect(&rest, "2d 3h").unwrap(),
+                text_rect(&hover, "2d 3h").unwrap()
+            );
+            line.tone = Tone::Critical;
+            line.value = "99%".into();
+            let critical = paint_row(|ui| overview_line(ui, &line, false));
+            assert!(text_rect(&critical, "99%").is_some());
+        }
+
+        #[test]
+        fn long_overview_names_keep_the_reset_and_percentage_in_bounds() {
+            let mut line = tokengauge_core::panel::OverviewLine {
+                label: "Weekly (models available in the workspace with extended context and custom credits)".into(),
+                value: "97%".into(), tone: Tone::Warn,
+                fraction: Some(0.97), marker: None, tooltip: String::new(), reset: "2d 3h".into(),
+            };
+            for reset in [
+                "2d 3h",
+                "An unusually long forecast for a planned reset of this usage window",
+            ] {
+                line.reset = reset.into();
+                let rest = paint_row(|ui| overview_line(ui, &line, false));
+                let hover = paint_row(|ui| overview_line(ui, &line, true));
+                let time = text_rect(&hover, reset).unwrap();
+                let label = text_rect(&hover, &line.label).unwrap();
+                let percent = text_rect(&hover, "97%").unwrap();
+                assert_eq!(text_rect(&rest, reset), Some(time));
+                assert_eq!(text_rect(&rest, &line.label), Some(label));
+                assert!(time.right() <= 360. && label.left() >= 0.);
+                assert!(label.height() > percent.height());
+                assert!(label.right() < time.left() && percent.right() < time.left());
+            }
         }
 
         #[test]

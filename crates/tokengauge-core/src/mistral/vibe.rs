@@ -8,7 +8,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
 use serde::Deserialize;
+
+use super::Credential;
 
 pub(super) const KEY_VAR: &str = "MISTRAL_API_KEY";
 const KEY_SERVICE: &str = "ai.mistral.vibe";
@@ -77,20 +80,59 @@ pub(crate) fn home() -> Option<PathBuf> {
         .or_else(|| Some(dirs::home_dir()?.join(".vibe")))
 }
 
-pub(super) fn api_key() -> Option<String> {
-    home()
-        .and_then(|home| key_in(&home))
-        .or_else(|| keyring_secret(KEY_SERVICE, KEY_VAR))
+pub(super) fn stored_credential(
+    saved: impl FnOnce() -> Result<Option<String>>,
+) -> Result<Option<Credential>> {
+    #[cfg(target_os = "macos")]
+    let read = keyring_secret;
+    #[cfg(not(target_os = "macos"))]
+    let read = |service: &str, account: &str| Ok(keyring_secret(service, account));
+    credential_in(
+        home().as_deref(),
+        read,
+        || chrono::Utc::now().timestamp() as f64,
+        saved,
+    )
 }
 
-pub(super) fn login() -> Option<Login> {
-    let mut stored: Vec<String> = keyring_secret(LOGIN_SERVICE, LOGIN_ENTRY)
-        .into_iter()
-        .collect();
-    if let Some(home) = home() {
-        stored.extend(logins_in(&home));
+fn credential_in(
+    home: Option<&Path>,
+    read: impl Fn(&str, &str) -> Result<Option<String>>,
+    now: impl FnOnce() -> f64,
+    saved: impl FnOnce() -> Result<Option<String>>,
+) -> Result<Option<Credential>> {
+    // Either Vibe item can require approval independently. Keep the error
+    // until the other item, the files and the saved keys have had a chance.
+    let mut failure = None;
+    let mut lookup = |service: &str, account: &str| match read(service, account) {
+        Ok(value) => value,
+        Err(error) => {
+            failure = Some(error);
+            None
+        }
+    };
+    if let Some(key) = home
+        .and_then(key_in)
+        .or_else(|| lookup(KEY_SERVICE, KEY_VAR))
+    {
+        return Ok(Some(Credential::Key(key)));
+    }
+    let login = login(home, lookup(LOGIN_SERVICE, LOGIN_ENTRY));
+    match (super::choose(login, now(), saved), failure) {
+        (Ok(Some(found)), _) => Ok(Some(found)),
+        (_, Some(error)) => Err(error.context(crate::i18n::tr(
+            "Cannot read Vibe from the macOS Keychain. Check access or set MISTRAL_API_KEY.",
+        ))),
+        (result, None) => result,
+    }
+}
+
+fn login(home: Option<&Path>, bundle: Option<String>) -> Option<Login> {
+    let mut stored: Vec<String> = bundle.into_iter().collect();
+    if let Some(home) = home {
+        stored.extend(logins_in(home));
         #[cfg(windows)]
-        stored.extend(sealed_login(&home));
+        stored.extend(sealed_login(home));
     }
     newest(&stored)
 }
@@ -175,21 +217,19 @@ fn unseal(sealed: &str, key: &str) -> Option<String> {
     String::from_utf8(opened).ok()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn keyring_secret(service: &str, account: &str) -> Result<Option<String>> {
+    // A child process would not inherit our Keychain interaction guard.
+    let secret = crate::credentials::keychain_password(service, account)?;
+    Ok(secret
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty()))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn keyring_secret(service: &str, account: &str) -> Option<String> {
-    #[cfg(target_os = "macos")]
-    // Vibe writes through this tool, so reading through it raises no prompt.
-    let lookup = {
-        let mut lookup = std::process::Command::new("/usr/bin/security");
-        lookup.args(["find-generic-password", "-s", service, "-a", account, "-w"]);
-        lookup
-    };
-    #[cfg(not(target_os = "macos"))]
-    let lookup = {
-        let mut lookup = std::process::Command::new("secret-tool");
-        lookup.args(["lookup", "service", service, "username", account]);
-        lookup
-    };
+    let mut lookup = std::process::Command::new("secret-tool");
+    lookup.args(["lookup", "service", service, "username", account]);
     let output = crate::fetch::run_with_timeout(lookup, std::time::Duration::from_secs(3)).ok()?;
     let secret = String::from_utf8(output.stdout).ok()?.trim().to_string();
     (output.status.success() && !secret.is_empty()).then_some(secret)
@@ -225,6 +265,59 @@ mod tests {
             "tenant": {"selection": "", "organization_id": "org", "workspace_id": "ws"},
         })
         .to_string()
+    }
+
+    #[test]
+    fn denied_vibe_items_are_reported_only_after_fallbacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Some(dir.path());
+        let denied = |service: &str, _: &str| {
+            if service == LOGIN_SERVICE {
+                anyhow::bail!("synthetic denial");
+            }
+            Ok(None)
+        };
+        let empty = || Ok(None);
+        let error = credential_in(home, denied, || 100., empty).err().unwrap();
+        assert!(error.to_string().contains("MISTRAL_API_KEY"));
+        assert_eq!(error.root_cause().to_string(), "synthetic denial");
+        assert!(matches!(
+            credential_in(home, |_, _| Ok(None), || 100., empty),
+            Ok(None)
+        ));
+        assert!(matches!(
+            credential_in(home, denied, || 100., || Ok(Some("saved".into()))),
+            Ok(Some(Credential::Key(key))) if key == "saved"
+        ));
+
+        let body = serde_json::json!({"version": 1, "entries": {
+            "cli-oidc:v1:tokens": bundle("file", AUDIENCE, 200.),
+        }});
+        std::fs::write(dir.path().join("oidc_tokens.json"), body.to_string()).unwrap();
+        assert!(matches!(
+            credential_in(home, denied, || 100., || panic!("live file login wins")),
+            Ok(Some(Credential::Login(login))) if login.id_token == "file"
+        ));
+        let error = credential_in(home, denied, || 200., empty).err().unwrap();
+        assert!(error.to_string().contains("MISTRAL_API_KEY"));
+    }
+
+    #[test]
+    fn a_denied_vibe_key_still_allows_the_browser_login() {
+        let read = |service: &str, _: &str| {
+            if service == KEY_SERVICE {
+                anyhow::bail!("denied key");
+            }
+            Ok(Some(bundle("browser", AUDIENCE, 200.)))
+        };
+        assert!(matches!(
+            credential_in(None, read, || 100., || panic!("browser login wins")),
+            Ok(Some(Credential::Login(login))) if login.id_token == "browser"
+        ));
+        let error = credential_in(None, read, || 200., || Ok(None))
+            .err()
+            .unwrap();
+        assert_eq!(error.root_cause().to_string(), "denied key");
     }
 
     #[test]

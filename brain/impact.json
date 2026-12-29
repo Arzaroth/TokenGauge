@@ -1,6 +1,8 @@
 {
   "brain/features/providers.md": [
-    "crates/tokengauge-core/src/antigravity.rs"
+    "crates/tokengauge-core/src/antigravity.rs",
+    "crates/tokengauge-core/src/mistral.rs",
+    "crates/tokengauge-core/src/mistral/vibe.rs"
   ],
   "brain/features/cost-tracking.md": [
     "crates/tokengauge-core/src/cost/agy_cli.rs"
@@ -8,6 +10,9 @@
   "brain/features/pace.md": [
     "crates/tokengauge-core/src/planned.rs",
     "crates/tokengauge-core/src/rows.rs"
+  ],
+  "brain/architecture/frontends.md": [
+    "crates/tokengauge-tray/src/main.rs"
   ],
   "brain/architecture/panel-spec.md": [
     "crates/tokengauge-core/src/panel.rs",
@@ -22,6 +27,9 @@
   "brain/architecture/credentials.md": [
     "crates/tokengauge-core/src/planned.rs",
     "crates/tokengauge-core/src/credentials.rs",
+    "crates/tokengauge-core/src/claude.rs",
+    "crates/tokengauge-core/src/cursor.rs",
+    "crates/tokengauge-core/src/mistral/vibe.rs",
     "crates/tokengauge-core/src/holds.rs",
     "crates/tokengauge-core/src/payload.rs",
     "crates/tokengauge-core/src/codex.rs",

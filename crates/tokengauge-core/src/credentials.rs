@@ -28,6 +28,81 @@ use crate::holds::Holds;
 use crate::provider::RateLimited;
 use crate::{CredentialState, ProviderFetchError, ProviderPayload, TokenGaugeConfig};
 
+/// Keychain interaction is process-wide. Keep the guard and the read inside
+/// the same critical section so a concurrent provider cannot restore UI early.
+/// A caller that already disabled interaction must keep it disabled.
+#[cfg(target_os = "macos")]
+fn without_keychain_ui<T>(read: impl FnOnce() -> T) -> Option<T> {
+    use security_framework::os::macos::keychain::SecKeychain;
+    use std::sync::Mutex;
+
+    static READ: Mutex<()> = Mutex::new(());
+    let _lock = READ.lock().ok()?;
+    let _guard = SecKeychain::user_interaction_allowed()
+        .ok()?
+        .then(SecKeychain::disable_user_interaction)
+        .transpose()
+        .ok()?;
+    Some(read())
+}
+
+/// Do not turn a failed noninteractive lookup into an interactive retry.
+/// Keep missing entries distinct from a login that cannot be read silently.
+#[cfg(target_os = "macos")]
+pub(crate) fn keychain_password(service: &str, account: &str) -> Result<Option<String>> {
+    read_keychain_password(|| keyring::Entry::new(service, account)?.get_password())
+}
+
+#[cfg(target_os = "macos")]
+fn read_keychain_password(
+    read: impl FnOnce() -> keyring::Result<String>,
+) -> Result<Option<String>> {
+    match without_keychain_ui(read) {
+        Some(Ok(secret)) => Ok(Some(secret)),
+        Some(Err(keyring::Error::NoEntry)) => Ok(None),
+        _ => anyhow::bail!(crate::i18n::tr(
+            "Cannot read the macOS Keychain without prompting"
+        )),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn keychain_denial_is_not_a_missing_login_or_an_interactive_retry() {
+    use security_framework::os::macos::keychain::SecKeychain;
+    let read = |result| {
+        read_keychain_password(|| {
+            assert!(!SecKeychain::user_interaction_allowed().unwrap());
+            result
+        })
+    };
+    assert_eq!(read(Ok("test".into())).unwrap().as_deref(), Some("test"));
+    assert_eq!(read(Err(keyring::Error::NoEntry)).unwrap(), None);
+    let denied = keyring::Error::NoStorageAccess("synthetic denial".into());
+    let message = read(Err(denied)).unwrap_err().to_string();
+    assert!(!message.contains("synthetic denial"));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn parallel_keychain_reads_never_enable_dialogs() {
+    use security_framework::os::macos::keychain::SecKeychain;
+    // Inspect only the interaction flag. No login or Keychain item is opened.
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..20 {
+                    let allowed = without_keychain_ui(|| {
+                        std::thread::yield_now();
+                        SecKeychain::user_interaction_allowed().unwrap()
+                    });
+                    assert_eq!(allowed, Some(false));
+                }
+            });
+        }
+    });
+}
+
 /// remuda's own refresh period: asking an inactive credential more often than
 /// its tokens can change buys nothing but rate limits.
 pub const DEFAULT_INACTIVE_REFRESH_SECS: u64 = 1800;
@@ -454,8 +529,7 @@ pub(crate) fn fetch_provider(
         .store_root()
         .map(|store| read_provider(&store, provider))
         .unwrap_or_default();
-    // No store, no reason to read the live login twice: on macOS each read can
-    // be a keychain prompt.
+    // No store, no reason to open the live login twice.
     let live = if read.entries.is_empty() && !reader.live_is_cheap {
         LiveLogin::default()
     } else {

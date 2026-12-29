@@ -153,6 +153,9 @@ Notes:
   to expire wins. The ID token lives 15 minutes and Vibe renews it only when it
   needs it, so away from Vibe the last figures go stale and the error asks for
   `vibe`. The refresh token rotates, so it is never spent here.
+  On macOS, if a Vibe key or browser login needs Keychain approval,
+  TokenGauge still tries the remaining sources in order. With no usable
+  fallback, it reports the Keychain problem and suggests `MISTRAL_API_KEY`.
 - **Grok period.** The pool's `window_minutes` comes from cli-chat-proxy's
   `/v1/billing?format=credits` (`config.currentPeriod.type`, or the legacy
   monthly fields), best effort; a failure keeps 10080.
@@ -188,6 +191,6 @@ Notes:
 
 - [`crates/tokengauge-core/src/providers.rs`](../../crates/tokengauge-core/src/providers.rs) (`PROVIDER_META`, `natively_read`, `provider_auth_status`)
 - `crates/tokengauge-core/src/{claude,codex,kimi,grok,glm,openrouter,opencode,cursor,copilot,antigravity,deepseek,minimax,mistral}.rs`
-- `crates/tokengauge-core/src/mistral/vibe.rs`
+- [Vibe credential selection and tests](../../crates/tokengauge-core/src/mistral/vibe.rs) (`credential_in`, `denied_vibe_items_are_reported_only_after_fallbacks`, `a_denied_vibe_key_still_allows_the_browser_login`)
 - [`crates/tokengauge-core/src/provider.rs`](../../crates/tokengauge-core/src/provider.rs), [`crates/tokengauge-core/src/config.rs`](../../crates/tokengauge-core/src/config.rs) (`ProvidersConfig`)
 - Inferfolio's `src/brands.rs` and `assets/providers/`

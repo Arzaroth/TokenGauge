@@ -539,6 +539,14 @@ const FRENCH: &[(&str, &str)] = &[
     ("Set up fleet sync", "Configurer la synchro de flotte"),
     ("Update TokenGauge", "Mettre à jour TokenGauge"),
     ("Quit", "Quitter"),
+    (
+        "Cannot read the macOS Keychain without prompting",
+        "Impossible de lire le trousseau macOS sans demander d’autorisation",
+    ),
+    (
+        "Cannot read Vibe from the macOS Keychain. Check access or set MISTRAL_API_KEY.",
+        "Impossible de lire les identifiants Vibe dans le trousseau macOS. Vérifiez les autorisations ou définissez MISTRAL_API_KEY.",
+    ),
     ("Hide (Esc)", "Masquer (Échap)"),
     ("Settings", "Réglages"),
     (
@@ -675,6 +683,8 @@ mod tests {
     use super::*;
 
     const SOURCES: &[&str] = &[
+        "credentials.rs",
+        "mistral/vibe.rs",
         "panel.rs",
         "history.rs",
         "pace.rs",

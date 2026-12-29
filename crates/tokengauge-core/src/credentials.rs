@@ -50,13 +50,37 @@ fn without_keychain_ui<T>(read: impl FnOnce() -> T) -> Option<T> {
 /// Keep missing entries distinct from a login that cannot be read silently.
 #[cfg(target_os = "macos")]
 pub(crate) fn keychain_password(service: &str, account: &str) -> Result<Option<String>> {
-    match without_keychain_ui(|| keyring::Entry::new(service, account)?.get_password()) {
+    read_keychain_password(|| keyring::Entry::new(service, account)?.get_password())
+}
+
+#[cfg(target_os = "macos")]
+fn read_keychain_password(
+    read: impl FnOnce() -> keyring::Result<String>,
+) -> Result<Option<String>> {
+    match without_keychain_ui(read) {
         Some(Ok(secret)) => Ok(Some(secret)),
         Some(Err(keyring::Error::NoEntry)) => Ok(None),
         _ => anyhow::bail!(crate::i18n::tr(
             "Cannot read the macOS Keychain without prompting"
         )),
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn keychain_denial_is_not_a_missing_login_or_an_interactive_retry() {
+    use security_framework::os::macos::keychain::SecKeychain;
+    let read = |result| {
+        read_keychain_password(|| {
+            assert!(!SecKeychain::user_interaction_allowed().unwrap());
+            result
+        })
+    };
+    assert_eq!(read(Ok("test".into())).unwrap().as_deref(), Some("test"));
+    assert_eq!(read(Err(keyring::Error::NoEntry)).unwrap(), None);
+    let denied = keyring::Error::NoStorageAccess("synthetic denial".into());
+    let message = read(Err(denied)).unwrap_err().to_string();
+    assert!(!message.contains("synthetic denial"));
 }
 
 #[cfg(all(test, target_os = "macos"))]

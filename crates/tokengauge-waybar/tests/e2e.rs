@@ -104,8 +104,10 @@ impl Machine {
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
             // `secret-tool` reaches the real keyring over the session bus.
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
-            // The keychain walk is compiled out on Linux and the file is not
-            // there, but an inherited token would make "not signed in" a lie.
+            // HOME does not isolate a Mac's login Keychain. Give the
+            // Claude reader no account to look up in the OS store.
+            .env_remove("USER")
+            .env_remove("USERNAME")
             .env_remove("TOKENGAUGE_CLAUDE_OAUTH_TOKEN")
             .output()
             .expect("the binary runs");

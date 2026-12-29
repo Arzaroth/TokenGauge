@@ -14,7 +14,7 @@
 
 **Where** `crates/tokengauge-core/src/credentials.rs#keychain_password` `crates/tokengauge-core/src/claude.rs#load_from_keyring` `crates/tokengauge-core/src/cursor.rs#keychain_login` `crates/tokengauge-core/src/mistral/vibe.rs#keyring_secret` `crates/tokengauge-core/src/i18n.rs#FRENCH` `crates/tokengauge-core/Cargo.toml` `Cargo.lock`
 
-**Tests** `crates/tokengauge-core/src/credentials.rs#parallel_keychain_reads_never_enable_dialogs` checks the native flag with parallel synthetic reads. `crates/tokengauge-core/src/claude.rs#a_config_dir_login_is_in_its_own_keychain_item` covers the service names.
+**Tests** `crates/tokengauge-core/src/credentials.rs#parallel_keychain_reads_never_enable_dialogs` checks the native flag with parallel synthetic reads. `crates/tokengauge-core/src/claude.rs#a_config_dir_login_is_in_its_own_keychain_item` covers the service names. `crates/tokengauge-core/src/credentials.rs#keychain_denial_is_not_a_missing_login_or_an_interactive_retry` exercises success, absence and denial without a live login. `crates/tokengauge-waybar/tests/e2e.rs#run_in` clears the account selectors so scratch runs never consult the host Claude login.
 
 **Evidence** The maintainer's report on 2026-12-29, [Apple's Keychain access guidance](https://support.apple.com/guide/keychain-access/kyca1243/mac) and the [interaction guard](https://docs.rs/security-framework/3.7.0/security_framework/os/macos/keychain/struct.SecKeychain.html#method.disable_user_interaction).
 

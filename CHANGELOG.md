@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On macOS, TokenGauge skips Claude, Cursor and Mistral Vibe Keychain items
   that would open a password dialog. Usage may stay stale or unavailable
-  until a login can be read without prompting.
+  until a login can be read without prompting. If Vibe has no usable
+  fallback, TokenGauge explains the Keychain problem and suggests an API key.
 
 ## [0.72.0] - 2026-12-27
 

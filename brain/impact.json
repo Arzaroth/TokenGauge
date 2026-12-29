@@ -1,6 +1,8 @@
 {
   "brain/features/providers.md": [
-    "crates/tokengauge-core/src/antigravity.rs"
+    "crates/tokengauge-core/src/antigravity.rs",
+    "crates/tokengauge-core/src/mistral.rs",
+    "crates/tokengauge-core/src/mistral/vibe.rs"
   ],
   "brain/features/cost-tracking.md": [
     "crates/tokengauge-core/src/cost/agy_cli.rs"

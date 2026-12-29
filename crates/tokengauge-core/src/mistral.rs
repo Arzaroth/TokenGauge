@@ -29,13 +29,10 @@ pub(crate) fn credential() -> Result<Option<Credential>> {
         .ok()
         .map(|key| key.trim().to_string())
         .filter(|key| !key.is_empty());
-    if let Some(key) = from_env.or_else(vibe::api_key) {
+    if let Some(key) = from_env {
         return Ok(Some(Credential::Key(key)));
     }
-    let login = vibe::login();
-    choose(login, Utc::now().timestamp() as f64, || {
-        Ok(saved_api_key(SAVED_AS)?.map(|(key, _)| key))
-    })
+    vibe::stored_credential(|| Ok(saved_api_key(SAVED_AS)?.map(|(key, _)| key)))
 }
 
 fn choose(

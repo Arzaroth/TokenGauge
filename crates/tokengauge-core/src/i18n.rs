@@ -543,6 +543,10 @@ const FRENCH: &[(&str, &str)] = &[
         "Cannot read the macOS Keychain without prompting",
         "Impossible de lire le trousseau macOS sans demander d’autorisation",
     ),
+    (
+        "Cannot read Vibe from the macOS Keychain. Check access or set MISTRAL_API_KEY.",
+        "Impossible de lire les identifiants Vibe dans le trousseau macOS. Vérifiez les autorisations ou définissez MISTRAL_API_KEY.",
+    ),
     ("Hide (Esc)", "Masquer (Échap)"),
     ("Settings", "Réglages"),
     (
@@ -680,6 +684,7 @@ mod tests {
 
     const SOURCES: &[&str] = &[
         "credentials.rs",
+        "mistral/vibe.rs",
         "panel.rs",
         "history.rs",
         "pace.rs",

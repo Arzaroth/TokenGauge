@@ -28,7 +28,10 @@ token is "not signed in - run `claude setup-token`", distinct from "expired".
 - On macOS the core serializes Claude, Cursor and Vibe Keychain reads. It
   disables interaction during each lookup and skips items that need a dialog.
   This includes the tray, daemon, manual refresh and diagnostics. Previously
-  authorized items still work. Vibe now uses the same in-process lookup.
+  authorized items still work. Vibe uses the same in-process lookup. If a
+  Keychain item is inaccessible, the reader still tries other Vibe sources
+  and saved keys. With no usable fallback, fetch and diagnostics report the
+  access problem and suggest `MISTRAL_API_KEY`.
   See [DEC-20261229-4b05cd](../decisions/DEC-20261229-4b05cd-quiet-keychain.md).
 - On macOS a login under a config directory lives in its own keychain item,
   `Claude Code-credentials-` and the first 8 hex of the SHA-256 of the

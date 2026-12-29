@@ -256,18 +256,23 @@ fn keyring_accounts() -> Vec<String> {
 #[cfg(any(windows, target_os = "macos"))]
 fn load_from_keyring() -> Source {
     let service = keyring_service();
+    let mut failure = None;
     for account in keyring_accounts() {
-        let Ok(entry) = keyring::Entry::new(&service, &account) else {
-            continue;
-        };
-        match entry.get_password() {
-            Ok(secret) if !secret.trim().is_empty() => {
+        #[cfg(target_os = "macos")]
+        let secret = crate::credentials::keychain_password(&service, &account);
+        #[cfg(windows)]
+        let secret: Result<_> = Ok(keyring::Entry::new(&service, &account)
+            .and_then(|entry| entry.get_password())
+            .ok());
+        match secret {
+            Ok(Some(secret)) if !secret.trim().is_empty() => {
                 return Some(parse_credentials(secret.trim()));
             }
+            Err(error) => failure = Some(Err(error)),
             _ => continue,
         }
     }
-    None
+    failure
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -399,8 +404,7 @@ pub(crate) fn live_login() -> LiveLogin {
     }
 }
 
-/// The account of the login a fetch would send, told without opening it: on
-/// macOS that can be a keychain prompt.
+/// Identify the live account without opening the credential store.
 pub(crate) fn live_account_id() -> Option<String> {
     let source = match load_from_env() {
         Some(_) => ENV_TOKEN,

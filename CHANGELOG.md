@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, TokenGauge skips Claude, Cursor and Mistral Vibe Keychain items
+  that would open a password dialog. Usage may stay stale or unavailable
+  until a login can be read without prompting.
+
 ## [0.72.0] - 2026-12-27
 
 ### Added

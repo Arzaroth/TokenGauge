@@ -539,6 +539,10 @@ const FRENCH: &[(&str, &str)] = &[
     ("Set up fleet sync", "Configurer la synchro de flotte"),
     ("Update TokenGauge", "Mettre à jour TokenGauge"),
     ("Quit", "Quitter"),
+    (
+        "Cannot read the macOS Keychain without prompting",
+        "Impossible de lire le trousseau macOS sans demander d’autorisation",
+    ),
     ("Hide (Esc)", "Masquer (Échap)"),
     ("Settings", "Réglages"),
     (
@@ -675,6 +679,7 @@ mod tests {
     use super::*;
 
     const SOURCES: &[&str] = &[
+        "credentials.rs",
         "panel.rs",
         "history.rs",
         "pace.rs",

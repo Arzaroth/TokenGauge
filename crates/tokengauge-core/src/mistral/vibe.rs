@@ -175,21 +175,18 @@ fn unseal(sealed: &str, key: &str) -> Option<String> {
     String::from_utf8(opened).ok()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn keyring_secret(service: &str, account: &str) -> Option<String> {
-    #[cfg(target_os = "macos")]
-    // Vibe writes through this tool, so reading through it raises no prompt.
-    let lookup = {
-        let mut lookup = std::process::Command::new("/usr/bin/security");
-        lookup.args(["find-generic-password", "-s", service, "-a", account, "-w"]);
-        lookup
-    };
-    #[cfg(not(target_os = "macos"))]
-    let lookup = {
-        let mut lookup = std::process::Command::new("secret-tool");
-        lookup.args(["lookup", "service", service, "username", account]);
-        lookup
-    };
+    // A child process would not inherit our Keychain interaction guard.
+    let secret = crate::credentials::keychain_password(service, account).ok()??;
+    let secret = secret.trim();
+    (!secret.is_empty()).then(|| secret.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn keyring_secret(service: &str, account: &str) -> Option<String> {
+    let mut lookup = std::process::Command::new("secret-tool");
+    lookup.args(["lookup", "service", service, "username", account]);
     let output = crate::fetch::run_with_timeout(lookup, std::time::Duration::from_secs(3)).ok()?;
     let secret = String::from_utf8(output.stdout).ok()?.trim().to_string();
     (output.status.success() && !secret.is_empty()).then_some(secret)

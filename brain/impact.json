@@ -22,6 +22,9 @@
   "brain/architecture/credentials.md": [
     "crates/tokengauge-core/src/planned.rs",
     "crates/tokengauge-core/src/credentials.rs",
+    "crates/tokengauge-core/src/claude.rs",
+    "crates/tokengauge-core/src/cursor.rs",
+    "crates/tokengauge-core/src/mistral/vibe.rs",
     "crates/tokengauge-core/src/holds.rs",
     "crates/tokengauge-core/src/payload.rs",
     "crates/tokengauge-core/src/codex.rs",

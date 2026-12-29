@@ -285,7 +285,9 @@ The keychain / Credential Manager path is `cfg(any(windows, target_os =
 "macos"))` and compiles away on Linux, so it is built only by the Windows and
 macOS CI jobs - treat that path the way the tray crate is treated: build it on
 the platform that has it, or it is unverified. CI compiles the macOS half; no
-test reads a real keychain.
+test reads a real keychain. Route all macOS provider password reads through
+`credentials::keychain_password`. It suppresses interaction while the lookup
+runs. A child process would lose that protection. Never retry with UI enabled.
 
 ## A provider holds several credentials, and TokenGauge only reads them
 

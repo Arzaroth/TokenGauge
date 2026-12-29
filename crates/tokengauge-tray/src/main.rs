@@ -88,8 +88,7 @@ mod gui {
     const RED: Color32 = Color32::from_rgb(255, 128, 132);
     const DARK: Color32 = Color32::from_rgb(18, 19, 22);
 
-    /// Flyout size in points. Fixed: it is anchored to the tray icon, so a
-    /// user resizing it would only move it away from what it points at.
+    /// Fixed width and maximum height in points. Short views fit their content.
     pub(crate) const PANEL_WIDTH: f32 = 420.0;
     pub(crate) const PANEL_HEIGHT: f32 = 600.0;
     /// Gap between the flyout and both the tray icon and the screen edges.
@@ -260,10 +259,10 @@ mod gui {
     /// window behave like a flyout.
     #[derive(Default)]
     struct Flyout {
-        /// The tray icon's rectangle in physical pixels, set by a click and
-        /// consumed by the next frame, which is the only place that can move
-        /// the window.
+        /// Keep the clicked icon in physical pixels to re-anchor a resized
+        /// panel above a bottom taskbar as well as below a menu bar.
         anchor: Option<(f64, f64, f64, f64)>,
+        position_pending: bool,
         /// The panel has held focus since it was last shown. Losing focus only
         /// means "the user clicked away" once it has been focused at all -
         /// otherwise the window would dismiss itself before it appeared.
@@ -445,16 +444,9 @@ mod gui {
             load_from_cache(&self.shared, &self.cfg_path);
         }
 
-        /// Move the panel to the tray icon a click came from, and dismiss it
-        /// when the user clicks away or presses Escape - the two things that
-        /// close a tray flyout and that a decorated window got for free from
-        /// its title bar.
+        /// Dismiss the flyout on focus loss or Escape.
         fn track_flyout(&mut self, ctx: &egui::Context) {
             let mut flyout = self.flyout.lock().unwrap_or_else(|e| e.into_inner());
-
-            if let Some(rect) = flyout.anchor.take() {
-                place_flyout(ctx, rect);
-            }
 
             let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
             if focused {
@@ -526,54 +518,62 @@ mod gui {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
 
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("TokenGauge").size(16.0).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            let action = |text: &str, active: bool| {
-                                egui::Button::new(RichText::new(text).color(if active {
-                                    BLUE
-                                } else {
-                                    SUB
-                                }))
-                                .frame_when_inactive(active)
-                                .min_size(egui::vec2(28.0, 28.0))
-                                .corner_radius(6)
-                            };
-                            if ui
-                                .add(action("×", false))
-                                .on_hover_text(tr("Hide (Esc)"))
-                                .clicked()
-                            {
-                                ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
-                            }
-                            if ui
-                                .add(action("⚙", self.settings_open))
-                                .on_hover_text(tr("Settings"))
-                                .clicked()
-                            {
-                                self.settings_open = !self.settings_open;
-                                self.history_open = false;
-                            }
-                            if ui.add(action(tr("History"), self.history_open)).clicked() {
-                                self.history_open = !self.history_open;
-                                self.settings_open = false;
-                            }
-                            let mut btn = ui.add(action("⟳", false)).on_hover_text(tr("Refresh"));
-                            if let Some(row) = snap.rows.get(self.selected) {
-                                btn = btn.on_hover_text(row.refresh_hint.as_str());
-                            }
-                            if btn.clicked() {
-                                let _ = self.action_tx.send(Action::Refresh);
-                            }
-                            if snap.fetching {
-                                ui.spinner();
-                            }
-                        });
-                    });
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 28.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label(RichText::new("TokenGauge").size(16.0).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    let action = |text: &str, active: bool| {
+                                        egui::Button::new(RichText::new(text).color(if active {
+                                            BLUE
+                                        } else {
+                                            SUB
+                                        }))
+                                        .frame_when_inactive(active)
+                                        .min_size(egui::vec2(28.0, 28.0))
+                                        .corner_radius(6)
+                                    };
+                                    if ui
+                                        .add(action("×", false))
+                                        .on_hover_text(tr("Hide (Esc)"))
+                                        .clicked()
+                                    {
+                                        ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
+                                    }
+                                    if ui
+                                        .add(action("⚙", self.settings_open))
+                                        .on_hover_text(tr("Settings"))
+                                        .clicked()
+                                    {
+                                        self.settings_open = !self.settings_open;
+                                        self.history_open = false;
+                                    }
+                                    if ui.add(action(tr("History"), self.history_open)).clicked() {
+                                        self.history_open = !self.history_open;
+                                        self.settings_open = false;
+                                    }
+                                    let mut btn =
+                                        ui.add(action("⟳", false)).on_hover_text(tr("Refresh"));
+                                    if let Some(row) = snap.rows.get(self.selected) {
+                                        btn = btn.on_hover_text(row.refresh_hint.as_str());
+                                    }
+                                    if btn.clicked() {
+                                        let _ = self.action_tx.send(Action::Refresh);
+                                    }
+                                    if snap.fetching {
+                                        ui.spinner();
+                                    }
+                                },
+                            );
+                        },
+                    );
                     ui.separator();
 
-                    egui::ScrollArea::vertical()
+                    let body = egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             if snap.rows.is_empty() && !self.settings_open {
@@ -633,6 +633,20 @@ mod gui {
                                     });
                             }
                         });
+                    let height = flyout_height(body.inner_rect.top(), body.content_size.y);
+                    let ctx = ui.ctx();
+                    let resize = (ctx.viewport_rect().height() - height).abs() >= 1.;
+                    let size = egui::vec2(PANEL_WIDTH, height);
+                    if resize {
+                        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+                    }
+                    let mut flyout = self.flyout.lock().unwrap_or_else(|e| e.into_inner());
+                    if (resize || flyout.position_pending)
+                        && let Some(rect) = flyout.anchor
+                    {
+                        place_flyout(ctx, rect, size);
+                        flyout.position_pending = false;
+                    }
                 });
         }
     }
@@ -721,8 +735,10 @@ mod gui {
                     for line in &row.overview {
                         overview_line(ui, line, hover || focus);
                     }
-                    ui.add_space(4.);
-                    ui.separator();
+                    if index + 1 < snap.rows.len() {
+                        ui.add_space(4.);
+                        ui.separator();
+                    }
                 });
             }
         }
@@ -807,13 +823,20 @@ mod gui {
 
                 if !row.updated.is_empty() && row.updated != "\u{2014}" {
                     ui.add_space(6.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(fill(tr("Updated {when}"), &[("when", &row.updated)]))
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 18.),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.label(
+                                RichText::new(fill(
+                                    tr("Updated {when}"),
+                                    &[("when", &row.updated)],
+                                ))
                                 .small()
                                 .color(SUB),
-                        );
-                    });
+                            );
+                        },
+                    );
                 }
             });
             ui.add_space(8.0);
@@ -1474,6 +1497,14 @@ mod gui {
         ctx.request_repaint();
     }
 
+    fn flyout_height(body_top: f32, content_height: f32) -> f32 {
+        // Match the outer frame's bottom inset. Leave room for the empty
+        // state and let the scroll area handle content beyond the cap.
+        (body_top + content_height + 14.)
+            .ceil()
+            .clamp(150., PANEL_HEIGHT)
+    }
+
     /// Put the panel against the tray icon it was opened from: centred on the
     /// icon and above it, which is where the taskbar is on all but a minority
     /// of setups. When there is no room above (a taskbar at the top), it drops
@@ -1482,11 +1513,8 @@ mod gui {
     /// The icon rectangle arrives in physical pixels and every viewport command
     /// speaks points, so nothing here is right on a scaled display without the
     /// conversion.
-    fn place_flyout(ctx: &egui::Context, (x, y, w, h): (f64, f64, f64, f64)) {
+    fn place_flyout(ctx: &egui::Context, (x, y, w, h): (f64, f64, f64, f64), size: egui::Vec2) {
         let ppp = ctx.pixels_per_point().max(0.1);
-        let size = ctx
-            .input(|i| i.viewport().outer_rect.map(|r| r.size()))
-            .unwrap_or(egui::vec2(PANEL_WIDTH, PANEL_HEIGHT));
 
         let icon_center_x = ((x + w / 2.0) as f32) / ppp;
         let icon_top = (y as f32) / ppp;
@@ -1638,6 +1666,7 @@ mod gui {
                     }
                     flyout.hidden_at = None;
                     flyout.focused_once = false;
+                    flyout.position_pending = true;
                     flyout.anchor = Some((
                         rect.position.x,
                         rect.position.y,
@@ -1988,6 +2017,13 @@ mod gui {
             assert!(snap.visible_errors(true, false).eq(&snap.config_error));
             snap.save_error = None;
             assert!(snap.visible_errors(true, false).eq(&snap.config_error));
+        }
+
+        #[test]
+        fn flyout_fits_short_views_and_caps_long_ones() {
+            assert_eq!(flyout_height(60., 0.), 150.);
+            assert_eq!(flyout_height(60., 220.5), 295.);
+            assert_eq!(flyout_height(60., 950.), PANEL_HEIGHT);
         }
 
         fn paint_row(draw: impl Fn(&mut egui::Ui)) -> Vec<egui::Shape> {

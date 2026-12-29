@@ -94,7 +94,9 @@ keeps the standard terminal launch path.
   Refresh, History, Settings and Hide controls. Overview keeps reset times
   aligned while percentages appear beside their labels. Details places the
   value above a full-width meter and the reset and pace below it. A split
-  meter uses the same width. See [DEC-20261229-d8ee04](../decisions/DEC-20261229-d8ee04-tray-hierarchy.md).
+  meter uses the same width. The flyout fits its content between 150 and
+  600 points high, then scrolls. A resize keeps the panel anchored to the tray
+  icon. See [DEC-20261229-d8ee04](../decisions/DEC-20261229-d8ee04-tray-hierarchy.md).
   History is
   painted with egui (`draw_history_chart`). The tray quits when it launches an
   MSI update, and on macOS its Update item opens the release page instead.

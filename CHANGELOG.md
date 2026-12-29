@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The macOS and Windows tray keeps its toolbar visible. Usage values sit
+- The macOS and Windows tray fits short views and keeps its toolbar visible. Usage values sit
   above full-width meters in Details. In Overview, hovering reveals the
   percentage without moving the reset time.
 

@@ -715,9 +715,6 @@ mod gui {
                             self.selected = index;
                             self.set_overview(ui, false);
                         }
-                        if let Some(plan) = &row.plan {
-                            ui.label(RichText::new(plan).small().color(SUB));
-                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             focus |= self.start_button(ui, row);
                             let (pinned, choice) = star_choice(&snap.primary, &row.provider);
@@ -729,6 +726,19 @@ mod gui {
                             focus |= pin.has_focus();
                             if pin.clicked() {
                                 let _ = self.action_tx.send(Action::SetPrimary(choice));
+                            }
+                            if let Some(plan) = &row.plan {
+                                ui.with_layout(
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(plan).small().color(SUB),
+                                            )
+                                            .wrap(),
+                                        );
+                                    },
+                                );
                             }
                         });
                     });
@@ -1168,13 +1178,25 @@ mod gui {
                 return;
             };
             ui.spacing_mut().item_spacing.y = 4.;
+            // Lay out the reset first. Reserve the percentage even when
+            // hidden so revealing it cannot reflow a long window name.
             ui.horizontal(|ui| {
-                ui.label(&line.label);
-                if reveal || line.tone == Tone::Critical {
-                    ui.label(RichText::new(&line.value).color(color).strong());
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&line.reset).color(SUB)).truncate());
+                    ui.scope(|ui| {
+                        ui.set_max_width(ui.available_width() * 0.5);
+                        ui.add(egui::Label::new(RichText::new(&line.reset).color(SUB)).truncate());
+                    });
+                    ui.with_layout(
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| {
+                            ui.add(egui::Label::new(&line.label).wrap());
+                            ui.add_visible(
+                                reveal || line.tone == Tone::Critical,
+                                egui::Label::new(RichText::new(&line.value).color(color).strong())
+                                    .extend(),
+                            );
+                        },
+                    );
                 });
             });
             usage_track(ui, fraction, color, line.marker);
@@ -1213,8 +1235,7 @@ mod gui {
                     ui.label(RichText::new(&row.value).size(14.).strong().color(color));
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(
-                            egui::Label::new(RichText::new(&row.label).size(14.).strong())
-                                .truncate(),
+                            egui::Label::new(RichText::new(&row.label).size(14.).strong()).wrap(),
                         );
                     });
                 });
@@ -2070,6 +2091,7 @@ mod gui {
             };
             for split in [false, true] {
                 if split {
+                    row.label = "Weekly (all models available in this organization with extended context and custom credits)".into();
                     row.segments = vec![
                         tokengauge_core::Segment {
                             width: 0.5,
@@ -2092,7 +2114,11 @@ mod gui {
                 assert_eq!(track.width(), 360.);
                 let value = text_rect(&shapes, "0%").unwrap();
                 assert!(value.bottom() < track.top() && value.left() > 300.);
-                assert!(text_rect(&shapes, "Session").unwrap().bottom() < track.top());
+                let label = text_rect(&shapes, &row.label).unwrap();
+                assert!(label.bottom() < track.top() && label.right() < value.left());
+                if split {
+                    assert!(label.height() > value.height());
+                }
                 assert!(text_rect(&shapes, "Resets in 2h").unwrap().top() > track.bottom());
                 assert!(text_rect(&shapes, "On pace").unwrap().top() > track.bottom());
             }
@@ -2121,6 +2147,31 @@ mod gui {
             line.value = "99%".into();
             let critical = paint_row(|ui| overview_line(ui, &line, false));
             assert!(text_rect(&critical, "99%").is_some());
+        }
+
+        #[test]
+        fn long_overview_names_keep_the_reset_and_percentage_in_bounds() {
+            let mut line = tokengauge_core::panel::OverviewLine {
+                label: "Weekly (models available in the workspace with extended context and custom credits)".into(),
+                value: "97%".into(), tone: Tone::Warn,
+                fraction: Some(0.97), marker: None, tooltip: String::new(), reset: "2d 3h".into(),
+            };
+            for reset in [
+                "2d 3h",
+                "An unusually long forecast for a planned reset of this usage window",
+            ] {
+                line.reset = reset.into();
+                let rest = paint_row(|ui| overview_line(ui, &line, false));
+                let hover = paint_row(|ui| overview_line(ui, &line, true));
+                let time = text_rect(&hover, reset).unwrap();
+                let label = text_rect(&hover, &line.label).unwrap();
+                let percent = text_rect(&hover, "97%").unwrap();
+                assert_eq!(text_rect(&rest, reset), Some(time));
+                assert_eq!(text_rect(&rest, &line.label), Some(label));
+                assert!(time.right() <= 360. && label.left() >= 0.);
+                assert!(label.height() > percent.height());
+                assert!(label.right() < time.left() && percent.right() < time.left());
+            }
         }
 
         #[test]

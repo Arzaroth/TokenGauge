@@ -44,7 +44,7 @@ Sources of truth: `Cargo.toml` (workspace), `crates/*/Cargo.toml`,
 ## Frontend crates
 
 - **TUI**: `ratatui` 0.29 + `crossterm`.
-- **Tray**: `eframe` 0.35 (egui) + `tray-icon` 0.24, gated to Windows and macOS.
+- **Tray**: Windows uses `eframe` 0.35 (egui) + `tray-icon` 0.24. macOS links the AppKit and SwiftUI views built by [build.rs](../crates/tokengauge-tray/build.rs) with `xcrun swiftc`.
 - **Waybar**: `clap` 4.5; pango markup output; Unix socket daemon.
 
 ## External data

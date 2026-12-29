@@ -20,7 +20,7 @@ overview and can launch installed agents with their current logins.
 | `crates/tokengauge-core` | Everything TokenGauge knows: providers, credentials, fetch, cost, sync, history, panel, snapshot, doctor. No frontend logic beyond the spec. |
 | `crates/tokengauge-waybar` | The `tokengauge` binary: the terminal table, waybar output (`--waybar`), `--json`, the daemon, CLI flags, sync and export commands. |
 | `crates/tokengauge-tui` | `tokengauge-tui` (ratatui). |
-| `crates/tokengauge-tray` | `tokengauge-tray` (egui + tray-icon), Windows and macOS only. |
+| `crates/tokengauge-tray` | `tokengauge-tray` with egui on Windows and a SwiftUI popover on macOS. |
 | `plasma/`, `gnome/`, `omarchy/` | The three desktop payloads (QML, TypeScript, QML). |
 | `scripts/`, `packaging/` | Installers, fixture and price generators, packaging. |
 | `tests/` | The QML and GNOME frontend harnesses. |

@@ -11,7 +11,7 @@ feature lands on all six or it is not done.
 | Plasma | `plasma/org.tokengauge.plasmoid` | QML (Plasma 6) | `tokengauge --json` |
 | GNOME | `gnome/tokengauge@arzaroth.github.io` | TypeScript, compiled to GJS (GNOME 45+) | `tokengauge --json` |
 | Quickshell | `omarchy/arzaroth.tokengauge` | QML (omarchy-shell plugin) | `tokengauge --json` |
-| Tray | `crates/tokengauge-tray` | eframe/egui + tray-icon (Windows, macOS menu bar) | in-process |
+| Tray | `crates/tokengauge-tray` | egui + tray-icon (Windows), AppKit + SwiftUI (macOS) | in-process |
 | TUI | `crates/tokengauge-tui` | ratatui | in-process; exempt from layout parity only |
 
 A frontend never reads a credential, a cache file or a provider endpoint;
@@ -91,7 +91,7 @@ keeps the standard terminal launch path.
   `Color.*` read undefined.
 - **Tray.** Gated to Windows and macOS (GUI deps only there), so it does not
   type-check on Linux. Windows and macOS share a compact toolbar with visible
-  Refresh, History, Settings and Hide controls. Overview keeps reset times
+  Refresh, History and Settings controls. Windows adds Hide. Overview keeps reset times
   aligned while percentages appear beside their labels. Plan names wrap
   between the provider and its controls. Long usage labels wrap without
   pushing reset times or percentages beyond the flyout. Details places the
@@ -99,11 +99,18 @@ keeps the standard terminal launch path.
   meter uses the same width. The flyout fits its content between 150 and
   600 points high, then scrolls. A resize keeps the panel anchored to the tray
   icon. See [DEC-20261229-d8ee04](../decisions/DEC-20261229-d8ee04-tray-hierarchy.md).
-  History is
-  painted with egui (`draw_history_chart`). The tray quits when it launches an
-  MSI update, and on macOS its Update item opens the release page instead.
+  Windows paints history in egui. macOS draws the same series in SwiftUI.
+  Click, Show TokenGauge and a visible launch use the same AppKit status
+  button. A zero-height status window at startup defers opening until a tick
+  sees a usable frame. AppKit handles placement and dismissal. The private
+  callback copies display data and queues actions on the same Rust worker
+  as Windows. See [DEC-20261229-208197](../decisions/DEC-20261229-208197-native-mac-popover.md).
+  The tray quits when it launches an MSI update. The Mac app bundle opens
+  the release page for updates.
 
 ## Sources
+
+- [AppKit entry point](../../crates/tokengauge-tray/mac/Tray.swift), [SwiftUI controls](../../crates/tokengauge-tray/mac/Panel.swift), [Rust bridge and tests](../../crates/tokengauge-tray/src/gui/mac.rs) and [placement check](../../tests/macos/TrayCheck.swift)
 
 - `crates/tokengauge-waybar/src/{main,render,snapshot,daemon,table}.rs`, [`crates/tokengauge-core/src/term.rs`](../../crates/tokengauge-core/src/term.rs)
 - `crates/tokengauge-tui/src/{app,ui,history_view,sync_view,refresh}.rs`

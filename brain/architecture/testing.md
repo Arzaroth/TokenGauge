@@ -32,7 +32,8 @@ same recording, so a frontend and the binary cannot quietly disagree:
   Controls and Kirigami 6. Set `QML` if the executable is not `qml6`.
   They use shell stubs and Qt Controls in place of Plasma's components.
 - Run `cargo test -p tokengauge-tray` on Windows or macOS to exercise tray
-  selection and egui arrow clicks. Linux builds a stub.
+  selection. Windows adds egui arrow tests. macOS adds Swift decoding and
+  action tests. Linux builds a stub.
 - The GNOME harness runs the compiled JavaScript, so it needs `scripts/build.sh`
   first and says so rather than passing vacuously.
 - The shell harness is local and opt-in (it pulls a Fedora image). Run it after a
@@ -40,8 +41,16 @@ same recording, so a frontend and the binary cannot quietly disagree:
   default 51: their scroll views differ. The St stub throws on an `undefined`
   initializer property, as GJS does, after a crash cut the GNOME panel off at
   COST from 0.30.0 to 0.39.0.
-- Waybar and the tray have no harness: waybar's surface is the binary's output
-  (covered by e2e), the tray is Rust that builds only on Windows and macOS.
+- In a logged-in Mac session run the [AppKit check](../../tests/macos/TrayCheck.swift)
+  from the project root. It opens a temporary menu-bar item with synthetic
+  data and checks the anchor on launch, click, resize, dismissal and reopen.
+
+```sh
+dir=$(mktemp -d)
+xcrun swiftc -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
+"$dir/check"
+"$dir/check" --hidden
+```
 
 ## Source-grepping guards
 

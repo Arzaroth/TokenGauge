@@ -91,7 +91,7 @@ inside a rolled-up day moves to the next.
 strings, a fraction per step and a tone, so switching range is a rebind. Each
 frontend draws with its own primitive: ratatui `BarChart` (TUI, `H`), QML
 `Canvas` (Plasma, Omarchy `.`), `St.DrawingArea` with Cairo (GNOME), egui
-painting (tray, History button). The chart is the only part a frontend decides.
+painting (Windows) and SwiftUI rectangles (macOS). The chart is the only part a frontend decides.
 
 - A quiet step is a zero, not a missing bar.
 - The step in progress is marked `partial` (dim tone, reduced alpha).

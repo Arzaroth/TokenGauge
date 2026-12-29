@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- TokenGauge now opens a native macOS popover under its menu-bar button,
+  including on direct launch and from **Show TokenGauge**. It follows the
+  system appearance and stays attached as you change views.
+
 - The macOS and Windows tray fits short views and keeps its toolbar visible.
   Usage values sit above full-width meters in Details. In Overview, long names
   wrap so controls and reset times stay visible. Hovering reveals the

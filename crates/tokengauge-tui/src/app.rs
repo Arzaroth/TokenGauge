@@ -525,15 +525,22 @@ fn recorded_panel_follows_the_keyboard_without_moving_the_pin() {
     tokengauge_core::i18n::with_language(tokengauge_core::i18n::Language::En, || {
         let cache: tokengauge_core::CachedData = serde_json::from_str(&recording::seed()).unwrap();
         let recording = recording::expected();
-        let dir = std::env::temp_dir().join(format!("tg-panel-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = dir.join("config.toml");
+        // Never reuse a previous run's directory or follow a config symlink there.
+        let mut scratch = tempfile::Builder::new();
+        scratch.prefix("tg-panel-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            scratch.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let dir = scratch.tempdir().unwrap();
+        let config = dir.path().join("config.toml");
         std::fs::write(
             &config,
             "[waybar]\nprimary = 'claude'\n[panel]\noverview = true\n",
         )
         .unwrap();
-        let mut state = AppState::new(dir.join("cache.json"));
+        let mut state = AppState::new(dir.path().join("cache.json"));
         state.rows = payload_to_rows_with_costs(cache.payloads().to_vec(), &cache.costs());
         state.panel.overview = true;
         let mut app = App {
@@ -591,6 +598,5 @@ fn recorded_panel_follows_the_keyboard_without_moving_the_pin() {
         assert!(!claude.contains("83%"));
         let saved = std::fs::read_to_string(config).unwrap();
         assert!(saved.contains("claude") && saved.contains("overview = false"));
-        std::fs::remove_dir_all(dir).unwrap();
     });
 }

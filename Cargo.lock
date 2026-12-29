@@ -5368,6 +5368,7 @@ dependencies = [
  "selvedge",
  "serde",
  "serde_json",
+ "tempfile",
  "tokengauge-core",
 ]
 

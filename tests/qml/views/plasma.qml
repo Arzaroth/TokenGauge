@@ -9,6 +9,12 @@ PanelCheck {
     function button(name) { return items(panel).find(v => v.text === name && v.clicked) }
 
     Component.onCompleted: run("panel.json", body => {
+        if (Qt.application.arguments.includes("recorded"))
+            return recorded(body, panel,
+                data => { panel.service.snapshot = data },
+                () => items(panel).find(v => v.clicked && v.text?.startsWith("Codex")).clicked(),
+                () => button("Previous provider").clicked(),
+                () => panel.selectedProviderId, () => panel.selRow.provider)
         const data = snapshot(body)
         const empty = Object.assign({}, data, {rows: [], highest_provider: null, primary: "Codex", enabled: []})
         panel.service.snapshot = empty

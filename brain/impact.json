@@ -53,6 +53,9 @@
   ],
   "brain/architecture/testing.md": [
     "tests/macos/TrayCheck.swift",
+    "tests/panel_recording.rs",
+    "tests/qml/views/PanelCheck.qml",
+    "tests/qml/views/run.sh",
     ".github/workflows/ci.yml",
     ".repo/coverage",
     ".repo/test"

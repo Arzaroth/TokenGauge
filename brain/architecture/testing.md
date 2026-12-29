@@ -28,9 +28,11 @@ same recording, so a frontend and the binary cannot quietly disagree:
   purpose: history comes out empty, the state a frontend most easily draws wrong.
   The fixture and the e2e harness point `XDG_RUNTIME_DIR` at a temp directory and
   set `[credentials] store = ""`.
-- The optional QML view tests use Qt 6 with QtTest, Qt Quick Effects,
-  Controls and Kirigami 6. Set `QML` if the executable is not `qml6`.
-  They use shell stubs and Qt Controls in place of Plasma's components.
+- [CI](../../.github/workflows/ci.yml) also runs the QML view tests with
+  `QML=pyside6 bash tests/qml/views/run.sh` and PySide6 Essentials. Locally
+  a Qt 6 runtime with QtTest, Quick Effects and Controls also works. The
+  harness stubs Kirigami, Plasma shell services and Quickshell. It drives
+  real Qt controls, bindings, image sources and hover events.
 - Run `cargo test -p tokengauge-tray` on Windows or macOS to exercise tray
   selection. Windows adds egui arrow tests. macOS adds Swift decoding and
   action tests. Linux builds a stub.
@@ -47,10 +49,32 @@ same recording, so a frontend and the binary cannot quietly disagree:
 
 ```sh
 dir=$(mktemp -d)
-xcrun swiftc -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
-"$dir/check"
-"$dir/check" --hidden
+TG_TEST_PANEL="$dir/tray.json" cargo test -p tokengauge-tray recorded_panel
+xcrun swiftc -target arm64-apple-macosx11.0 -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
+"$dir/check" "$dir/tray.json"
+"$dir/check" "$dir/tray.json" --hidden
 ```
+
+## Shared renderer walkthrough
+
+[DEC-20261229-2d3c44](../decisions/DEC-20261229-2d3c44-renderer-parity.md)
+covers the common walkthrough. [One seed and recording](../../tests/panel_recording.rs)
+drive the Waybar executable, [TUI keyboard test](../../crates/tokengauge-tui/src/app.rs)
+and [tray test](../../crates/tokengauge-tray/src/main.rs). GNOME and the
+[QML views](../../tests/qml/views/PanelCheck.qml) replay the recorded JSON.
+Start in Overview, open Codex, then go back to Claude. Check the provider
+marks or glyphs, limits, detail labels, values, suffixes and stable pin.
+Windows drives egui with pointer events. The Mac test opens the actual
+popover and changes individual fields to verify that they affect the
+rendered pixels, including readings below the fold. A status item stays
+on the same screen and above the panel through each resize and reopen.
+
+The recording has two providers, three panel section kinds, multiple
+credentials and empty history. It cannot establish parity for every
+provider, history range or error. Clock-dependent resets and projections
+vary across runs. Keep testing those separately in core and in the
+toolkit-specific suites. The GNOME shell and multi-monitor behavior
+require their own environments.
 
 ## Source-grepping guards
 

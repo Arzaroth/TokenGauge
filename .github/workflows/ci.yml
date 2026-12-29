@@ -105,6 +105,13 @@ jobs:
       - name: Drive the QML frontends against a recorded panel
         run: tests/qml/run.sh
 
+      - name: Exercise Plasma and Quickshell controls offscreen
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qt"
+          source "$RUNNER_TEMP/qt/bin/activate"
+          python -m pip install --only-binary=:all: PySide6-Essentials==6.12.1
+          QML=pyside6 bash tests/qml/views/run.sh
+
       - name: Typecheck the GNOME extension
         run: pnpm typecheck
 
@@ -225,7 +232,16 @@ jobs:
       # Naming the runner's own target shares the arm64 build above. Without
       # --target, Cargo compiles every dependency again in a second directory.
       - name: Test
+        env:
+          TG_TEST_PANEL: ${{ runner.temp }}/tray.json
         run: cargo test --workspace --all-features --target aarch64-apple-darwin
+
+      - name: Exercise the native popover with the Rust recording
+        run: |
+          xcrun swiftc -target arm64-apple-macosx11.0 -parse-as-library \
+            crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$RUNNER_TEMP/tray-check"
+          "$RUNNER_TEMP/tray-check" "$RUNNER_TEMP/tray.json"
+          "$RUNNER_TEMP/tray-check" "$RUNNER_TEMP/tray.json" --hidden
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --target aarch64-apple-darwin -- -D warnings

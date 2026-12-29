@@ -40,4 +40,49 @@ Check {
         ok("one name in error", all.some(v => v.text === "Antigravity not signed in - run agy"))
         ok("Local token count", all.some(v => v.text === "1.2K"))
     }
+
+    function recorded(body, panel, show, choose, previous, current, pinned) {
+        const sample = JSON.parse(body)
+        sample.panel_options.overview = true
+        for (const row of sample.rows)
+            row.icon_svg = Qt.resolvedUrl(row.id + ".svg").toString().slice(7)
+        show(sample)
+        return () => {
+            const all = items(panel)
+            for (const row of sample.rows) {
+                const url = "file://" + row.icon_svg
+                ok(row.label + " header", all.some(v => v.text?.startsWith(row.label)))
+                ok(row.label + " logo", all.some(v => v.icon?.source?.toString() === url ||
+                    (v.entry?.id === row.id && Array.from(v.children).some(image =>
+                        image.source?.toString() === url && image.status === Image.Ready))))
+                for (const line of row.overview) {
+                    const value = all.find(v => v.text === line.value)
+                    ok(row.label + " " + line.label, value && all.some(v => v.text === line.label))
+                    moveTo(value)
+                    equal("reveal " + line.value, value.opacity, 1)
+                }
+            }
+            choose()
+            return () => {
+                equal("chose second provider", current(), "Codex")
+                equal("pin after choosing", pinned(), "Claude")
+                const details = row => {
+                    const all = items(panel)
+                    for (const section of row.panel) {
+                        for (const line of section.rows) {
+                            for (const value of [line.label, line.value, line.suffix])
+                                if (value) ok(row.label + " " + value, all.some(v => v.text?.includes(value)))
+                        }
+                    }
+                }
+                details(sample.rows[1])
+                previous()
+                return () => {
+                    equal("previous provider", current(), "Claude")
+                    equal("pin after browsing", pinned(), "Claude")
+                    details(sample.rows[0])
+                }
+            }
+        }
+    }
 }

@@ -276,6 +276,13 @@ impl App {
         if key.kind == event::KeyEventKind::Release {
             return Ok(());
         }
+        self.handle_key(key, || {
+            #[cfg(unix)]
+            tokengauge_core::signal_daemon_reload();
+        })
+    }
+
+    fn handle_key(&mut self, key: KeyEvent, reload: impl FnOnce()) -> Result<()> {
         // An overlay owns the keyboard while it is up. The sync screen includes
         // `q`, because it has text fields and a typed `q` must not quit.
         match &mut self.state.overlay {
@@ -337,8 +344,7 @@ impl App {
                         self.state.panel.overview = next;
                         self.state.detail_offset = 0;
                         tokengauge_core::bump_revision(&self.state.cache_file);
-                        #[cfg(unix)]
-                        tokengauge_core::signal_daemon_reload();
+                        reload();
                     }
                     Err(e) => self.state.status_message = Some(e.to_string()),
                 }
@@ -507,4 +513,84 @@ fn only_a_deliberate_launch_key_starts_a_session() {
         now + Duration::from_millis(450)
     ));
     assert!(accept_launch(key, &mut last, now + Duration::from_secs(2)));
+}
+
+#[cfg(test)]
+#[path = "../../../tests/panel_recording.rs"]
+mod recording;
+
+#[test]
+fn recorded_panel_follows_the_keyboard_without_moving_the_pin() {
+    use ratatui::{Terminal, backend::TestBackend};
+    tokengauge_core::i18n::with_language(tokengauge_core::i18n::Language::En, || {
+        let cache: tokengauge_core::CachedData = serde_json::from_str(&recording::seed()).unwrap();
+        let recording = recording::expected();
+        let dir = std::env::temp_dir().join(format!("tg-panel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        std::fs::write(
+            &config,
+            "[waybar]\nprimary = 'claude'\n[panel]\noverview = true\n",
+        )
+        .unwrap();
+        let mut state = AppState::new(dir.join("cache.json"));
+        state.rows = payload_to_rows_with_costs(cache.payloads().to_vec(), &cache.costs());
+        state.panel.overview = true;
+        let mut app = App {
+            state,
+            config_override: Some(config.clone()),
+            pending_refresh: None,
+            last_cache_poll: Instant::now(),
+            last_launch_key: None,
+            should_quit: false,
+        };
+        let draw = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(140, 64)).unwrap();
+            terminal
+                .draw(|frame| ui::draw(frame, &mut app.state, false))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+        let key = |app: &mut App, code| {
+            app.handle_key(KeyEvent::new(code, event::KeyModifiers::NONE), || {})
+                .unwrap()
+        };
+        let overview = draw(&mut app);
+        for row in recording["rows"].as_array().unwrap() {
+            for field in ["glyph", "label", "plan_label"] {
+                assert!(
+                    overview.contains(row[field].as_str().unwrap()),
+                    "{}",
+                    row[field]
+                );
+            }
+            for line in row["overview"].as_array().unwrap() {
+                assert!(
+                    overview.contains(line["value"].as_str().unwrap()),
+                    "{}",
+                    line["value"]
+                );
+            }
+        }
+        key(&mut app, KeyCode::Right);
+        key(&mut app, KeyCode::Enter);
+        assert!(!app.state.panel.overview);
+        assert_eq!(app.state.active_tab, 1);
+        let codex = draw(&mut app);
+        recording::assert_details(&codex, &recording["rows"][1]);
+        key(&mut app, KeyCode::Left);
+        assert_eq!(app.state.active_tab, 0);
+        let claude = draw(&mut app);
+        recording::assert_details(&claude, &recording["rows"][0]);
+        assert!(!claude.contains("83%"));
+        let saved = std::fs::read_to_string(config).unwrap();
+        assert!(saved.contains("claude") && saved.contains("overview = false"));
+        std::fs::remove_dir_all(dir).unwrap();
+    });
 }

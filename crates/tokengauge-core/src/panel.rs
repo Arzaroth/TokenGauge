@@ -3282,7 +3282,8 @@ mod tests {
     #[test]
     fn every_frontend_with_a_second_screen_draws_the_history_series() {
         let frontends = [
-            ("tray", "crates/tokengauge-tray/src", "rs"),
+            ("Windows tray", "crates/tokengauge-tray/src", "rs"),
+            ("macOS tray", "crates/tokengauge-tray/mac", "swift"),
             ("tui", "crates/tokengauge-tui/src", "rs"),
             (
                 "plasma",
@@ -3324,6 +3325,12 @@ mod tests {
                 "section.note",
             ),
             ("tray", "crates/tokengauge-tray/src", "rs", "section.note"),
+            (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                "group.note",
+            ),
             ("tui", "crates/tokengauge-tui/src", "rs", "section.note"),
             (
                 "plasma",
@@ -3367,6 +3374,12 @@ mod tests {
                 "crates/tokengauge-tray/src",
                 "rs",
                 "split_bar(ui, &row.segments",
+            ),
+            (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                "track(part.fraction",
             ),
             (
                 "tui",
@@ -3428,7 +3441,18 @@ mod tests {
     /// config.toml.
     #[test]
     fn every_settings_pane_offers_the_panel_options() {
-        let frontends: [(&str, &str, &str, [&str; 4]); 4] = [
+        let frontends: [(&str, &str, &str, [&str; 4]); 5] = [
+            (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                [
+                    "setting(\"active_credential_only\"",
+                    "setting(\"split_bars\"",
+                    "tray.act(\"plans_total\"",
+                    "tray.act(\"language\"",
+                ],
+            ),
             (
                 "tray",
                 "crates/tokengauge-tray/src",
@@ -3499,6 +3523,12 @@ mod tests {
                 ".checkbox(&mut on, tokengauge_core::provider_label(provider))",
             ),
             (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                "Text(provider.name)",
+            ),
+            (
                 "plasma",
                 "plasma/org.tokengauge.plasmoid/contents/ui",
                 "qml",
@@ -3524,7 +3554,11 @@ mod tests {
                 "{id} ({dir}) no longer names its provider switches through the catalog"
             );
             assert!(
-                sources.iter().any(|src| src.contains("provider_catalog")) || extension == "rs",
+                sources.iter().any(|src| src.contains(match extension {
+                    "swift" => "ForEach(data.providers)",
+                    "rs" => "tokengauge_core::provider_label(provider)",
+                    _ => "provider_catalog",
+                })),
                 "{id} ({dir}) never reads `provider_catalog`"
             );
         }
@@ -3672,6 +3706,12 @@ mod tests {
         let frontends = [
             ("tray", "crates/tokengauge-tray/src", "rs", "PanelOpened"),
             (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                "act(\"open\")",
+            ),
+            (
                 "plasma",
                 "plasma/org.tokengauge.plasmoid/contents/ui",
                 "qml",
@@ -3743,7 +3783,8 @@ mod tests {
     fn every_frontend_says_when_it_last_refreshed() {
         let frontends = [
             ("waybar", "crates/tokengauge-waybar/src", "rs"),
-            ("tray", "crates/tokengauge-tray/src", "rs"),
+            ("Windows tray", "crates/tokengauge-tray/src", "rs"),
+            ("macOS tray", "crates/tokengauge-tray/mac", "swift"),
             ("tui", "crates/tokengauge-tui/src", "rs"),
             (
                 "plasma",
@@ -3757,7 +3798,13 @@ mod tests {
         for (id, dir, extension) in frontends {
             let sources = frontend_sources(id, dir, extension);
             assert!(
-                sources.iter().any(|src| src.contains("refresh_hint")),
+                sources
+                    .iter()
+                    .any(|src| src.contains(if extension == "swift" {
+                        "$0.hint"
+                    } else {
+                        "refresh_hint"
+                    })),
                 "{id} ({dir}) never reads `refresh_hint` - it is formatting the \
                  last refresh itself, or not saying it at all"
             );
@@ -3836,7 +3883,8 @@ mod tests {
     #[test]
     fn every_frontend_with_a_bar_icon_says_the_same_thing_on_hover() {
         let frontends = [
-            ("tray", "crates/tokengauge-tray/src", "rs"),
+            ("Windows tray", "crates/tokengauge-tray/src", "rs"),
+            ("macOS tray", "crates/tokengauge-tray/mac", "swift"),
             (
                 "plasma",
                 "plasma/org.tokengauge.plasmoid/contents/ui",
@@ -3849,7 +3897,13 @@ mod tests {
         for (id, dir, extension) in frontends {
             let sources = frontend_sources(id, dir, extension);
             assert!(
-                sources.iter().any(|src| src.contains("bar_tooltip")),
+                sources
+                    .iter()
+                    .any(|src| src.contains(if extension == "swift" {
+                        ".toolTip = model.tip"
+                    } else {
+                        "bar_tooltip"
+                    })),
                 "{id} ({dir}) never reads `bar_tooltip` - its icon is summarising \
                  the panel itself, or saying nothing when it is hovered"
             );
@@ -3876,6 +3930,12 @@ mod tests {
                 "SectionKind::",
             ),
             ("tray", "crates/tokengauge-tray/src", "rs", "SectionKind::"),
+            (
+                "macOS tray",
+                "crates/tokengauge-tray/mac",
+                "swift",
+                "case .",
+            ),
             // The TUI is exempt from *layout* parity, not content parity: it
             // draws the day section as a chart and keeps its own chrome, but
             // every string in a section comes from here.
@@ -3901,6 +3961,8 @@ mod tests {
                         c.next().unwrap().to_uppercase(),
                         c.as_str()
                     )
+                } else if extension == "swift" {
+                    format!("{prefix}{kind}:")
                 } else {
                     format!("{prefix}{kind}{prefix}")
                 };

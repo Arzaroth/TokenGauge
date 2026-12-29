@@ -22,6 +22,9 @@ use std::process::Command;
 
 use serde_json::Value;
 
+#[path = "../../../tests/panel_recording.rs"]
+mod recording;
+
 /// A machine with a config, a snapshot, and nothing else of ours.
 struct Machine {
     root: PathBuf,
@@ -49,7 +52,9 @@ impl Machine {
         for (name, enabled) in providers {
             config.push_str(&format!("{name} = {enabled}\n"));
         }
-        config.push_str(&format!("\n[waybar]\nwindow = \"{window}\"\n"));
+        config.push_str(&format!(
+            "\n[waybar]\nscroll_throttle_ms = 0\nwindow = \"{window}\"\n"
+        ));
         if let Some(primary) = primary {
             config.push_str(&format!("primary = \"{primary}\"\n"));
         }
@@ -70,15 +75,7 @@ impl Machine {
     /// fixture pins the *format* - the one users have on disk, which this reads
     /// exactly as a released binary would - and the clock is substituted in.
     fn seed(&self) {
-        let now = chrono::Utc::now();
-        let iso = |dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339();
-        let text = std::fs::read_to_string(fixtures().join("snapshot.json"))
-            .expect("the recorded snapshot")
-            .replace("{{SESSION_RESET}}", &iso(now + chrono::Duration::hours(2)))
-            .replace("{{WEEKLY_RESET}}", &iso(now + chrono::Duration::days(3)))
-            .replace("{{UPDATED_AT}}", &iso(now))
-            .replace("{{UPDATED_AT_MS}}", &now.timestamp_millis().to_string());
-        std::fs::write(self.cache(), text).expect("the seeded snapshot");
+        std::fs::write(self.cache(), recording::seed()).expect("the seeded snapshot");
     }
 
     /// Run the shipped binary the way a frontend runs it.
@@ -129,10 +126,6 @@ impl Drop for Machine {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
-}
-
-fn fixtures() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
 /// A row by provider, matched without regard to case: the id in the config is
@@ -239,8 +232,29 @@ fn waybar_overview_keeps_the_pin_and_compares_both_providers() {
     let after = bar();
     assert_eq!(before["text"], after["text"]);
     let tip = after["tooltip"].as_str().unwrap();
-    assert!(tip.contains("Claude") && tip.contains("Codex"), "{tip}");
-    assert!(tip.contains("12%") && tip.contains("44%"), "{tip}");
+    let recording = recording::expected();
+    for row in recording["rows"].as_array().unwrap() {
+        for field in ["label", "glyph", "plan_label"] {
+            assert!(
+                tip.contains(row[field].as_str().unwrap()),
+                "{} in {tip}",
+                row[field]
+            );
+        }
+        for line in row["overview"].as_array().unwrap() {
+            assert!(tip.contains(line["value"].as_str().unwrap()), "{tip}");
+        }
+    }
+    assert_eq!(machine.run(&["--set-panel", "overview=false"]).0, 0);
+    assert_eq!(machine.run(&["--rotate=next"]).0, 0);
+    let codex = bar();
+    assert_eq!(before["text"], codex["text"]);
+    let details = codex["tooltip"].as_str().unwrap();
+    recording::assert_details(details, &recording["rows"][1]);
+    assert_eq!(machine.run(&["--rotate=prev"]).0, 0);
+    let claude = bar();
+    assert_eq!(before["text"], claude["text"]);
+    recording::assert_details(claude["tooltip"].as_str().unwrap(), &recording["rows"][0]);
     assert!(
         !tip.contains("83%") && !tip.contains('$') && !tip.to_lowercase().contains("tokens"),
         "{tip}"

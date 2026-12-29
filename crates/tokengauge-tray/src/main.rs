@@ -18,7 +18,12 @@ fn main() {
     );
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
+fn main() {
+    gui::mac::run();
+}
+
+#[cfg(windows)]
 fn main() -> eframe::Result<()> {
     // A flyout, not a window: no title bar, no taskbar button, above whatever
     // it is opened over, and placed against the tray icon that opened it. It
@@ -38,12 +43,6 @@ fn main() -> eframe::Result<()> {
             .with_always_on_top()
             .with_visible(!hidden)
             .with_title("TokenGauge"),
-        // A menu-bar extra, not an application: no Dock icon, no app menu.
-        #[cfg(target_os = "macos")]
-        event_loop_builder: Some(Box::new(|builder| {
-            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-            builder.with_activation_policy(ActivationPolicy::Accessory);
-        })),
         ..Default::default()
     };
     eframe::run_native(
@@ -55,47 +54,73 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(any(windows, target_os = "macos"))]
 mod gui {
+    #[cfg(target_os = "macos")]
+    pub mod mac;
+
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    #[cfg(windows)]
+    use std::time::Instant;
 
+    #[cfg(windows)]
     use eframe::egui::{self, Color32, RichText, ViewportCommand};
     use tokengauge_core::{
-        HistoryPanel, PROVIDERS, PanelConfig, PlansTotal, ProviderRow, Section, SectionKind,
-        TokenGaugeConfig, Tone, cache_is_stale, config_set_oauth_provider, config_set_panel,
-        config_set_primary, default_config_path, fetch_all_providers,
+        HistoryPanel, PROVIDERS, PanelConfig, PlansTotal, ProviderRow, Section, TokenGaugeConfig,
+        cache_is_stale, config_set_oauth_provider, config_set_panel, config_set_primary,
+        default_config_path, fetch_all_providers,
         i18n::{LanguageSetting, fill, tr},
         load_config, panel_open_wants_fetch, panel_spec, payload_to_rows_with_costs,
         read_cache_full, retain_enabled, write_cache_full, write_default_config,
     };
+    #[cfg(windows)]
+    use tokengauge_core::{SectionKind, Tone};
+    #[cfg(windows)]
     use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
+    #[cfg(windows)]
     use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+    #[cfg(windows)]
     type DynErr = Box<dyn std::error::Error + Send + Sync + 'static>;
 
     // Keep contrast independent of bar fill. Reserve saturated colours for
     // usage, selection and actions that need attention.
+    #[cfg(windows)]
     const BG: Color32 = Color32::from_rgb(28, 29, 33);
+    #[cfg(windows)]
     const CARD: Color32 = Color32::from_rgb(39, 41, 46);
+    #[cfg(windows)]
     const BORDER: Color32 = Color32::from_rgb(62, 65, 73);
+    #[cfg(windows)]
     const TEXT: Color32 = Color32::from_rgb(244, 245, 248);
+    #[cfg(windows)]
     const SUB: Color32 = Color32::from_rgb(180, 185, 196);
+    #[cfg(windows)]
     const BLUE: Color32 = Color32::from_rgb(126, 186, 255);
+    #[cfg(windows)]
     const GREEN: Color32 = Color32::from_rgb(100, 211, 171);
+    #[cfg(windows)]
     const YELLOW: Color32 = Color32::from_rgb(247, 202, 110);
+    #[cfg(windows)]
     const PEACH: Color32 = Color32::from_rgb(255, 164, 107);
+    #[cfg(windows)]
     const RED: Color32 = Color32::from_rgb(255, 128, 132);
+    #[cfg(windows)]
     const DARK: Color32 = Color32::from_rgb(18, 19, 22);
 
     /// Fixed width and maximum height in points. Short views fit their content.
+    #[cfg(windows)]
     pub(crate) const PANEL_WIDTH: f32 = 420.0;
+    #[cfg(windows)]
     pub(crate) const PANEL_HEIGHT: f32 = 600.0;
     /// Gap between the flyout and both the tray icon and the screen edges.
+    #[cfg(windows)]
     const PANEL_MARGIN: f32 = 8.0;
     /// A tray click that lands within this of the panel hiding itself is the
     /// same click: Windows blurs the panel before delivering it. Reopening
     /// then makes the icon impossible to close the panel with.
+    #[cfg(windows)]
     const REOPEN_GRACE: Duration = Duration::from_millis(400);
 
     /// A rendered provider row. The panel body is resolved by the core, so this
@@ -255,6 +280,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     /// What the tray thread and the UI thread have to agree on to make the
     /// window behave like a flyout.
     #[derive(Default)]
@@ -282,6 +308,7 @@ mod gui {
         SetPanel(&'static str, &'static str, Option<u64>),
     }
 
+    #[cfg(windows)]
     pub struct TrayApp {
         shared: Arc<Mutex<Snapshot>>,
         action_tx: mpsc::Sender<Action>,
@@ -302,6 +329,7 @@ mod gui {
         flyout: Arc<Mutex<Flyout>>,
     }
 
+    #[cfg(windows)]
     /// The tray menu's ids, bundled so the event loop takes one of them rather
     /// than one parameter per item.
     struct MenuIds {
@@ -312,6 +340,7 @@ mod gui {
         quit: MenuId,
     }
 
+    #[cfg(windows)]
     impl TrayApp {
         pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, DynErr> {
             let ctx = cc.egui_ctx.clone();
@@ -359,7 +388,9 @@ mod gui {
             {
                 let ctx = ctx.clone();
                 let shared = shared.clone();
-                thread::spawn(move || fetch_loop(ctx, shared, action_rx, cfg_path));
+                thread::spawn(move || {
+                    fetch_loop(|| ctx.request_repaint(), shared, action_rx, cfg_path)
+                });
             }
 
             // Tray icon + menu. Left-click shows the window (not the menu).
@@ -473,6 +504,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     impl eframe::App for TrayApp {
         fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
             BG.to_normalized_gamma_f32()
@@ -651,6 +683,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     impl TrayApp {
         fn start_button(&self, ui: &mut egui::Ui, row: &Row) -> bool {
             if !row.can_launch {
@@ -1080,6 +1113,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     /// The bars, painted rather than laid out: egui has no bar chart, and a
     /// row of widgets would carry spacing rules this does not want.
     fn draw_history_chart(ui: &mut egui::Ui, series: &tokengauge_core::HistorySeries) {
@@ -1137,10 +1171,12 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     fn bool_str(b: bool) -> &'static str {
         if b { "true" } else { "false" }
     }
 
+    #[cfg(windows)]
     fn tone_color(tone: Tone) -> Color32 {
         match tone {
             Tone::Good => GREEN,
@@ -1151,6 +1187,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     /// The spec pads its sub-tables with spaces, so a tooltip only lines up in
     /// a monospace face; egui's default hover text is proportional.
     fn hover_tooltip(response: &egui::Response, tooltip: &str) {
@@ -1165,6 +1202,7 @@ mod gui {
         });
     }
 
+    #[cfg(windows)]
     fn overview_line(ui: &mut egui::Ui, line: &tokengauge_core::panel::OverviewLine, reveal: bool) {
         let response = ui.vertical(|ui| {
             let color = tone_color(line.tone);
@@ -1204,6 +1242,7 @@ mod gui {
         hover_tooltip(&response.response, &line.tooltip);
     }
 
+    #[cfg(windows)]
     fn usage_track(ui: &mut egui::Ui, fraction: f64, color: Color32, marker: Option<f64>) {
         let (track, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.), egui::Sense::hover());
@@ -1217,6 +1256,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     fn fill_track(painter: &egui::Painter, track: egui::Rect, fraction: f64, color: Color32) {
         painter.rect_filled(track, 3., BORDER);
         if fraction > 0. {
@@ -1226,6 +1266,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     fn meter_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
         let meter = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.;
@@ -1264,6 +1305,7 @@ mod gui {
         ui.add_space(5.);
     }
 
+    #[cfg(windows)]
     fn split_bar(ui: &mut egui::Ui, segments: &[tokengauge_core::Segment]) {
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.), egui::Sense::hover());
@@ -1280,6 +1322,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     /// One line per row with the share bar filling the row behind the text.
     fn bar_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
         let fraction = (row.fraction.unwrap_or(0.0) as f32).clamp(0.0, 1.0);
@@ -1318,6 +1361,7 @@ mod gui {
         hover_tooltip(&response, &row.tooltip);
     }
 
+    #[cfg(windows)]
     fn key_row(ui: &mut egui::Ui, row: &tokengauge_core::PanelRow) {
         let line = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
@@ -1345,6 +1389,7 @@ mod gui {
         hover_tooltip(&line.response, &row.tooltip);
     }
 
+    #[cfg(windows)]
     fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) {
         egui::Frame::group(ui.style())
             .fill(CARD)
@@ -1354,6 +1399,7 @@ mod gui {
             .show(ui, add);
     }
 
+    #[cfg(windows)]
     /// Tray-icon palette for a usage percentage. `Tone::for_percent` owns where
     /// the tiers fall; the split inside critical is this icon's own, because a
     /// number on a 16px glyph needs the last stretch to read differently from
@@ -1367,6 +1413,7 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     /// The pin picker's label for a choice. "highest" is the absence of a pin,
     /// and the four frontends called it four things - "Auto", "Highest",
     /// "Highest usage" and the raw id - for one setting.
@@ -1388,6 +1435,7 @@ mod gui {
         (pinned, choice)
     }
 
+    #[cfg(windows)]
     fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {
         let count = rows.len();
         let mut next = selected;
@@ -1438,6 +1486,7 @@ mod gui {
 
     // --- Tray icon rendering (percentage drawn with a tiny 3x5 bitmap font) -------
 
+    #[cfg(windows)]
     fn render_icon(number: Option<u8>, color: Color32) -> Icon {
         const W: usize = 32;
         const H: usize = 32;
@@ -1461,6 +1510,7 @@ mod gui {
         Icon::from_rgba(px, W as u32, H as u32).expect("valid icon")
     }
 
+    #[cfg(windows)]
     fn digit_rows(c: char) -> Option<[u8; 5]> {
         Some(match c {
             '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
@@ -1477,6 +1527,7 @@ mod gui {
         })
     }
 
+    #[cfg(windows)]
     fn draw_number(px: &mut [u8], w: usize, h: usize, s: &str, color: Color32) {
         let len = s.chars().count().max(1) as i32;
         // Fit width `scale*(4*len-1) <= 28` and height `5*scale <= 24`.
@@ -1512,12 +1563,14 @@ mod gui {
         }
     }
 
+    #[cfg(windows)]
     fn show_window(ctx: &egui::Context) {
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
         ctx.request_repaint();
     }
 
+    #[cfg(windows)]
     fn flyout_height(body_top: f32, content_height: f32) -> f32 {
         // Match the outer frame's bottom inset. Leave room for the empty
         // state and let the scroll area handle content beyond the cap.
@@ -1526,6 +1579,7 @@ mod gui {
             .clamp(150., PANEL_HEIGHT)
     }
 
+    #[cfg(windows)]
     /// Put the panel against the tray icon it was opened from: centred on the
     /// icon and above it, which is where the taskbar is on all but a minority
     /// of setups. When there is no room above (a taskbar at the top), it drops
@@ -1621,6 +1675,7 @@ mod gui {
         spawn_tui(&["--update"])
     }
 
+    #[cfg(windows)]
     fn tray_event_loop(
         ctx: egui::Context,
         action_tx: mpsc::Sender<Action>,
@@ -1640,13 +1695,6 @@ mod gui {
                 } else if ev.id == ids.sync {
                     spawn_sync_setup();
                 } else if ev.id == ids.update {
-                    #[cfg(target_os = "macos")]
-                    if in_app_bundle() {
-                        let repo = tokengauge_core::project::TOKENGAUGE.repo();
-                        let url = format!("https://github.com/{repo}/releases/latest");
-                        tokengauge_core::launch::open_url(&url);
-                        continue;
-                    }
                     // Quit as well: this binary is one of the two the update
                     // replaces. An MSI install goes through msiexec, which
                     // cannot replace a file this process holds open and would
@@ -1749,13 +1797,14 @@ mod gui {
     }
 
     fn fetch_loop(
-        ctx: egui::Context,
+        repaint: impl Fn(),
         shared: Arc<Mutex<Snapshot>>,
         action_rx: mpsc::Receiver<Action>,
         cfg_path: std::path::PathBuf,
     ) {
-        // A tray that starts on screen has just opened its panel.
-        let mut forced = !std::env::args().any(|arg| arg == "--hidden")
+        // AppKit sends PanelOpened once the status button has a usable frame.
+        let mut forced = cfg!(windows)
+            && !std::env::args().any(|arg| arg == "--hidden")
             && load_config(Some(cfg_path.clone()))
                 .is_ok_and(|config| panel_open_wants_fetch(&config));
         loop {
@@ -1773,7 +1822,7 @@ mod gui {
                 }
                 Ok(config) => {
                     shared.lock().unwrap_or_else(|e| e.into_inner()).fetching = true;
-                    ctx.request_repaint();
+                    repaint();
                     refresh_secs = config.refresh_secs.max(30);
                     let mut result = fetch_all_providers(&config);
                     let _ = write_cache_full(
@@ -1819,7 +1868,7 @@ mod gui {
             {
                 shared.lock().unwrap_or_else(|e| e.into_inner()).fetching = false;
             }
-            ctx.request_repaint();
+            repaint();
 
             // A settings change rewrites the config and falls straight through
             // to the next fetch, so the pane never shows a toggle the config
@@ -2040,6 +2089,7 @@ mod gui {
             assert!(snap.visible_errors(true, false).eq(&snap.config_error));
         }
 
+        #[cfg(windows)]
         #[test]
         fn flyout_fits_short_views_and_caps_long_ones() {
             assert_eq!(flyout_height(60., 0.), 150.);
@@ -2047,6 +2097,7 @@ mod gui {
             assert_eq!(flyout_height(60., 950.), PANEL_HEIGHT);
         }
 
+        #[cfg(windows)]
         fn paint_row(draw: impl Fn(&mut egui::Ui)) -> Vec<egui::Shape> {
             egui::Context::default()
                 .run_ui(
@@ -2065,6 +2116,7 @@ mod gui {
                 .collect()
         }
 
+        #[cfg(windows)]
         fn text_rect(shapes: &[egui::Shape], label: &str) -> Option<egui::Rect> {
             shapes.iter().find_map(|shape| match shape {
                 egui::Shape::Text(text) if text.galley.text() == label => {
@@ -2074,6 +2126,7 @@ mod gui {
             })
         }
 
+        #[cfg(windows)]
         #[test]
         fn meter_values_clear_the_track_even_at_zero() {
             let mut row = tokengauge_core::PanelRow {
@@ -2124,6 +2177,7 @@ mod gui {
             }
         }
 
+        #[cfg(windows)]
         #[test]
         fn overview_reveals_usage_without_moving_the_reset() {
             let mut line = tokengauge_core::panel::OverviewLine {
@@ -2149,6 +2203,7 @@ mod gui {
             assert!(text_rect(&critical, "99%").is_some());
         }
 
+        #[cfg(windows)]
         #[test]
         fn long_overview_names_keep_the_reset_and_percentage_in_bounds() {
             let mut line = tokengauge_core::panel::OverviewLine {
@@ -2174,6 +2229,7 @@ mod gui {
             }
         }
 
+        #[cfg(windows)]
         #[test]
         fn provider_arrows_wrap_in_both_directions() {
             let rows = [
@@ -2209,6 +2265,7 @@ mod gui {
             assert_eq!(frame(click(60.)), 0);
         }
 
+        #[cfg(windows)]
         #[test]
         fn an_arrow_click_paints_the_new_provider_in_the_same_frame() {
             let rows = [row("Codex", Some(37)), row("Claude", Some(80))];

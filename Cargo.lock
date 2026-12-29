@@ -5244,9 +5244,9 @@ version = "0.72.0"
 dependencies = [
  "anyhow",
  "eframe",
+ "serde_json",
  "tokengauge-core",
  "tray-icon",
- "winit",
 ]
 
 [[package]]

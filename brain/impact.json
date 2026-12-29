@@ -9,6 +9,9 @@
     "crates/tokengauge-core/src/planned.rs",
     "crates/tokengauge-core/src/rows.rs"
   ],
+  "brain/architecture/frontends.md": [
+    "crates/tokengauge-tray/src/main.rs"
+  ],
   "brain/architecture/panel-spec.md": [
     "crates/tokengauge-core/src/panel.rs",
     "crates/tokengauge-tui/src/ui.rs"

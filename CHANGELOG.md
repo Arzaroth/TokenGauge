@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The macOS and Windows tray keeps its toolbar visible. Usage values sit
+  above full-width meters in Details. In Overview, hovering reveals the
+  percentage without moving the reset time.
+
 ### Fixed
 
 - On macOS, TokenGauge skips Claude, Cursor and Mistral Vibe Keychain items

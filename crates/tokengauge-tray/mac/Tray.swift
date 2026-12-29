@@ -5,8 +5,9 @@ struct Model: Decodable {
     let labels: [String: String]
     let tip, primary, total, language: String
     let percent: Int?
+    let barId: String?
     let overview, launching, fetching, active, split: Bool
-    let errors, issues: [String]
+    let errors, issues, enabled: [String]
     let providers: [Provider]
     let rows: [Usage]
 
@@ -24,12 +25,13 @@ struct Model: Decodable {
 
 struct Provider: Decodable, Identifiable {
     let id, name: String
-    let enabled: Bool
+    let template: Bool
+    let image: Data?
 }
 
 struct Usage: Decodable, Identifiable {
     let id, name, pin, updated, hint: String
-    let plan: String?
+    let plan, providerId: String?
     let pinned, stale, canLaunch: Bool
     let overview: [Limit]
     let panel: [Group]
@@ -46,8 +48,11 @@ struct Tab: Decodable {
     let value, label, heading: String
 }
 
+enum SectionKind: String, Decodable { case meters, bars, rows }
+
 struct Group: Decodable {
-    let id, title, kind: String
+    let id, title: String
+    let kind: SectionKind
     let rows: [Reading]
     let note: String?
 }
@@ -111,11 +116,20 @@ final class Tray: NSObject, NSApplicationDelegate, ObservableObject {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let popover = NSPopover()
     private let hidden: Bool
+    // The catalog is compiled into Rust. Decode each mark only once.
+    private(set) var marks: [String: NSImage] = [:]
     private var send: ((String, String) -> Model?)?
     private var timer: Timer?
     private var pendingOpen = false
 
     init(model: Model, hidden: Bool, send: @escaping (String, String) -> Model?) {
+        for provider in model.providers {
+            if let data = provider.image, let image = NSImage(data: data) {
+                image.size = NSSize(width: 17, height: 17)
+                image.isTemplate = provider.template
+                marks[provider.id] = image
+            }
+        }
         self.model = model
         self.hidden = hidden
         self.send = send
@@ -126,7 +140,6 @@ final class Tray: NSObject, NSApplicationDelegate, ObservableObject {
         button.target = self
         button.action = #selector(click)
         button.sendAction(on: [.leftMouseDown, .rightMouseDown])
-        button.image = NSImage(systemSymbolName: "gauge", accessibilityDescription: "TokenGauge")
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         updateButton()
         popover.behavior = .transient
@@ -147,6 +160,8 @@ final class Tray: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func updateButton() {
+        item.button?.image = model.barId.flatMap { marks[$0] }
+            ?? NSImage(systemSymbolName: "gauge", accessibilityDescription: "TokenGauge")
         item.button?.title = model.percent.map { " \($0)%" } ?? ""
         item.button?.toolTip = model.tip
     }

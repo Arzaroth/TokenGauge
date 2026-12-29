@@ -99,6 +99,12 @@ keeps the standard terminal launch path.
   meter uses the same width. The flyout fits its content between 150 and
   600 points high, then scrolls. A resize keeps the panel anchored to the tray
   icon. See [DEC-20261229-d8ee04](../decisions/DEC-20261229-d8ee04-tray-hierarchy.md).
+  Both tray views use [the bundled catalog](../../crates/tokengauge-core/src/providers.rs)
+  for Overview, Details, History and Settings. Rust rasterizes these SVGs
+  in memory. The Mac status button uses the same provider as the tooltip,
+  including an enabled favorite still waiting for its first snapshot.
+  Monochrome marks take the system foreground. The first visible launch
+  counts as a single open even if the worker cannot publish its cache.
   Windows paints history in egui. macOS draws the same series in SwiftUI.
   Click, Show TokenGauge and a visible launch use the same AppKit status
   button. A zero-height status window at startup defers opening until a tick

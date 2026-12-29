@@ -1026,12 +1026,14 @@ pub fn provider_icon_svg_path(label: &str) -> Option<PathBuf> {
     }
 }
 
-fn icon_svg_in(dir: &Path, slug: &str, fill: bool) -> Option<PathBuf> {
-    let path = dir.join(format!("ProviderIcon-{slug}.svg"));
-    if !fill {
-        return path.exists().then_some(path);
-    }
-    let svg = if slug == "local" {
+/// The same bundled mark for in-process renderers, without writing a file.
+/// Monochrome marks may be used as templates against the system background.
+pub fn provider_icon_svg(label: &str) -> Option<String> {
+    bundled_icon_svg(provider_icon_slug(label)?)
+}
+
+fn bundled_icon_svg(slug: &str) -> Option<String> {
+    Some(if slug == "local" {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{PROVIDER_ICON_FG}" stroke-width="2"><rect x="4" y="4" width="16" height="13" rx="2"/><path d="M1 20h22M8 9l2 2-2 2m4 0h4"/></svg>"#
         )
@@ -1041,7 +1043,15 @@ fn icon_svg_in(dir: &Path, slug: &str, fill: bool) -> Option<PathBuf> {
             "currentColor",
             brand.mark_color().unwrap_or(PROVIDER_ICON_FG),
         )
-    };
+    })
+}
+
+fn icon_svg_in(dir: &Path, slug: &str, fill: bool) -> Option<PathBuf> {
+    let path = dir.join(format!("ProviderIcon-{slug}.svg"));
+    if !fill {
+        return path.exists().then_some(path);
+    }
+    let svg = bundled_icon_svg(slug)?;
     if std::fs::read_to_string(&path).is_ok_and(|on_disk| on_disk == svg) {
         return Some(path);
     }

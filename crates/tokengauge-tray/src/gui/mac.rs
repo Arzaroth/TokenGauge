@@ -1,6 +1,7 @@
 //! Private, synchronous bridge to the AppKit main thread. Only display data
 //! crosses it. Provider access, config writes and session launch stay in Rust.
 use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::time::{Duration, Instant};
@@ -206,6 +207,23 @@ fn action(s: &mut Snapshot, key: &str, value: &str) -> Option<Action> {
     })
 }
 
+fn catalog() -> &'static [serde_json::Value] {
+    static CATALOG: std::sync::OnceLock<Vec<serde_json::Value>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        PROVIDERS
+            .iter()
+            .map(|id| {
+                let png = raster_mark(id).and_then(|image| image.encode_png().ok());
+                json!({
+                    "id": id, "name": tokengauge_core::provider_label(id),
+                    "image": png.map(|bytes| STANDARD.encode(bytes)),
+                    "template": tokengauge_core::provider_icon(id).mark_hex.is_none(),
+                })
+            })
+            .collect()
+    })
+}
+
 fn display(s: &Snapshot) -> CString {
     let (tip, percent) = tray_summary(s);
     let rows = s
@@ -219,20 +237,11 @@ fn display(s: &Snapshot) -> CString {
                 fill(tr("Updated {when}"), &[("when", &r.updated)])
             };
             json!({
-                "id":r.provider,"name":tokengauge_core::provider_label(&r.provider),
+                "id":r.provider,"providerId":tokengauge_core::provider_id(&r.provider), "name":tokengauge_core::provider_label(&r.provider),
                 "plan":r.plan,"stale":r.stale,"updated":updated,"hint":r.refresh_hint,
                 "canLaunch":r.can_launch,"pinned":pinned,"pin":pin,
                 "panel":r.panel,"tabs":tokengauge_core::panel::token_tabs(&r.panel),
                 "overview":r.overview,"history":r.history
-            })
-        })
-        .collect::<Vec<_>>();
-    let providers = PROVIDERS
-        .iter()
-        .map(|id| {
-            json!({
-                "id":id, "name":tokengauge_core::provider_label(id),
-                "enabled":s.enabled.iter().any(|p| p == id),
             })
         })
         .collect::<Vec<_>>();
@@ -271,7 +280,8 @@ fn display(s: &Snapshot) -> CString {
     .map(|label| (label, tr(label)))
     .collect::<std::collections::BTreeMap<_, _>>();
     let model = json!({
-        "rows":rows,"providers":providers,"labels":labels,"tip":tip,"percent":percent,
+        "barId":bar_provider(s).0.and_then(tokengauge_core::provider_id),
+        "rows":rows,"providers":catalog(), "enabled":s.enabled,"labels":labels,"tip":tip,"percent":percent,
         "errors":s.errors,"issues":s.visible_errors(true,false).chain(s.launch_error.iter()).collect::<Vec<_>>(),
         "launching":s.launching,"fetching":s.fetching,
         "overview":s.pending_overview.unwrap_or(s.panel.overview),
@@ -280,6 +290,27 @@ fn display(s: &Snapshot) -> CString {
         "total":s.panel.plans_total,"language":s.panel.language,
     });
     CString::new(model.to_string()).expect("JSON escapes NULs")
+}
+
+#[cfg(test)]
+pub(super) fn check_recording(snap: &Snapshot) {
+    let output = display(snap);
+    // SAFETY: the decoder borrows the serialized model for this call only.
+    assert!(unsafe { tg_can_decode(output.as_ptr()) });
+    let model: serde_json::Value = serde_json::from_slice(output.as_bytes()).unwrap();
+    let fixture = crate::recording::expected();
+    for (row, want) in model["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(fixture["rows"].as_array().unwrap())
+    {
+        assert_eq!(row["providerId"], want["id"]);
+        crate::recording::assert_details(&row["panel"].to_string(), want);
+    }
+    if let Some(path) = std::env::var_os("TG_TEST_PANEL") {
+        std::fs::write(path, output.as_bytes()).unwrap();
+    }
 }
 
 #[cfg(test)]

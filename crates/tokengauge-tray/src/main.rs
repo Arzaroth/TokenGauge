@@ -10,6 +10,10 @@
 // console window - important when it runs at login / from the tray.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(all(test, any(windows, target_os = "macos")))]
+#[path = "../../../tests/panel_recording.rs"]
+mod recording;
+
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
     eprintln!(
@@ -321,7 +325,7 @@ mod gui {
         history_open: bool,
         history_range: usize,
         quit: Arc<AtomicBool>,
-        tray: TrayIcon,
+        tray: Option<TrayIcon>,
         _items: Vec<MenuItem>,
         last_summary: (String, Option<u8>),
         cfg_path: std::path::PathBuf,
@@ -443,7 +447,7 @@ mod gui {
                 history_open: false,
                 history_range: 0,
                 quit,
-                tray,
+                tray: Some(tray),
                 _items: vec![show_i, refresh_i, sync_i, update_i, quit_i],
                 last_summary: Default::default(),
                 cfg_path: cfg_path_for_app,
@@ -493,12 +497,13 @@ mod gui {
         }
 
         fn sync_tray(&mut self, snap: &Snapshot) {
+            let Some(tray) = &self.tray else { return };
             let summary = tray_summary(snap);
             if summary != self.last_summary {
                 let (tip, percent) = &summary;
                 let color = percent.map(usage_color).unwrap_or(BLUE);
-                let _ = self.tray.set_icon(Some(render_icon(*percent, color)));
-                let _ = self.tray.set_tooltip(Some(tip));
+                let _ = tray.set_icon(Some(render_icon(*percent, color)));
+                let _ = tray.set_tooltip(Some(tip));
                 self.last_summary = summary;
             }
         }
@@ -629,23 +634,7 @@ mod gui {
                             if let Some(error) = &snap.launch_error {
                                 ui.label(RichText::new(error).color(RED));
                             }
-                            if self.settings_open {
-                                self.settings_pane(ui, &snap);
-                            } else if self.history_open {
-                                self.provider_navigation(ui, &snap);
-                                if let Some(row) = snap.rows.get(self.selected) {
-                                    self.history_pane(ui, row);
-                                }
-                            } else if snap.pending_overview.unwrap_or(snap.panel.overview)
-                                && snap.rows.len() > 1
-                            {
-                                self.overview(ui, &snap);
-                            } else {
-                                self.provider_navigation(ui, &snap);
-                                if let Some(row) = snap.rows.get(self.selected) {
-                                    self.provider_panel(ui, row);
-                                }
-                            }
+                            self.panel_body(ui, &snap);
 
                             let mut errors = snap
                                 .visible_errors(self.settings_open, self.history_open)
@@ -727,6 +716,26 @@ mod gui {
             }
         }
 
+        fn panel_body(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
+            if self.settings_open {
+                self.settings_pane(ui, snap);
+            } else if !self.history_open
+                && snap.pending_overview.unwrap_or(snap.panel.overview)
+                && snap.rows.len() > 1
+            {
+                self.overview(ui, snap);
+            } else {
+                self.provider_navigation(ui, snap);
+                if let Some(row) = snap.rows.get(self.selected) {
+                    if self.history_open {
+                        self.history_pane(ui, row);
+                    } else {
+                        self.provider_panel(ui, row);
+                    }
+                }
+            }
+        }
+
         fn overview(&mut self, ui: &mut egui::Ui, snap: &Snapshot) {
             for (index, row) in snap.rows.iter().enumerate() {
                 ui.push_id(index, |ui| {
@@ -735,6 +744,7 @@ mod gui {
                     let hover = ui.rect_contains_pointer(ui.response().rect);
                     let mut focus = false;
                     ui.horizontal(|ui| {
+                        provider_mark(ui, &row.provider);
                         let details = ui.add(
                             egui::Button::new(
                                 RichText::new(tokengauge_core::provider_label(&row.provider))
@@ -791,6 +801,7 @@ mod gui {
                 return;
             };
             ui.horizontal_wrapped(|ui| {
+                provider_mark(ui, &row.provider);
                 self.selected = provider_arrows(ui, &snap.rows, self.selected);
                 if !self.history_open {
                     self.start_button(ui, row);
@@ -974,8 +985,12 @@ mod gui {
                 for provider in PROVIDERS {
                     let mut on = snap.enabled.iter().any(|p| p == provider);
                     if ui
-                        .checkbox(&mut on, tokengauge_core::provider_label(provider))
-                        .changed()
+                        .horizontal(|ui| {
+                            provider_mark(ui, provider);
+                            ui.checkbox(&mut on, tokengauge_core::provider_label(provider))
+                                .changed()
+                        })
+                        .inner
                     {
                         // The fetch thread only rewrites `enabled` once a whole
                         // fetch has finished. Without this the switch snaps back
@@ -1435,6 +1450,40 @@ mod gui {
         (pinned, choice)
     }
 
+    /// Only rasterize the bundled catalog. The Mac SVG parser misreads
+    /// compact arc commands in some of these paths.
+    fn raster_mark(name: &str) -> Option<resvg::tiny_skia::Pixmap> {
+        let svg = tokengauge_core::provider_icon_svg(name)?;
+        let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).ok()?;
+        let mut pixels = resvg::tiny_skia::Pixmap::new(48, 48)?;
+        let scale = 48. / tree.size().width().max(tree.size().height());
+        let mut transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
+        transform.tx = (48. - tree.size().width() * scale) / 2.;
+        transform.ty = (48. - tree.size().height() * scale) / 2.;
+        resvg::render(&tree, transform, &mut pixels.as_mut());
+        Some(pixels)
+    }
+
+    #[cfg(windows)]
+    fn provider_mark(ui: &mut egui::Ui, name: &str) {
+        let key = egui::Id::new(("provider-mark", name));
+        let cached = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(key));
+        let texture = cached.or_else(|| {
+            let pixels = raster_mark(name)?;
+            let image = egui::ColorImage::from_rgba_premultiplied([48, 48], pixels.data());
+            let texture = ui
+                .ctx()
+                .load_texture(name, image, egui::TextureOptions::LINEAR);
+            ui.ctx().data_mut(|d| d.insert_temp(key, texture.clone()));
+            Some(texture)
+        });
+        if let Some(texture) = texture {
+            ui.image((texture.id(), egui::vec2(17., 17.)));
+        } else {
+            ui.label("●");
+        }
+    }
+
     #[cfg(windows)]
     fn provider_arrows(ui: &mut egui::Ui, rows: &[Row], selected: usize) -> usize {
         let count = rows.len();
@@ -1457,7 +1506,7 @@ mod gui {
         next
     }
 
-    fn tray_summary(snap: &Snapshot) -> (String, Option<u8>) {
+    fn bar_provider(snap: &Snapshot) -> (Option<&str>, Option<&Row>) {
         let favorite = snap
             .rows
             .iter()
@@ -1468,11 +1517,19 @@ mod gui {
                 .iter()
                 .any(|id| id.eq_ignore_ascii_case(&snap.primary))
         {
-            return (tokengauge_core::provider_label(&snap.primary).into(), None);
+            return (Some(&snap.primary), None);
         }
-        let Some(row) = favorite.or_else(|| snap.rows.iter().rev().max_by_key(|r| r.percent))
-        else {
-            return (tr("TokenGauge - no data").to_string(), None);
+        let row = favorite.or_else(|| snap.rows.iter().rev().max_by_key(|r| r.percent));
+        (row.map(|r| r.provider.as_str()), row)
+    }
+
+    fn tray_summary(snap: &Snapshot) -> (String, Option<u8>) {
+        let (provider, row) = bar_provider(snap);
+        let Some(row) = row else {
+            let title = provider
+                .map(tokengauge_core::provider_label)
+                .unwrap_or_else(|| tr("TokenGauge - no data"));
+            return (title.into(), None);
         };
         let tip = &row.bar_tooltip;
         let mut lines = vec![tip.title.clone()];
@@ -1948,6 +2005,72 @@ mod gui {
             row
         }
 
+        // Recreate the same input as tests/qml/fixtures/panel.json without
+        // a real provider, cache directory, network call or local credentials.
+        #[test]
+        fn recorded_panel_matches_the_native_tray() {
+            tokengauge_core::i18n::with_language(tokengauge_core::i18n::Language::En, || {
+                let cache: tokengauge_core::CachedData =
+                    serde_json::from_str(&crate::recording::seed()).unwrap();
+                let fixture = crate::recording::expected();
+                let mut config = TokenGaugeConfig::default();
+                config.waybar.window = tokengauge_core::WaybarWindow::Weekly;
+                config.panel.overview = true;
+                let history = HistoryInputs {
+                    store: Default::default(),
+                    prices: Default::default(),
+                    note: None,
+                };
+                let rows = payload_to_rows_with_costs(cache.payloads().to_vec(), &cache.costs())
+                    .iter()
+                    .map(|r| to_row(r, &history, &config))
+                    .collect::<Vec<_>>();
+                let snap = Snapshot {
+                    rows,
+                    primary: "claude".into(),
+                    enabled: vec!["claude".into(), "codex".into()],
+                    panel: config.panel,
+                    ..Default::default()
+                };
+                let expected = fixture["rows"].as_array().unwrap();
+                assert_eq!(snap.rows.len(), expected.len());
+                for (row, want) in snap.rows.iter().zip(expected) {
+                    assert_eq!(row.provider, want["provider"]);
+                    assert_eq!(row.plan.as_deref(), want["plan_label"].as_str());
+                    assert_eq!(row.percent.map(u64::from), want["bar"]["percent"].as_u64());
+                    assert_eq!(
+                        row.overview.len(),
+                        want["overview"].as_array().unwrap().len()
+                    );
+                    for (line, reference) in row
+                        .overview
+                        .iter()
+                        .zip(want["overview"].as_array().unwrap())
+                    {
+                        assert_eq!(line.label, reference["label"]);
+                        assert_eq!(line.value, reference["value"]);
+                    }
+                    let groups = want["panel"].as_array().unwrap();
+                    assert_eq!(row.panel.len(), groups.len());
+                    for (group, reference) in row.panel.iter().zip(groups) {
+                        assert_eq!(group.id, reference["id"]);
+                        assert_eq!(serde_json::json!(group.kind), reference["kind"]);
+                        let lines = reference["rows"].as_array().unwrap();
+                        assert_eq!(group.rows.len(), lines.len());
+                        for (line, reference) in group.rows.iter().zip(lines) {
+                            assert_eq!(line.label, reference["label"]);
+                            assert_eq!(line.value, reference["value"]);
+                            assert_eq!(serde_json::json!(line.segments), reference["segments"]);
+                        }
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                mac::check_recording(&snap);
+                #[cfg(windows)]
+                check_egui(&snap);
+            });
+        }
+
         #[test]
         fn the_tray_number_and_tooltip_follow_the_same_favorite() {
             let mut snap = Snapshot {
@@ -2124,6 +2247,127 @@ mod gui {
                 }
                 _ => None,
             })
+        }
+
+        #[cfg(windows)]
+        fn check_egui(snap: &Snapshot) {
+            let (action_tx, rx) = mpsc::channel();
+            let shared = Arc::new(Mutex::new(snap.clone()));
+            let mut app = TrayApp {
+                shared: shared.clone(),
+                action_tx,
+                selected: 0,
+                token_tab: "",
+                settings_open: false,
+                history_open: false,
+                history_range: 0,
+                quit: Default::default(),
+                tray: None,
+                _items: vec![],
+                last_summary: Default::default(),
+                cfg_path: Default::default(),
+                last_cache_poll: Instant::now(),
+                flyout: Default::default(),
+            };
+            let ctx = egui::Context::default();
+            let mut frame = |events| {
+                let input = egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(PANEL_WIDTH, 1400.),
+                    )),
+                    ..Default::default()
+                };
+                let output = ctx.run_ui(input, |ui| {
+                    let state = shared.lock().unwrap().clone();
+                    app.panel_body(ui, &state);
+                });
+                output
+                    .shapes
+                    .into_iter()
+                    .map(|s| s.shape)
+                    .collect::<Vec<_>>()
+            };
+            let click = |shapes: &[egui::Shape], label| {
+                let pos = text_rect(shapes, label).unwrap().center();
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+            };
+            let marks = |shapes: &[egui::Shape]| {
+                shapes
+                    .iter()
+                    .map(egui::Shape::texture_id)
+                    .filter(|id| *id != egui::TextureId::default())
+                    .collect::<Vec<_>>()
+            };
+            let fixture = crate::recording::expected();
+            let text = |shapes: &[egui::Shape]| {
+                shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        egui::Shape::Text(t) => Some(t.galley.text()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let overview = frame(vec![]);
+            let logos = marks(&overview);
+            assert_eq!(logos.len(), 2);
+            assert_ne!(logos[0], logos[1]);
+            for row in &snap.rows {
+                assert!(text_rect(&overview, &row.provider).is_some());
+                let pos = text_rect(&overview, &row.provider).unwrap().center();
+                let revealed = frame(vec![egui::Event::PointerMoved(pos)]);
+                for limit in &row.overview {
+                    assert!(
+                        text_rect(&revealed, &limit.value).is_some(),
+                        "{}",
+                        limit.value
+                    );
+                }
+            }
+            frame(click(&overview, "Codex"));
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Action::SetPanel("overview", "false", Some(1)))
+            ));
+            let codex = frame(vec![]);
+            assert_eq!(marks(&codex), [logos[1]]);
+            assert!(text_rect(&codex, "Codex").is_some());
+            crate::recording::assert_details(&text(&codex), &fixture["rows"][1]);
+            frame(click(&codex, "‹"));
+            let claude = frame(vec![]);
+            assert_eq!(marks(&claude), [logos[0]]);
+            assert!(text_rect(&claude, "Claude").is_some());
+            crate::recording::assert_details(&text(&claude), &fixture["rows"][0]);
+            assert_eq!(shared.lock().unwrap().primary, "claude");
+            assert!(rx.try_recv().is_err());
+
+            let screen = |app: &mut TrayApp| {
+                ctx.run_ui(Default::default(), |ui| app.panel_body(ui, snap))
+                    .shapes
+                    .into_iter()
+                    .map(|s| s.shape)
+                    .collect::<Vec<_>>()
+            };
+            app.history_open = true;
+            let history = screen(&mut app);
+            assert!(text(&history).contains("Nothing spent in this range"));
+            assert_eq!(marks(&history), [logos[0]]);
+            app.history_open = false;
+            app.settings_open = true;
+            let settings = screen(&mut app);
+            assert_eq!(marks(&settings).len(), PROVIDERS.len());
+            for provider in PROVIDERS {
+                assert!(text(&settings).contains(tokengauge_core::provider_label(provider)));
+            }
         }
 
         #[cfg(windows)]

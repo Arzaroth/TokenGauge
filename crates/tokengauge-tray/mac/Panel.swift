@@ -93,6 +93,7 @@ struct Panel: View {
                     }
                     icon("chevron.left", text("Previous provider")) { move(-1) }
                 }
+                mark(row.providerId)
                 Text(row.name).font(.headline).lineLimit(1)
                 if data.rows.count > 1 {
                     icon("chevron.right", text("Next provider")) { move(1) }
@@ -115,6 +116,13 @@ struct Panel: View {
         }
     }
 
+    private func mark(_ id: String?) -> some View {
+        let image = id.flatMap { tray.marks[$0] }.map { Image(nsImage: $0) }
+        return (image ?? Image(systemName: "gauge"))
+            .resizable().scaledToFit().frame(width: 17, height: 17)
+            .foregroundColor(.primary).accessibilityHidden(true)
+    }
+
     private func provider(_ r: Usage) -> some View {
         HStack(spacing: 6) {
             if overview {
@@ -123,6 +131,7 @@ struct Panel: View {
                     tray.act("overview", "false")
                 } label: {
                     HStack(spacing: 4) {
+                        mark(r.providerId)
                         Text(r.name).font(.headline)
                         Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
                     }
@@ -225,14 +234,47 @@ struct Panel: View {
         }
     }
 
-    private func reading(_ r: Reading, _ kind: String) -> some View {
+    @ViewBuilder func reading(_ r: Reading, _ kind: SectionKind) -> some View {
+        switch kind {
+        case .meters:
+            meter(r)
+        case .bars:
+            line(r)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(GeometryReader { proxy in
+                    Color.secondary.opacity(0.10)
+                        .overlay(Color.accentColor.opacity(0.22)
+                            .frame(width: proxy.size.width * min(1, max(0, r.fraction ?? 0))),
+                            alignment: .leading)
+                })
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .rows:
+            line(r)
+        }
+    }
+
+    private func line(_ r: Reading) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(r.label).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Text(r.value).layoutPriority(2)
+            if !r.badge.isEmpty { Text(r.badge).foregroundColor(tint(r.badge_tone)) }
+            if !r.suffix.isEmpty {
+                Text("· " + r.suffix).foregroundColor(.secondary).layoutPriority(1)
+            }
+        }
+        .lineLimit(1)
+        .font(.system(size: 12, weight: r.emphasized ? .semibold : .regular).monospacedDigit())
+        .help(r.tooltip.isEmpty ? [r.label, r.value, r.badge, r.suffix].joined(separator: " ") : r.tooltip)
+    }
+
+    private func meter(_ r: Reading) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
                 Text(r.label).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Text(r.suffix.isEmpty ? r.value : r.value + " · " + r.suffix)
-                    .layoutPriority(1)
-            }.font(.system(size: 13, weight: r.emphasized || kind == "meters" ? .semibold : .regular).monospacedDigit())
+                Text(r.value).layoutPriority(1)
+            }.font(.system(size: 13, weight: .semibold).monospacedDigit())
             if !r.segments.isEmpty {
                 GeometryReader { proxy in
                     let width = max(0, proxy.size.width - 3 * CGFloat(r.segments.count - 1))
@@ -296,16 +338,18 @@ struct Panel: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text("PROVIDERS")).font(.caption).foregroundColor(.secondary)
             ForEach(data.providers) { provider in
-                Toggle(provider.name, isOn: Binding(get: { provider.enabled }, set: {
+                Toggle(isOn: Binding(get: { data.enabled.contains(provider.id) }, set: {
                     tray.act($0 ? "enable" : "disable", provider.id)
-                }))
+                })) {
+                    HStack { mark(provider.id); Text(provider.name) }
+                }
             }
             Text(text("Local counts tokens from self-hosted models in Pi, Codex and OpenCode."))
                 .font(.callout).foregroundColor(.secondary)
             Divider()
             Picker(text("PIN TO BAR"), selection: Binding(get: { data.primary }, set: { tray.act("pin", $0) })) {
                 Text(text("Highest usage")).tag("highest")
-                ForEach(data.providers.filter { $0.enabled || $0.id == data.primary }) { Text($0.name).tag($0.id) }
+                ForEach(data.providers.filter { data.enabled.contains($0.id) || $0.id == data.primary }) { Text($0.name).tag($0.id) }
             }
             Toggle(text("Active credential only"), isOn: setting("active_credential_only", data.active))
             Toggle(text("Split ALL PLANS bars"), isOn: setting("split_bars", data.split))

@@ -12,7 +12,9 @@
     "crates/tokengauge-core/src/rows.rs"
   ],
   "brain/architecture/frontends.md": [
-    "crates/tokengauge-tray/src/main.rs"
+    "crates/tokengauge-tray/src/main.rs",
+    "crates/tokengauge-tray/src/gui/mac.rs",
+    "crates/tokengauge-tray/mac/*.swift"
   ],
   "brain/architecture/panel-spec.md": [
     "crates/tokengauge-core/src/panel.rs",
@@ -50,6 +52,10 @@
     "rust-toolchain.toml"
   ],
   "brain/architecture/testing.md": [
+    "tests/macos/TrayCheck.swift",
+    "tests/panel_recording.rs",
+    "tests/qml/views/PanelCheck.qml",
+    "tests/qml/views/run.sh",
     ".github/workflows/ci.yml",
     ".repo/coverage",
     ".repo/test"

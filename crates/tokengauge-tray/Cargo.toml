@@ -9,13 +9,17 @@ license.workspace = true
 tokengauge-core = { path = "../tokengauge-core" }
 anyhow = { workspace = true }
 
-# GUI + tray deps are Windows and macOS only so Linux (and Linux CI) doesn't
-# pull eframe/winit/GTK. On Linux this crate builds a trivial stub.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+[target.'cfg(windows)'.dependencies]
 eframe = "0.35"
 tray-icon = "0.24"
 
-# eframe does not re-export winit's platform extensions, and keeping the app out
-# of the Dock is one of them.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+resvg = { version = "0.47", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
-winit = "0.30"
+serde_json = { workspace = true }
+base64 = "0.22"
+
+[dev-dependencies]
+chrono = { workspace = true }
+serde_json = { workspace = true }

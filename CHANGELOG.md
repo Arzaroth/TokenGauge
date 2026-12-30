@@ -9,12 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Provider logos now appear in Overview, Details, History and Settings on
+  macOS and Windows. The Mac menu bar follows the pinned or highest-usage
+  provider. The terminal overview also shows each provider's glyph.
+
+- TokenGauge now opens a native macOS popover under its menu-bar button,
+  including on direct launch and from **Show TokenGauge**. It follows the
+  system appearance and stays attached as you change views.
+
 - The macOS and Windows tray fits short views and keeps its toolbar visible.
   Usage values sit above full-width meters in Details. In Overview, long names
   wrap so controls and reset times stay visible. Hovering reveals the
   percentage without moving the reset time.
 
 ### Fixed
+
+- A visible Mac launch no longer requests a second provider refresh when
+  the cache cannot be written. Device shares fit on one line with the
+  bar behind the amount.
 
 - On macOS, TokenGauge skips Claude, Cursor and Mistral Vibe Keychain items
   that would open a password dialog. Usage may stay stale or unavailable

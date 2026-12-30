@@ -1095,22 +1095,20 @@ cargo build --release -p tokengauge-tui
 
 ### Tray GUI (`tokengauge-tray`)
 
-Prefer a window over the terminal? `tokengauge-tray` is a system-tray app
-for Windows and the macOS menu bar (egui) that draws the same panel every other frontend draws - limits, cost,
-tokens by day and by model - in a flyout anchored to its tray icon, backed by an
-icon showing the favorite's percentage or the highest usage when unpinned. It shares the same config and cache as
-the TUI and refreshes in the background. `scripts\install.ps1` installs it on
-Windows and `scripts/install.sh` on macOS; to build it yourself:
+On macOS, click the menu-bar gauge to open a native popover below it.
+On Windows, click the tray icon near the clock to open the egui panel.
+Both show the same limits, costs and token breakdowns. The icon follows your
+favorite provider or the highest usage when unpinned. The tray shares the
+TUI's config and cache and refreshes in the background.
 
-```powershell
-cargo build --release -p tokengauge-tray
-.\target\release\tokengauge-tray.exe
-```
-
-- Left-click the tray icon (near the clock, or in the macOS menu bar) to open the panel over it; click
-  away, press `Esc`, or use the `×` button to send it back to the tray.
-- Right-click the tray icon for **Show / Refresh now / Update TokenGauge / Quit**
-  (**Update** runs `tokengauge-tui --update`; restart the tray afterward).
+- Click again, click away or press Escape to close the panel. Windows also
+  has a close button.
+- Right-click for **Show**, **Refresh now**, fleet sync, **Update** and **Quit**.
+  The Mac app bundle opens the releases page for updates. Standalone installs
+  launch `tokengauge-tui --update`.
+- Install with `scripts/install.ps1` on Windows or `scripts/install.sh` on
+  macOS. To build locally, use `cargo build --release -p tokengauge-tray`.
+  The Mac build uses the Swift compiler and macOS SDK selected by `xcrun`.
 - It reads the same OAuth credentials as the TUI, so sign in to the `codex`
   and/or `claude` CLIs first. This crate runs on Windows and macOS; on Linux
   it builds a stub.

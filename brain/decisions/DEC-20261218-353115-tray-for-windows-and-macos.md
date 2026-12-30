@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** A contributor added the Windows tray in this repository (PR #2). The maintainer extended it to the macOS menu bar in #49.
 

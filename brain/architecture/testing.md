@@ -15,7 +15,7 @@ same recording, so a frontend and the binary cannot quietly disagree:
 | ------- | ------------- | -------------- |
 | `crates/tokengauge-waybar/tests/e2e.rs` | the shipped binary | config, cache, staleness, `panel_spec`, the JSON |
 | `tests/qml/run.sh` | `Usage.qml`, `Service.qml` | bindings, the snapshot read back, the next command |
-| `tests/qml/views/run.sh` | Omarchy Panel and Plasma FullRep offscreen | pointer hover, pin layout, Local launch, navigation and settings |
+| `tests/qml/views/run.sh` | Omarchy Panel and Plasma FullRep in Qt Quick | pointer hover, pin layout, Local launch, navigation and settings |
 | `tests/gnome/run.sh` | the compiled `extension.js` | all of that, plus the widget tree it draws |
 | `tests/gnome/shell/run.sh` | the compiled extension in a real headless GNOME Shell | GJS errors, sizing, scrolling; screenshots the popup |
 
@@ -28,11 +28,18 @@ same recording, so a frontend and the binary cannot quietly disagree:
   purpose: history comes out empty, the state a frontend most easily draws wrong.
   The fixture and the e2e harness point `XDG_RUNTIME_DIR` at a temp directory and
   set `[credentials] store = ""`.
-- The optional QML view tests use Qt 6 with QtTest, Qt Quick Effects,
-  Controls and Kirigami 6. Set `QML` if the executable is not `qml6`.
-  They use shell stubs and Qt Controls in place of Plasma's components.
+- [CI](../../.github/workflows/ci.yml) also runs the QML view tests with
+  PySide6 Essentials, Xvfb and Mesa OpenGL. From a desktop session run
+  `QML=pyside6 bash tests/qml/views/run.sh`. Locally
+  a Qt 6 runtime with QtTest, Quick Effects and Controls also works. The
+  harness stubs Kirigami, Plasma shell services and Quickshell. It drives
+  real Qt controls and hover events. It checks each amount and suffix
+  within its own section and row. Opposite half-filled SVG fixtures let
+  the test identify each provider in the rendered pixels. Quickshell uses
+  a shader to draw the mark, so the test needs a shader-capable backend.
 - Run `cargo test -p tokengauge-tray` on Windows or macOS to exercise tray
-  selection and egui arrow clicks. Linux builds a stub.
+  selection. Windows adds egui arrow tests. macOS adds Swift decoding and
+  action tests. Linux builds a stub.
 - The GNOME harness runs the compiled JavaScript, so it needs `scripts/build.sh`
   first and says so rather than passing vacuously.
 - The shell harness is local and opt-in (it pulls a Fedora image). Run it after a
@@ -40,8 +47,38 @@ same recording, so a frontend and the binary cannot quietly disagree:
   default 51: their scroll views differ. The St stub throws on an `undefined`
   initializer property, as GJS does, after a crash cut the GNOME panel off at
   COST from 0.30.0 to 0.39.0.
-- Waybar and the tray have no harness: waybar's surface is the binary's output
-  (covered by e2e), the tray is Rust that builds only on Windows and macOS.
+- In a logged-in Mac session run the [AppKit check](../../tests/macos/TrayCheck.swift)
+  from the project root. It opens a temporary menu-bar item with synthetic
+  data and checks the anchor on launch, click, resize, dismissal and reopen.
+
+```sh
+dir=$(mktemp -d)
+TG_TEST_PANEL="$dir/tray.json" cargo test -p tokengauge-tray recorded_panel
+xcrun swiftc -target "$(uname -m)-apple-macosx11.0" -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
+"$dir/check" "$dir/tray.json"
+"$dir/check" "$dir/tray.json" --hidden
+```
+
+## Shared renderer walkthrough
+
+[DEC-20261229-2d3c44](../decisions/DEC-20261229-2d3c44-renderer-parity.md)
+covers the common walkthrough. [One seed and recording](../../tests/panel_recording.rs)
+drive the Waybar executable, [TUI keyboard test](../../crates/tokengauge-tui/src/app.rs)
+and [tray test](../../crates/tokengauge-tray/src/main.rs). GNOME and the
+[QML views](../../tests/qml/views/PanelCheck.qml) replay the recorded JSON.
+Start in Overview, open Codex, then go back to Claude. Check the provider
+marks or glyphs, limits, detail labels, values, suffixes and stable pin.
+Windows drives egui with pointer events. The Mac test opens the actual
+popover and changes individual fields to verify that they affect the
+rendered pixels, including readings below the fold. A status item stays
+on the same screen and above the panel through each resize and reopen.
+
+The recording has two providers, three panel section kinds, multiple
+credentials and empty history. It cannot establish parity for every
+provider, history range or error. Clock-dependent resets and projections
+vary across runs. Keep testing those separately in core and in the
+toolkit-specific suites. The GNOME shell and multi-monitor behavior
+require their own environments.
 
 ## Source-grepping guards
 

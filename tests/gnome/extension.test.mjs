@@ -596,6 +596,53 @@ test('the add-account button shows only while remuda serves, and leaves the rest
     assert.ok(Harness.find('--open=remuda-add'), 'the button ran no command');
 });
 
+test('recorded logos, limits and provider details follow the selection and keep the pin', t => {
+    t.mock.method(Gio.File.prototype, 'query_exists', () => true);
+    const {indicator} = enabled();
+    const data = JSON.parse(panelJson);
+    data.panel_options.overview = true;
+    for (const row of data.rows)
+        row.icon_svg = `/fixture/${row.id}.svg`;
+    const body = JSON.stringify(data);
+    answer(body);
+    const menu = open(indicator);
+    answer(body);
+    const summaries = Harness.byStyle(menu, 'tokengauge-summary');
+    const hasLogo = (view, row) => Harness.flatten(view).some(v => v.gicon?.file?.path === row.icon_svg);
+    assert.equal(summaries.length, data.rows.length);
+    for (const [index, row] of data.rows.entries()) {
+        const view = summaries[index];
+        assert.ok(hasLogo(view, row), row.label);
+        const text = Harness.texts(view).join(' ');
+        assert.ok(text.includes(row.label), text);
+        view.setHover(true);
+        for (const line of row.overview) {
+            assert.ok(text.includes(line.label) && text.includes(line.value), text);
+            assert.ok(Harness.byStyle(view, 'tokengauge-meter-value')
+                .some(v => v.text === line.value && v.opacity === 255));
+        }
+    }
+    summaries[1].children[0].children[0].click();
+    assert.equal(indicator._row.provider, 'Codex');
+    assert.ok(hasLogo(menu, data.rows[1]));
+    const details = row => {
+        const text = Harness.texts(menu).join(' ');
+        for (const section of row.panel) {
+            for (const line of section.rows) {
+                for (const value of [line.label, line.value, line.suffix])
+                    assert.ok(text.includes(value), value);
+            }
+        }
+    };
+    details(data.rows[1]);
+    assert.equal(indicator._panelPercent.text, '68%');
+    Harness.byStyle(menu, 'tokengauge-icon-button').find(b => b.accessible_name === 'Previous provider').click();
+    assert.equal(indicator._row.provider, 'Claude');
+    assert.ok(hasLogo(menu, data.rows[0]));
+    details(data.rows[0]);
+    assert.equal(indicator._panelPercent.text, '68%');
+});
+
 test('overview reveals quiet limits by zone and launches the chosen provider', () => {
     const {indicator} = enabled();
     const sample = JSON.parse(panelJson);

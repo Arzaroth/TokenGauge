@@ -911,16 +911,11 @@ is the procedure.
   pointing at are the process surfaces (event loops, `main`, the daemon accept
   loop) and they stay uncovered on purpose; what is worth reading is a *logic*
   file drifting down the list.
-- `tokengauge-tray` is gated to Windows and macOS, with GUI deps only there,
-  so it does not type-check on Linux. CI's Windows and macOS jobs run clippy
-  on it and are the authority. To check a change locally before pushing,
-  temporarily lift the `[target.'cfg(any(windows, target_os = "macos"))'.dependencies]`
-  header in its `Cargo.toml` and swap the three
-  `#[cfg(any(windows, target_os = "macos"))]` / `#[cfg(not(any(...)))]`
-  attributes in `main.rs` for `#[cfg(all())]` / `#[cfg(any())]`, run
-  `cargo clippy -p tokengauge-tray`, then revert both. eframe and tray-icon do
-  build on Linux. What that leaves unchecked is the per-platform code inside:
-  the Windows TUI spawn and the macOS Dock policy.
+- Run `cargo test -p tokengauge-tray` and `cargo clippy -p tokengauge-tray
+  --all-targets -- -D warnings` on Windows and macOS. Linux compiles a stub.
+  Windows uses egui. On macOS, Cargo builds the native SwiftUI panel with
+  the selected Apple toolchain. Check opening and resizing with the
+  [AppKit harness](brain/architecture/testing.md#frontend-harnesses).
 - A running `tokengauge --daemon` (the installed binary in
   `~/.local/bin`) serves the bar, the tooltip and `--json` over
   `<cache_file parent>/tokengauge.sock`, so a freshly built binary invoked with

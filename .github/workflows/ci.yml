@@ -86,6 +86,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             qt6-declarative-dev-tools qml-qt6 \
+            xvfb xauth libgl1-mesa-dri libxcb-cursor0 libxkbcommon-x11-0 \
             '^qml6-module-qtqml' '^qml6-module-qtquick'
 
       - name: Install dependencies
@@ -104,6 +105,15 @@ jobs:
       # syntax check can reach.
       - name: Drive the QML frontends against a recorded panel
         run: tests/qml/run.sh
+
+      - name: Exercise Plasma and Quickshell controls under Xvfb
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qt"
+          source "$RUNNER_TEMP/qt/bin/activate"
+          python -m pip install --only-binary=:all: PySide6-Essentials==6.12.1
+          # Mesa renders the actual Qt Quick shaders on a CPU-only runner.
+          export QT_QPA_PLATFORM=xcb QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1
+          QML=pyside6 xvfb-run -a bash tests/qml/views/run.sh
 
       - name: Typecheck the GNOME extension
         run: pnpm typecheck
@@ -225,7 +235,16 @@ jobs:
       # Naming the runner's own target shares the arm64 build above. Without
       # --target, Cargo compiles every dependency again in a second directory.
       - name: Test
+        env:
+          TG_TEST_PANEL: ${{ runner.temp }}/tray.json
         run: cargo test --workspace --all-features --target aarch64-apple-darwin
+
+      - name: Exercise the native popover with the Rust recording
+        run: |
+          xcrun swiftc -target arm64-apple-macosx11.0 -parse-as-library \
+            crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$RUNNER_TEMP/tray-check"
+          "$RUNNER_TEMP/tray-check" "$RUNNER_TEMP/tray.json"
+          "$RUNNER_TEMP/tray-check" "$RUNNER_TEMP/tray.json" --hidden
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --target aarch64-apple-darwin -- -D warnings

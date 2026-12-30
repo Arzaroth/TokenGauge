@@ -9,6 +9,11 @@ PanelCheck {
     function button(name) { return items(panel).find(v => v.tooltipText === name) }
 
     Component.onCompleted: run("panel.json", body => {
+        if (Qt.application.arguments.includes("recorded"))
+            return recorded(body, panel,
+                data => Registry.find("--json").answer(JSON.stringify(data), "", 0),
+                () => panel.viewDetails(1), () => button("Previous provider").clicked(),
+                () => panel.provider.provider, () => panel.barProvider.provider)
         const data = snapshot(body)
         data.remuda = {serving: true}
         data.rows[0].plan_label = "Claude Team"

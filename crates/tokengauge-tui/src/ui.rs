@@ -181,14 +181,18 @@ fn render_overview(frame: &mut Frame, area: Rect, state: &AppState) {
         .rows
         .iter()
         .map(|row| {
-            let mut lines = vec![Line::styled(
-                format!(
-                    "{}  {}",
-                    tokengauge_core::provider_label(&row.provider),
-                    row.plan_label.as_deref().unwrap_or_default()
+            let (icon, color) = provider_icon_color(&row.provider);
+            let mut lines = vec![Line::from(vec![
+                Span::styled(format!("{icon} "), Style::default().fg(color)),
+                Span::styled(
+                    format!(
+                        "{}  {}",
+                        tokengauge_core::provider_label(&row.provider),
+                        row.plan_label.as_deref().unwrap_or_default()
+                    ),
+                    Style::default().add_modifier(Modifier::BOLD),
                 ),
-                Style::default().add_modifier(Modifier::BOLD),
-            )];
+            ])];
             for line in tokengauge_core::panel::overview(row) {
                 let available = usize::from(area.width.saturating_sub(4));
                 let fixed = Line::from(line.text(0)).width();

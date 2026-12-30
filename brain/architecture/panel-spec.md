@@ -121,6 +121,15 @@ Rendering is not fetching: a reset countdown is measured against the clock when
 the row is built, so every frontend re-renders on a short cycle independent of
 `refresh_secs` (see [snapshot.md](snapshot.md)).
 
+## Renderer checks
+
+The [shared walkthrough](testing.md#shared-renderer-walkthrough) compares
+actual views with the same recorded panel. The tray has two renderers.
+Check the SwiftUI view and egui independently. In both, a `bars` row draws
+the share behind a single line of text. Overview includes provider identity,
+including the [TUI glyph](../../crates/tokengauge-tui/src/ui.rs).
+See [DEC-20261229-2d3c44](../decisions/DEC-20261229-2d3c44-renderer-parity.md).
+
 ## The source-grepping guards
 
 `panel::tests` reads frontend sources (the GNOME `.ts`, not build output) to

@@ -15,7 +15,7 @@ same recording, so a frontend and the binary cannot quietly disagree:
 | ------- | ------------- | -------------- |
 | `crates/tokengauge-waybar/tests/e2e.rs` | the shipped binary | config, cache, staleness, `panel_spec`, the JSON |
 | `tests/qml/run.sh` | `Usage.qml`, `Service.qml` | bindings, the snapshot read back, the next command |
-| `tests/qml/views/run.sh` | Omarchy Panel and Plasma FullRep offscreen | pointer hover, pin layout, Local launch, navigation and settings |
+| `tests/qml/views/run.sh` | Omarchy Panel and Plasma FullRep in Qt Quick | pointer hover, pin layout, Local launch, navigation and settings |
 | `tests/gnome/run.sh` | the compiled `extension.js` | all of that, plus the widget tree it draws |
 | `tests/gnome/shell/run.sh` | the compiled extension in a real headless GNOME Shell | GJS errors, sizing, scrolling; screenshots the popup |
 
@@ -29,10 +29,14 @@ same recording, so a frontend and the binary cannot quietly disagree:
   The fixture and the e2e harness point `XDG_RUNTIME_DIR` at a temp directory and
   set `[credentials] store = ""`.
 - [CI](../../.github/workflows/ci.yml) also runs the QML view tests with
-  `QML=pyside6 bash tests/qml/views/run.sh` and PySide6 Essentials. Locally
+  PySide6 Essentials, Xvfb and Mesa OpenGL. From a desktop session run
+  `QML=pyside6 bash tests/qml/views/run.sh`. Locally
   a Qt 6 runtime with QtTest, Quick Effects and Controls also works. The
   harness stubs Kirigami, Plasma shell services and Quickshell. It drives
-  real Qt controls, bindings, image sources and hover events.
+  real Qt controls and hover events. It checks each amount and suffix
+  within its own section and row. Opposite half-filled SVG fixtures let
+  the test identify each provider in the rendered pixels. Quickshell uses
+  a shader to draw the mark, so the test needs a shader-capable backend.
 - Run `cargo test -p tokengauge-tray` on Windows or macOS to exercise tray
   selection. Windows adds egui arrow tests. macOS adds Swift decoding and
   action tests. Linux builds a stub.
@@ -50,7 +54,7 @@ same recording, so a frontend and the binary cannot quietly disagree:
 ```sh
 dir=$(mktemp -d)
 TG_TEST_PANEL="$dir/tray.json" cargo test -p tokengauge-tray recorded_panel
-xcrun swiftc -target arm64-apple-macosx11.0 -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
+xcrun swiftc -target "$(uname -m)-apple-macosx11.0" -parse-as-library crates/tokengauge-tray/mac/*.swift tests/macos/TrayCheck.swift -o "$dir/check"
 "$dir/check" "$dir/tray.json"
 "$dir/check" "$dir/tray.json" --hidden
 ```

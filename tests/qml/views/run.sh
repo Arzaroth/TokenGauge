@@ -46,8 +46,11 @@ QtObject {
 QML
 printf 'pragma Singleton\nimport QtQuick\nQtObject { property bool tabletMode: false }\n' > org/kde/kirigami/Settings.qml
 printf 'import QtQuick\nRectangle { implicitHeight: 1 }\n' > org/kde/kirigami/Separator.qml
+# Asymmetric masks distinguish providers even when the shell recolours them.
 for name in claude codex; do
-  echo '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>' > "$name.svg"
+  x=0
+  if [[ $name == codex ]]; then x=8; fi
+  printf '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="%s" y="2" width="8" height="12"/></svg>' "$x" > "$name.svg"
 done
 
 mkdir -p org/kde/plasma/{components,extras,plasmoid} Plasma
@@ -79,7 +82,7 @@ sed -E '/Kirigami.Theme\.(colorSet|inherit):/d' "$ui/FullRep.qml" > Plasma/FullR
 sed -e '/Plasmoid.icon:/d' -e '/compactRepresentation: CompactRep/d' \
     -e 's/fullRepresentation: FullRep {}/FullRep { anchors.fill: parent }/' "$ui/main.qml" > Plasma/Widget.qml
 
-export QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QT_QUICK_CONTROLS_STYLE=Basic
+export QT_QUICK_BACKEND=rhi QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QT_QUICK_CONTROLS_STYLE=Basic
 qml=${QML:-$(command -v qml6 || echo /usr/lib/qt6/bin/qml)}
 # CI uses a pinned Qt with Qt Quick Effects even on older Ubuntu images.
 # Relay Qt.exit to the process so a failed assertion fails the job.

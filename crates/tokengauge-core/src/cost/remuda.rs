@@ -633,6 +633,23 @@ mod tests {
         assert_eq!(event.provider, "claude");
         assert_eq!(event.attribution.origin.application, "T3 Code");
         assert_eq!(event.tokens.total(), 150);
+        let mut store = crate::sync::FleetStore::new();
+        let device =
+            crate::sync::DeviceRecord::new(&crate::device_identity(&f.dir.join("cache.json")), "");
+        let hour = crate::sync::Hour::containing(event.at);
+        store.upsert_local(&device, hour, &events, 1);
+        let rotated = Roots {
+            remuda: None,
+            ..roots
+        };
+        let bare = read_checked(&rotated, day("2026-10-01")).events;
+        assert_eq!(bare[0].provider, "codex");
+        store.merge_local(&device, hour, &bare, 2);
+        store.upsert_local(&device, hour, &bare, 3);
+        let held = store.held_events(&device.id, &["codex", "claude"]);
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].provider, "claude");
+        assert_eq!(held[0].tokens.total(), 150);
         let mut original = event.clone();
         original.attribution = Attribution::client("Codex");
         let receipt = &event.attribution.receipts[0];

@@ -4121,6 +4121,110 @@ mod tests {
         client.devices.remove("server");
         assert_eq!(client.left_out("client", &history, later).count(), 0);
     }
+    fn routed_call(at: Hour, provider: &'static str) -> (UsageEvent, UsageEvent) {
+        use crate::cost::remuda::{Attribution, Receipt, Transcript};
+        let mut bare = in_session(event("claude", "claude-front", at, 42, Some(99)), "shared");
+        bare.attribution = Attribution::client("Claude Code");
+        let mut routed = bare.clone();
+        if provider != bare.provider {
+            routed.attribution.transcript = Some(Box::new(Transcript {
+                provider: bare.provider,
+                model: bare.model.clone(),
+                tokens: bare.tokens,
+            }));
+        }
+        routed.provider = provider;
+        routed.model = "target".into();
+        routed.attribution.receipts.push(Receipt {
+            id: bare.key,
+            usage: None,
+            start: at.start().timestamp_millis(),
+            end: at.start().timestamp_millis() + 1,
+        });
+        (bare, routed)
+    }
+
+    #[test]
+    fn partial_reads_keep_one_copy_across_proxy_provider_changes() {
+        let at = Hour::containing(Utc::now());
+        let since = at.utc_date().pred_opt().unwrap();
+        let (bare, routed) = routed_call(at, "codex");
+        for (initial, changed) in [(&bare, &routed), (&routed, &bare)] {
+            let root = crate::statefiles::tests::cache_test_dir(initial.provider);
+            let config = crate::TokenGaugeConfig {
+                cache_file: root.join("cache.json"),
+                ..Default::default()
+            };
+            let id = DeviceRecord::new(&crate::device_identity(&config.cache_file), "").id;
+            crate::sync::refresh(&config, std::slice::from_ref(initial), since, &[]);
+            for _ in 0..2 {
+                let read = std::slice::from_ref(changed);
+                let result = crate::sync::refresh(&config, read, since, &[root.join("gap")]);
+                assert_eq!(tokens_for(&result.store, &id), 42);
+                let mut live = read.to_vec();
+                result.left_out.drop_from(&mut live);
+                live.retain(|e| !e.held_by(&result.held));
+                live.extend(result.events);
+                assert_eq!(live.iter().map(|e| e.tokens.total()).sum::<u64>(), 42);
+                assert_eq!(live[0].provider, initial.provider);
+            }
+            let complete = crate::sync::refresh(&config, std::slice::from_ref(changed), since, &[]);
+            assert_eq!(tokens_for(&complete.store, &id), 42);
+            assert_eq!(complete.store.devices[&id].buckets[0].provider, "codex");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn journal_rotation_counts_only_retained_proxy_calls() {
+        let from = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(from, "codex");
+        for covering in [false, true] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "a", from, std::slice::from_ref(&routed));
+            let mut read = vec![bare.clone()];
+            if covering {
+                read.push(event("codex", "other", from, 7, Some(10)));
+            }
+            for _ in 0..2 {
+                let kept = read_on(&mut store, "a", from, &read);
+                let expected = if covering { 49 } else { 42 };
+                assert_eq!(tokens_for(&store, "a"), expected);
+                assert_eq!(report_total(&store, "a", from, &read, &kept), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_publications_keep_the_receipted_copy() {
+        let from = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(from, "claude");
+        for (client, proxy) in [("a", "b"), ("b", "a")] {
+            let mut a = FleetStore::new();
+            let mut b = FleetStore::new();
+            let plain = std::slice::from_ref(&bare);
+            let matched = std::slice::from_ref(&routed);
+            read_on(&mut a, client, from, plain);
+            read_on(&mut b, proxy, from, matched);
+            let publish = |store: &FleetStore, id: &str| {
+                store
+                    .contribution(id, from.start(), &["claude".into()], 35)
+                    .unwrap()
+            };
+            let first = publish(&a, client);
+            let second = publish(&b, proxy);
+            a.absorb(&second);
+            b.absorb(&first);
+            read_on(&mut a, client, from, plain);
+            read_on(&mut b, proxy, from, matched);
+            assert_eq!(tokens_for(&a, client), 0);
+            assert_eq!(tokens_for(&b, proxy), 42);
+            a.absorb(&publish(&b, proxy));
+            read_on(&mut a, client, from, matched);
+            assert_eq!(tokens_for(&a, client), 0);
+        }
+    }
+
     #[test]
     fn resolving_an_alias_replaces_its_old_provider_without_erasing_earlier_usage() {
         let from = hour("2026-08-01T00");

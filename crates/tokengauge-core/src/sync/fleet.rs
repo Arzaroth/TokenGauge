@@ -1759,11 +1759,11 @@ fn retire_transcript(
     }
 }
 
-/// Replace a slice's buckets with a read's, provider by provider, from
-/// [`read_floors`]. A floor inside a rolled-up day moves to the next one: that
-/// day was built while its transcripts were all there, and re-read hours
-/// landed beside it would count the rest of it twice.
-fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
+fn replacement_floors(
+    slice: &DeviceSlice,
+    floor: Hour,
+    events: &[UsageEvent],
+) -> BTreeMap<&'static str, Hour> {
     let mut floors = read_floors(floor, events);
     for (provider, first) in floors.iter_mut() {
         let date = first.utc_date();
@@ -1776,6 +1776,15 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
             *first = day_start(date.succ_opt());
         }
     }
+    floors
+}
+
+/// Replace a slice's buckets with a read's, provider by provider, from
+/// [`read_floors`]. A floor inside a rolled-up day moves to the next one: that
+/// day was built while its transcripts were all there, and re-read hours
+/// landed beside it would count the rest of it twice.
+fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
+    let floors = replacement_floors(slice, floor, events);
     let replaced = |bucket: &Bucket| {
         floors
             .get(bucket.input_key())

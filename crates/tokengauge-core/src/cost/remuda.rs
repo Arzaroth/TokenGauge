@@ -86,6 +86,7 @@ impl Receipt {
             .attribution
             .as_ref()
             .and_then(|a| a.session_digest.as_deref())
+            .filter(|_| r.tokens.total() > 0)
             .map(|session| usage_key(session, &r.tokens));
         Self {
             id,
@@ -172,13 +173,10 @@ pub fn merge_requests(
         gaps.push(store.join(requests::FILE));
         return;
     };
-    let mut requests = Vec::new();
+    let mut requests: Vec<(requests::Entry, &str, DateTime<Utc>, Receipt)> = Vec::new();
     let mut seen = HashMap::new();
     for entry in logged {
         let r = &entry.request;
-        if r.tokens.total() == 0 {
-            continue;
-        }
         let Some(provider) = PROVIDERS.iter().copied().find(|p| *p == r.provider) else {
             continue;
         };
@@ -191,7 +189,9 @@ pub fn merge_requests(
             .map(|key| *seen.entry(key).or_insert(requests.len()));
         let item = (entry, provider, at, receipt);
         if let Some(slot) = index.and_then(|i| requests.get_mut(i)) {
-            *slot = item;
+            if item.0.request.tokens.total() > 0 || slot.0.request.tokens.total() == 0 {
+                *slot = item;
+            }
         } else {
             requests.push(item);
         }
@@ -205,8 +205,14 @@ pub fn merge_requests(
         let alias = meta.alias.filter(|s| !s.is_empty());
         let application = meta.application.filter(|s| !s.is_empty());
         if let Some(event) = pairs.get(&i).and_then(|&index| events.get_mut(index)) {
-            if !event.provider.is_empty() && event.provider != provider {
-                event.attribution.transcript_provider = Some(event.provider);
+            if event.provider != provider {
+                if !event.provider.is_empty() {
+                    event.attribution.transcript_provider = Some(event.provider);
+                }
+                event.login = None;
+            }
+            if event.tokens.total() == 0 {
+                event.tokens = request.tokens;
             }
             event.provider = provider;
             event.model = request.model;
@@ -223,7 +229,7 @@ pub fn merge_requests(
             continue;
         }
         let date = at.with_timezone(&Local).date_naive();
-        if date < since {
+        if date < since || request.tokens.total() == 0 {
             continue;
         }
         let application = application.or_else(|| alias.clone()).unwrap_or_else(|| {

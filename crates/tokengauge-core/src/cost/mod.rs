@@ -541,9 +541,10 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut gaps,
     ));
     if let Some(store) = &roots.remuda {
-        remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
+        remuda::merge_requests(store, since, &mut events, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
     }
+    events.retain(|e| !e.provider.is_empty());
     let mut gap_scope = GapScope::All;
     let openbot_complete = roots.openbot.as_ref().map(|path| {
         let complete = openbot::read(path, since, &mut firsts, &mut events).is_ok();

@@ -193,7 +193,7 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
     if !is_billable_model(&message.model) {
         return None;
     }
-    let provider = model_to_provider(&message.model)?;
+    let provider = model_to_provider(&message.model).unwrap_or_default();
 
     let at = record.timestamp.parse::<DateTime<Utc>>().ok()?;
     let date = at.with_timezone(&Local).date_naive();

@@ -65,52 +65,180 @@ pub struct Receipt {
     pub end: i64,
 }
 
-/// Folds the proxy's requests into `events`. `seen` is the Claude reader's,
-/// keyed the same way, so a request its transcript holds is found in it.
+fn usage_key(session_digest: &str, tokens: &super::TokenCounts) -> u64 {
+    super::digest_u64(&[
+        session_digest.as_bytes(),
+        &tokens.input.to_le_bytes(),
+        &tokens.output.to_le_bytes(),
+        &tokens.cache_read.to_le_bytes(),
+        &tokens.cache_write_5m.to_le_bytes(),
+        &tokens.cache_write_1h.to_le_bytes(),
+    ])
+}
+
+impl Receipt {
+    fn new(entry: &requests::Entry) -> Self {
+        let r = &entry.request;
+        let id = r.dedup_parts().map(|(m, r)| dedup_key(m, r));
+        let usage = entry
+            .attribution
+            .as_ref()
+            .and_then(|a| a.session_digest.as_deref())
+            .map(|session| usage_key(session, &r.tokens));
+        Self {
+            id,
+            usage,
+            start: r.at,
+            end: r.at.saturating_add_unsigned(r.latency_ms),
+        }
+    }
+}
+
+pub(crate) fn matches(events: &[UsageEvent], receipts: &[&Receipt]) -> HashMap<usize, usize> {
+    let mut ids = HashMap::new();
+    let mut usage: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (i, r) in receipts.iter().enumerate() {
+        if let Some(key) = r.id {
+            ids.insert(key, i);
+        }
+        if let Some(key) = r.usage {
+            usage.entry(key).or_default().push(i);
+        }
+    }
+    let mut pairs = HashMap::new();
+    let mut candidates: HashMap<usize, Option<usize>> = HashMap::new();
+    for (index, event) in events.iter().enumerate() {
+        if event.source == Source::Proxy
+            || !event.attribution.receipts.is_empty()
+            || event.provider == "local"
+            || event.openbot
+        {
+            continue;
+        }
+        if event.attribution.origin.application == "Claude Code" {
+            if let Some(&receipt) = event.key.as_ref().and_then(|k| ids.get(k)) {
+                pairs.insert(receipt, index);
+            }
+            continue;
+        }
+        if usage.is_empty() {
+            continue;
+        }
+        let Some(session) = event.session.as_deref() else {
+            continue;
+        };
+        let key = usage_key(&requests::session_digest(session), &event.tokens);
+        let Some(options) = usage.get(&key) else {
+            continue;
+        };
+        let at = event.at.timestamp_millis();
+        let mut eligible = options.iter().copied().filter(|&i| {
+            let r = receipts[i];
+            (r.start.saturating_sub(2000)..=r.end.saturating_add(10000)).contains(&at)
+        });
+        if let Some(first) = eligible.next() {
+            if let Some(second) = eligible.next() {
+                for i in [first, second].into_iter().chain(eligible) {
+                    candidates.insert(i, None);
+                }
+            } else {
+                candidates
+                    .entry(first)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(index));
+            }
+        }
+    }
+    for (receipt, event) in candidates {
+        if let Some(index) = event {
+            pairs.entry(receipt).or_insert(index);
+        }
+    }
+    pairs
+}
+
 pub fn merge_requests(
     store: &Path,
     since: NaiveDate,
     events: &mut Vec<UsageEvent>,
-    seen: &HashMap<u64, usize>,
     gaps: &mut Vec<PathBuf>,
 ) {
-    let Ok(logged) = requests::read(store) else {
+    let Ok(logged) = requests::read_entries(store) else {
         gaps.push(store.join(requests::FILE));
         return;
     };
-    let mut added: HashMap<u64, usize> = HashMap::new();
-    for request in logged {
+    let mut requests = Vec::new();
+    let mut seen = HashMap::new();
+    for entry in logged {
+        let r = &entry.request;
+        if r.tokens.total() == 0 {
+            continue;
+        }
+        let Some(provider) = PROVIDERS.iter().copied().find(|p| *p == r.provider) else {
+            continue;
+        };
+        let Some(at) = DateTime::<Utc>::from_timestamp_millis(r.at) else {
+            continue;
+        };
+        let receipt = Receipt::new(&entry);
+        let index = receipt
+            .id
+            .map(|key| *seen.entry(key).or_insert(requests.len()));
+        let item = (entry, provider, at, receipt);
+        if let Some(slot) = index.and_then(|i| requests.get_mut(i)) {
+            *slot = item;
+        } else {
+            requests.push(item);
+        }
+    }
+    let receipts: Vec<_> = requests.iter().map(|(_, _, _, r)| r).collect();
+    let pairs = matches(events, &receipts);
+    for (i, (entry, provider, at, receipt)) in requests.into_iter().enumerate() {
+        let request = entry.request;
         let login = request.account_id.as_deref().map(account_digest);
-        let key = request.dedup_parts().map(|(m, r)| dedup_key(m, r));
-        if let Some(&index) = key.and_then(|k| seen.get(&k))
-            && let Some(event) = events.get_mut(index)
-        {
+        let meta = entry.attribution.unwrap_or_default();
+        let alias = meta.alias.filter(|s| !s.is_empty());
+        let application = meta.application.filter(|s| !s.is_empty());
+        if let Some(event) = pairs.get(&i).and_then(|&index| events.get_mut(index)) {
+            event.provider = provider;
+            event.model = request.model;
             if login.is_some() {
                 event.login = login;
             }
+            if let Some(label) = application {
+                event.attribution.origin.application = label;
+            }
+            event.attribution.origin.alias = alias;
+            event.attribution.receipts.push(receipt);
             continue;
         }
-        if request.tokens.total() == 0 {
-            continue;
-        }
-        let Some(provider) = PROVIDERS.iter().copied().find(|p| *p == request.provider) else {
-            continue;
-        };
-        let Some(at) = DateTime::<Utc>::from_timestamp_millis(request.at) else {
-            continue;
-        };
         let date = at.with_timezone(&Local).date_naive();
         if date < since {
             continue;
         }
-        let event = UsageEvent {
+        let application = application.or_else(|| alias.clone()).unwrap_or_else(|| {
+            request
+                .key
+                .as_deref()
+                .map(|key| format!("Remuda · {}", &account_digest(key)[..8]))
+                .unwrap_or_else(|| "Remuda".into())
+        });
+        let key = receipt.id;
+        events.push(UsageEvent {
             provider,
             model: request.model,
             date,
             at,
             tokens: request.tokens,
             key,
-            attribution: Default::default(),
+            attribution: Attribution {
+                origin: Origin { application, alias },
+                receipts: if key.is_some() || receipt.usage.is_some() {
+                    vec![receipt]
+                } else {
+                    vec![]
+                },
+            },
             openbot: false,
             one_request: true,
             service_tier: Default::default(),
@@ -118,16 +246,7 @@ pub fn merge_requests(
             starts_session: false,
             login,
             source: Source::Proxy,
-        };
-        match key.and_then(|k| added.get(&k)) {
-            Some(&index) => events[index] = event,
-            None => {
-                if let Some(k) = key {
-                    added.insert(k, events.len());
-                }
-                events.push(event);
-            }
-        }
+        });
     }
 }
 

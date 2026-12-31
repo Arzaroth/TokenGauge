@@ -56,6 +56,7 @@ impl Granularity {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BucketKey {
+    pub origin: crate::cost::remuda::Origin,
     pub hour: Hour,
     pub provider: String,
     pub model: String,
@@ -67,6 +68,7 @@ pub struct BucketKey {
 impl BucketKey {
     pub fn for_event(event: &UsageEvent) -> Self {
         BucketKey {
+            origin: event.attribution.origin.clone(),
             hour: Hour::containing(event.at),
             provider: event.provider.to_string(),
             model: event.model.clone(),
@@ -78,6 +80,7 @@ impl BucketKey {
 
     pub fn of(bucket: &Bucket) -> Self {
         BucketKey {
+            origin: bucket.attribution.origin.clone(),
             hour: bucket.hour,
             provider: bucket.provider.clone(),
             model: bucket.model.clone(),
@@ -91,6 +94,12 @@ impl BucketKey {
 /// Tokens billed for one provider and model within one UTC hour.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bucket {
+    #[serde(
+        rename = "app",
+        default,
+        skip_serializing_if = "crate::cost::remuda::Attribution::is_empty"
+    )]
+    pub attribution: crate::cost::remuda::Attribution,
     #[serde(rename = "h")]
     pub hour: Hour,
     #[serde(rename = "p")]
@@ -381,24 +390,33 @@ pub(super) fn merge_adopted(into: &mut Vec<Adopted>, more: impl IntoIterator<Ite
 /// the serialised form is stable and [`content_hash`] can tell a real change
 /// from a rewrite.
 pub fn bucketize<'a>(events: impl IntoIterator<Item = &'a UsageEvent>) -> Vec<Bucket> {
-    let mut folded: BTreeMap<BucketKey, (TokenCounts, u64)> = BTreeMap::new();
+    let mut folded: BTreeMap<BucketKey, (TokenCounts, u64, Vec<crate::cost::remuda::Receipt>)> =
+        BTreeMap::new();
     for event in events {
         let entry = folded.entry(BucketKey::for_event(event)).or_default();
         entry.0.add(&event.tokens);
         entry.1 += u64::from(event.starts_session);
+        entry.2.extend_from_slice(&event.attribution.receipts);
     }
     folded
         .into_iter()
-        .map(|(key, (tokens, sessions))| Bucket {
-            hour: key.hour,
-            provider: key.provider,
-            model: key.model,
-            granularity: Granularity::Hour,
-            login: key.login,
-            sessions,
-            source: key.source,
-            openbot: key.openbot,
-            tokens,
+        .map(|(key, (tokens, sessions, mut receipts))| {
+            receipts.sort_unstable();
+            Bucket {
+                attribution: crate::cost::remuda::Attribution {
+                    origin: key.origin,
+                    receipts,
+                },
+                hour: key.hour,
+                provider: key.provider,
+                model: key.model,
+                granularity: Granularity::Hour,
+                login: key.login,
+                sessions,
+                source: key.source,
+                openbot: key.openbot,
+                tokens,
+            }
         })
         .collect()
 }
@@ -472,6 +490,13 @@ pub fn content_hash(contribution: &Contribution) -> u64 {
         if bucket.openbot {
             feed(&mut buf, b"bg");
         }
+        if !bucket.attribution.is_empty() {
+            feed(&mut buf, b"app");
+            feed(
+                &mut buf,
+                &serde_json::to_vec(&bucket.attribution).expect("serializable attribution"),
+            );
+        }
         if bucket.source == Source::Proxy {
             feed(&mut buf, b"src");
         }
@@ -512,4 +537,5 @@ pub(super) fn sort_key(a: &Bucket, b: &Bucket) -> std::cmp::Ordering {
         .then_with(|| a.login.cmp(&b.login))
         .then_with(|| a.source.cmp(&b.source))
         .then_with(|| a.openbot.cmp(&b.openbot))
+        .then_with(|| a.attribution.origin.cmp(&b.attribution.origin))
 }

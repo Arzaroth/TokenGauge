@@ -848,7 +848,15 @@ impl FleetStore {
             for from in slice.counted_from.values_mut() {
                 *from = (*from).max(floor);
             }
-            type Day = (NaiveDate, String, String, Option<String>, Source, bool);
+            type Day = (
+                NaiveDate,
+                String,
+                String,
+                Option<String>,
+                Source,
+                bool,
+                crate::cost::remuda::Origin,
+            );
             let mut rolled: BTreeMap<Day, (TokenCounts, u64)> = BTreeMap::new();
             let mut kept: Vec<Bucket> = Vec::with_capacity(slice.buckets.len());
             for bucket in slice.buckets.drain(..) {
@@ -864,22 +872,29 @@ impl FleetStore {
                         bucket.login,
                         bucket.source,
                         bucket.openbot,
+                        bucket.attribution.origin,
                     ))
                     .or_default();
                 day.0.add(&bucket.tokens);
                 day.1 += bucket.sessions;
             }
             kept.extend(rolled.into_iter().map(
-                |((date, provider, model, login, source, openbot), (tokens, sessions))| Bucket {
-                    hour: Hour::midday(date),
-                    provider,
-                    model,
-                    openbot,
-                    granularity: Granularity::Day,
-                    login,
-                    sessions,
-                    source,
-                    tokens,
+                |((date, provider, model, login, source, openbot, origin), (tokens, sessions))| {
+                    Bucket {
+                        attribution: crate::cost::remuda::Attribution {
+                            origin,
+                            receipts: vec![],
+                        },
+                        hour: Hour::midday(date),
+                        provider,
+                        model,
+                        openbot,
+                        granularity: Granularity::Day,
+                        login,
+                        sessions,
+                        source,
+                        tokens,
+                    }
                 },
             ));
             kept.sort_by(sort_key);
@@ -1008,10 +1023,20 @@ impl FleetStore {
             }
         }
         let leave: BTreeSet<PrintKey> = groups.values().flat_map(|g| g.keys().copied()).collect();
-        let calls = events
+        let mut calls: Vec<_> = events
             .iter()
             .map(|event| print_key(event).is_some_and(|group| leave.contains(&group)))
             .collect();
+        let receipts: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|(id, _)| id.as_str() != local_id)
+            .flat_map(|(_, slice)| &slice.buckets)
+            .flat_map(|bucket| &bucket.attribution.receipts)
+            .collect();
+        for index in crate::cost::remuda::matches(events, &receipts).into_values() {
+            calls[index] = true;
+        }
         LeftOut { calls, groups }
     }
 
@@ -1195,8 +1220,14 @@ impl FleetStore {
                     && b.model == event.model
                     && b.login == event.login
                     && b.source == event.source
+                    && b.attribution.origin == event.attribution.origin
             }) {
                 Some(bucket) => {
+                    bucket
+                        .attribution
+                        .receipts
+                        .extend_from_slice(&event.attribution.receipts);
+                    bucket.attribution.receipts.sort_unstable();
                     bucket.tokens.add(&event.tokens);
                     bucket.sessions += u64::from(event.starts_session);
                 }
@@ -1204,6 +1235,7 @@ impl FleetStore {
                     hour,
                     provider: event.provider.to_string(),
                     model: event.model.clone(),
+                    attribution: event.attribution.clone(),
                     openbot: event.openbot,
                     granularity: Granularity::Hour,
                     login: event.login.clone(),
@@ -1603,7 +1635,10 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
-        attribution: Default::default(),
+        attribution: crate::cost::remuda::Attribution {
+            origin: bucket.attribution.origin.clone(),
+            receipts: vec![],
+        },
         openbot: provider == "codex" && bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
@@ -1865,6 +1900,7 @@ mod tests {
             hour: Hour::midday(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()),
             provider: "claude".into(),
             model: "m".into(),
+            attribution: Default::default(),
             openbot: false,
             granularity: Granularity::Day,
             login: None,
@@ -1960,6 +1996,7 @@ mod tests {
             hour: hour("2026-01-31T12"),
             provider: "claude".into(),
             model: "m".into(),
+            attribution: Default::default(),
             openbot: false,
             granularity: Granularity::Day,
             login: None,
@@ -2314,6 +2351,7 @@ mod tests {
                 hour: Hour::midday("2026-03-10".parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,
@@ -2361,6 +2399,7 @@ mod tests {
                 hour: Hour::midday(date.parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,
@@ -3665,6 +3704,7 @@ mod tests {
                 hour: Hour::midday("2026-03-01".parse().expect("date")),
                 provider: "claude".into(),
                 model: "claude-sonnet-4-5".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,

@@ -560,13 +560,16 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
     gaps.sort();
     gaps.dedup();
     TranscriptRead {
+        ccusage_overlap: events
+            .iter()
+            .filter_map(|e| e.attribution.transcript_provider)
+            .collect(),
         events,
         since,
         gaps,
         openbot_complete,
         gap_scope,
         local_incomplete,
-        ..Default::default()
     }
 }
 

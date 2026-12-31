@@ -35,6 +35,8 @@ pub struct Origin {
 pub struct Attribution {
     #[serde(flatten)]
     pub origin: Origin,
+    #[serde(skip)]
+    pub transcript_provider: Option<&'static str>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<Receipt>,
 }
@@ -203,6 +205,9 @@ pub fn merge_requests(
         let alias = meta.alias.filter(|s| !s.is_empty());
         let application = meta.application.filter(|s| !s.is_empty());
         if let Some(event) = pairs.get(&i).and_then(|&index| events.get_mut(index)) {
+            if !event.provider.is_empty() && event.provider != provider {
+                event.attribution.transcript_provider = Some(event.provider);
+            }
             event.provider = provider;
             event.model = request.model;
             if login.is_some() {
@@ -238,6 +243,7 @@ pub fn merge_requests(
             key,
             attribution: Attribution {
                 origin: Origin { application, alias },
+                transcript_provider: None,
                 receipts: if key.is_some() || receipt.usage.is_some() {
                     vec![receipt]
                 } else {

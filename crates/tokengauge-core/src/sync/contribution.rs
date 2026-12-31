@@ -404,6 +404,7 @@ pub fn bucketize<'a>(events: impl IntoIterator<Item = &'a UsageEvent>) -> Vec<Bu
             receipts.sort_unstable();
             Bucket {
                 attribution: crate::cost::remuda::Attribution {
+                    transcript_provider: None,
                     origin: key.origin,
                     receipts,
                 },

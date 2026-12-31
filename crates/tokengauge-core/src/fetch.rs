@@ -546,6 +546,11 @@ fn merge_usage(
 ) -> (sync::FleetStore, sync::SyncStatus) {
     let outcome =
         sync::refresh_scoped(config, &read.events, read.since, &read.gaps, read.gap_scope);
+    for (index, event) in read.events.iter().enumerate() {
+        if outcome.left_out.contains(index) {
+            read.ccusage_overlap.insert(event.provider);
+        }
+    }
     outcome.left_out.drop_from(&mut read.events);
     read.events.retain(|event| !event.held_by(&outcome.held));
     read.events.extend(outcome.events);

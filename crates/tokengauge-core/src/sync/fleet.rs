@@ -882,6 +882,7 @@ impl FleetStore {
                 |((date, provider, model, login, source, openbot, origin), (tokens, sessions))| {
                     Bucket {
                         attribution: crate::cost::remuda::Attribution {
+                            transcript_provider: None,
                             origin,
                             receipts: vec![],
                         },
@@ -1636,6 +1637,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         tokens: bucket.tokens,
         key: None,
         attribution: crate::cost::remuda::Attribution {
+            transcript_provider: None,
             origin: bucket.attribution.origin.clone(),
             receipts: vec![],
         },
@@ -1678,6 +1680,23 @@ fn read_floors<'a>(
 /// landed beside it would count the rest of it twice.
 fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
     let mut floors = read_floors(floor, events);
+    for event in events {
+        let hour = Hour::containing(event.at);
+        if let Some(previous) = event.attribution.transcript_provider
+            && let Some(key) = event.key
+            && hour >= floor
+            && slice
+                .counted
+                .get(previous)
+                .and_then(|hours| hours.get(&hour))
+                .is_some_and(|keys| keys.contains(key))
+        {
+            floors
+                .entry(previous)
+                .and_modify(|first| *first = (*first).min(hour))
+                .or_insert(hour);
+        }
+    }
     for (provider, first) in floors.iter_mut() {
         let date = first.utc_date();
         let rolled_up = slice.buckets.iter().any(|bucket| {

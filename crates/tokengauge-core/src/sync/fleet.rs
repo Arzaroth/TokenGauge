@@ -117,6 +117,41 @@ impl DeviceSlice {
         self.session_prints.get(provider)?.get(&hour)?.get(session)
     }
 
+    fn previous_routes(&self, events: &[UsageEvent]) -> HashMap<usize, &'static str> {
+        let (receipts, providers): (Vec<_>, Vec<_>) = self
+            .buckets
+            .iter()
+            .flat_map(|bucket| {
+                bucket
+                    .attribution
+                    .receipts
+                    .iter()
+                    .map(|r| (r, bucket.provider.as_str()))
+            })
+            .unzip();
+        let mut previous = HashMap::new();
+        for (receipt, index) in crate::cost::remuda::matches(events, &receipts) {
+            if let Some(provider) = intern_provider(providers[receipt])
+                && provider != events[index].provider
+            {
+                previous.insert(index, provider);
+            }
+        }
+        for (index, event) in events.iter().enumerate() {
+            if let Some(old) = &event.attribution.transcript
+                && let Some(key) = event.key
+                && self
+                    .counted
+                    .get(old.provider)
+                    .and_then(|hours| hours.get(&Hour::containing(event.at)))
+                    .is_some_and(|keys| keys.contains(key))
+            {
+                previous.insert(index, old.provider);
+            }
+        }
+        previous
+    }
+
     fn left_out_for(&self, holder: &str, (provider, hour, session): PrintKey) -> Option<Print> {
         self.left_out
             .get(holder)?
@@ -1200,10 +1235,23 @@ impl FleetStore {
         left_out: &LeftOut,
         now_ms: i64,
     ) {
+        self.merge_partial(device, from, events, left_out, now_ms);
+    }
+
+    pub(super) fn merge_partial(
+        &mut self,
+        device: &DeviceRecord,
+        from: Hour,
+        events: &[UsageEvent],
+        left_out: &LeftOut,
+        now_ms: i64,
+    ) -> BTreeSet<&'static str> {
         let slice = self.devices.entry(device.id.clone()).or_default();
         slice.device = device.clone();
         slice.updated_at_ms = now_ms;
         slice.covers_from = Some(slice.covers_from.map_or(from, |covers| covers.min(from)));
+        let previous = slice.previous_routes(events);
+        let mut deferred = BTreeSet::new();
         let held_days: BTreeSet<(NaiveDate, String, String)> = slice
             .buckets
             .iter()
@@ -1218,6 +1266,10 @@ impl FleetStore {
         for (index, event) in events.iter().enumerate() {
             let hour = Hour::containing(event.at);
             if hour < from {
+                continue;
+            }
+            if let Some(&old) = previous.get(&index) {
+                deferred.extend([old, event.provider]);
                 continue;
             }
             let left = left_out.contains(index);
@@ -1293,6 +1345,7 @@ impl FleetStore {
             }
         }
         slice.buckets.sort_by(sort_key);
+        deferred
     }
 
     /// Every provider this device's record carries.

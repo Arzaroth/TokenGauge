@@ -1243,7 +1243,8 @@ fn local_transcripts_make_token_sections_without_a_bill_or_subscription() {
     );
     assert_eq!(local["overview"][0]["value"], "1.2K");
     let tabs = local["token_tabs"].as_array().unwrap();
-    assert_eq!(tabs.len(), 2);
+    assert_eq!(tabs.len(), 3);
+    assert_eq!(tabs[2]["value"], "tokens_by_app");
     assert_eq!(tabs[0]["value"], "tokens_by_day");
     assert_eq!(tabs[1]["value"], "tokens_by_model");
     assert!(section(local, "tokens_by_day")["rows"].is_array());

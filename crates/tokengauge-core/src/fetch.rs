@@ -1529,6 +1529,7 @@ mod tests {
             weekly_history: Vec::new(),
             by_device: Vec::new(),
             has_unpriced: false,
+            monthly_applications: Vec::new(),
             sync_note: None,
         }
     }

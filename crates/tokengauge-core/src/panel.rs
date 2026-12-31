@@ -255,6 +255,7 @@ pub fn token_tabs(sections: &[Section]) -> Vec<TokenTab> {
         let (label, heading) = match section.id {
             "tokens_by_day" => (tr("Day"), tr("TOKENS · 7 DAYS")),
             "tokens_by_model" => (tr("Model"), tr("TOKENS · THIS MONTH")),
+            "tokens_by_app" => (tr("App"), tr("TOKENS · THIS MONTH")),
             "tokens_by_device" => (tr("Device"), tr("TOKENS · THIS MONTH")),
             _ => continue,
         };
@@ -293,6 +294,7 @@ pub const SECTION_IDS: &[&str] = &[
     "tokens_by_day",
     "tokens_by_model",
     "tokens_by_device",
+    "tokens_by_app",
 ];
 
 /// What the panel has to say about fleet sync, resolved in the core so the
@@ -431,6 +433,17 @@ pub fn panel_spec(row: &ProviderRow, options: &PanelConfig) -> Vec<Section> {
                 rows: devices,
                 group: None,
                 note: split.then(|| tr("Total / excluding cache reads").into()),
+            });
+        }
+        let apps = application_rows(cost, local || agy_tokens);
+        if !apps.is_empty() {
+            out.push(Section {
+                id: "tokens_by_app",
+                title: tr("TOKENS BY APP · THIS MONTH").into(),
+                kind: SectionKind::Bars,
+                rows: apps,
+                group: None,
+                note: None,
             });
         }
     }
@@ -1560,6 +1573,61 @@ fn day_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
 // Tokens by model
 // ---------------------------------------------------------------------------
 
+fn application_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
+    if !cost
+        .monthly_applications
+        .iter()
+        .any(|a| !a.application.is_empty())
+    {
+        return Vec::new();
+    }
+    let mut apps = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for route in &cost.monthly_applications {
+        apps.entry(route.application.as_str())
+            .or_default()
+            .push(route);
+    }
+    let mut rows = Vec::new();
+    for (app, routes) in apps {
+        let tokens: u64 = routes.iter().map(|r| r.tokens).sum();
+        let label = if app.is_empty() {
+            tr("Unattributed")
+        } else {
+            app
+        };
+        let mut row = PanelRow::new(label, format_tokens(tokens));
+        let usd: Option<f64> = routes.iter().map(|r| r.usd).sum();
+        if !local {
+            row.suffix = usd.map(money).unwrap_or_default();
+        }
+        row.tooltip = routes
+            .iter()
+            .map(|route| {
+                let name = match &route.alias {
+                    Some(alias) => format!("{alias} → {}", route.model),
+                    None => route.model.clone(),
+                };
+                let price = route
+                    .usd
+                    .filter(|_| !local)
+                    .map(|v| format!(" · {}", money(v)))
+                    .unwrap_or_default();
+                format!("{name} · {}{price}", format_tokens(route.tokens))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        rows.push((tokens, row));
+    }
+    rows.sort_by_key(|(tokens, _)| std::cmp::Reverse(*tokens));
+    let max = rows.first().map_or(1, |r| r.0.max(1));
+    rows.into_iter()
+        .map(|(tokens, mut row)| {
+            row.fraction = Some(tokens as f64 / max as f64);
+            row
+        })
+        .collect()
+}
+
 fn model_rows(cost: &CostInfo, local: bool) -> Vec<PanelRow> {
     let mut models: Vec<&ModelCost> = cost.monthly_models.iter().collect();
     models.sort_by_key(|m| std::cmp::Reverse(m.tokens));
@@ -1998,6 +2066,7 @@ mod tests {
                 },
             ],
             has_unpriced: false,
+            monthly_applications: Vec::new(),
             sync_note: Some(SyncNote {
                 devices: 2,
                 tone: Tone::Good,
@@ -2183,7 +2252,15 @@ mod tests {
     #[test]
     fn sections_follow_canonical_order() {
         let mut r = row();
-        r.cost = Some(cost());
+        let mut usage = cost();
+        usage.monthly_applications.push(crate::ApplicationUsage {
+            application: "OCR".into(),
+            alias: Some("review".into()),
+            model: "gpt-5".into(),
+            tokens: 100,
+            usd: Some(0.1),
+        });
+        r.cost = Some(usage);
         r.stale = true;
         r.stale_reason = Some("Claude token expired".into());
         let ids: Vec<&str> = panel_spec(&r).iter().map(|s| s.id).collect();

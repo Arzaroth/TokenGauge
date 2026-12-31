@@ -355,6 +355,6 @@ mod tests {
         let rows = crate::payload_to_rows_with_costs(payload, &report.costs);
         let panel = crate::panel_spec(&rows[0], &Default::default());
         let ids: Vec<_> = panel.iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["tokens_by_day", "tokens_by_model"]);
+        assert_eq!(ids, ["tokens_by_day", "tokens_by_model", "tokens_by_app"]);
     }
 }

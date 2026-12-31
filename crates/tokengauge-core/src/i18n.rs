@@ -238,6 +238,12 @@ const FRENCH: &[(&str, &str)] = &[
     ("COST", "COÛT"),
     ("Day", "Jour"),
     ("Model", "Modèle"),
+    ("App", "Appli"),
+    ("Unattributed", "Non attribué"),
+    (
+        "TOKENS BY APP · THIS MONTH",
+        "TOKENS PAR APPLI · CE MOIS-CI",
+    ),
     ("Device", "Appareil"),
     ("TOKENS · 7 DAYS", "TOKENS · 7 JOURS"),
     ("TOKENS · THIS MONTH", "TOKENS · CE MOIS"),

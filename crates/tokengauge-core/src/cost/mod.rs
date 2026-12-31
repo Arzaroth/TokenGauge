@@ -593,6 +593,9 @@ pub fn build_report(
     prices: &pricing::PriceTable,
     today: NaiveDate,
 ) -> NativeCostReport {
+    let month_start = crate::month_start(today);
+    let mut applications: HashMap<&str, std::collections::BTreeMap<_, crate::ApplicationUsage>> =
+        HashMap::new();
     // provider -> day -> model -> totals
     let mut buckets: HashMap<&str, HashMap<NaiveDate, HashMap<&str, Totals>>> = HashMap::new();
     let window = window_start(today)..=today;
@@ -614,7 +617,8 @@ pub fn build_report(
         .unwrap_or_else(|| Utc::now() - ChronoDuration::days(WEEKLY_HISTORY_DAYS as i64));
 
     for event in events {
-        let usd = match prices.for_provider(event.provider, &event.model) {
+        let price = prices.for_provider(event.provider, &event.model);
+        let usd = match price {
             Some(price) if event.one_request => price
                 .at_tier(event.service_tier)
                 .cost_of_request(&event.tokens),
@@ -629,6 +633,24 @@ pub fn build_report(
                 0.0
             }
         };
+        if (month_start..=today).contains(&event.date) && event.tokens.total() > 0 {
+            let origin = &event.attribution.origin;
+            let row = applications
+                .entry(event.provider)
+                .or_default()
+                .entry((origin, &event.model))
+                .or_insert_with(|| crate::ApplicationUsage {
+                    application: origin.application.clone(),
+                    alias: origin.alias.clone(),
+                    model: event.model.clone(),
+                    tokens: 0,
+                    usd: price.map(|_| 0.0),
+                });
+            row.tokens += event.tokens.total();
+            if let Some(total) = &mut row.usd {
+                *total += usd;
+            }
+        }
         if event.at >= recent_cutoff {
             recent
                 .entry(event.provider.to_string())
@@ -650,8 +672,6 @@ pub fn build_report(
     }
 
     let periods = recent_periods(today, WEEKLY_HISTORY_DAYS);
-    let month_start = crate::month_start(today);
-
     let mut costs = HashMap::new();
     for (provider, days) in buckets {
         let mut today_models: HashMap<&str, Totals> = HashMap::new();
@@ -718,6 +738,11 @@ pub fn build_report(
                 monthly_tokens,
                 today_models,
                 monthly_models,
+                monthly_applications: applications
+                    .remove(provider)
+                    .unwrap_or_default()
+                    .into_values()
+                    .collect(),
                 burn_rate: None,
                 session_usd: 0.0,
                 weekly_usd: weekly_history.iter().map(|d| d.usd).sum(),

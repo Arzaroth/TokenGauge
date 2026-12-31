@@ -129,6 +129,9 @@ separate. Auto excludes providers moved by the proxy or left for a peer
 from the aggregate fallback. If an alias changes providers, a complete
 read can subtract the old call from its original hour when it can identify
 one matching bucket. Other calls in that hour and later hours survive.
+A partial read keeps the stored route until a complete read can replace it.
+After journal rotation, a [surviving receipt](sync.md) still identifies the
+same call in a Claude transcript or a Codex rollout.
 A mapped Claude message wins over an unresolved duplicate. Exact IDs
 let an empty proxy record supply a login or an empty transcript recover
 the proxy counts. Otherwise the transcript supplies counts and session

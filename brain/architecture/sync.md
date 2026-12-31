@@ -44,6 +44,10 @@ The optional `app` field includes application and selected alias.
 Buckets also carry proxy receipts with ID or session-usage digests and
 request start and end times. The reader excludes receipt matches before
 comparing session prints so a copied session and its published subset agree.
+Receipted calls have a separate session print. When two devices publish
+concurrently, the bare transcript yields to the receipt and cannot also
+displace the receipted call. Copies with receipts still break ties by device ID.
+See `concurrent_publications_keep_the_receipted_copy` in the replay tests below.
 Daily compaction keeps the receipts with their device's buckets for deep
 reads. Removing the peer also removes its evidence. Older peers and missing
 evidence can leave duplicates.
@@ -100,6 +104,10 @@ maintained on every fetch whether or not sync is on (the gate is in
   that lands inside a rolled-up day moves to the next day. A day no transcript
   mentions is unknown, not zero, and may hold rotated-away or adopted history,
   so `synthetic_events` counts the local buckets the read does not cover.
+  After journal rotation, a local receipt can suppress a transcript only
+  while its bucket survives replacement. If the read replaces the bucket,
+  the transcript counts again. See `journal_rotation_counts_only_retained_proxy_calls`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - Codex transcripts and OpenBot exports have independent replacement
   boundaries, keys and session prints. The optional `bg` flag survives
   publication, adoption and daily rollups. A read of just one input cannot replace the
@@ -147,8 +155,12 @@ maintained on every fetch whether or not sync is on (the gate is in
   [Refresh](../../crates/tokengauge-core/src/sync/run.rs) and
   [merge_usage](../../crates/tokengauge-core/src/fetch.rs) apply the same
   input filter. Gaps confined to Local or OpenBot hold just those inputs,
-  even when both fail together. Other transcript gaps hold all recorded
-  providers. See `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
+  even when both fail together, with one exception. A provider change
+  identified by a stored receipt or the original transcript key waits
+  for a complete read. With sync on, the report uses stored usage for
+  both providers during that interval. Other transcript gaps hold all
+  recorded providers and any deferred destination. See
+  `partial_reads_keep_one_copy_across_proxy_provider_changes` and `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs). The sync
   status carries the error. `sync::backfill` merges a deep read with gaps the
   same way and leaves its marker off, deferring the next attempt an hour

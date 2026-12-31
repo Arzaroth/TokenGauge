@@ -140,6 +140,33 @@ pub struct LeftOut {
 }
 
 impl LeftOut {
+    fn exclude_receipts<'a>(
+        &mut self,
+        events: &[UsageEvent],
+        buckets: impl Iterator<Item = &'a Bucket>,
+    ) {
+        let receipts: Vec<_> = buckets.flat_map(|b| &b.attribution.receipts).collect();
+        for index in crate::cost::remuda::matches(events, &receipts).into_values() {
+            self.calls[index] = true;
+        }
+    }
+
+    fn retained(slice: &DeviceSlice, events: &[UsageEvent], floors: &BTreeMap<&str, Hour>) -> Self {
+        let mut excluded = Self {
+            calls: vec![false; events.len()],
+            ..Default::default()
+        };
+        excluded.exclude_receipts(
+            events,
+            slice.buckets.iter().filter(|b| {
+                floors
+                    .get(b.input_key())
+                    .is_none_or(|first| b.hour < *first)
+            }),
+        );
+        excluded
+    }
+
     pub fn contains(&self, index: usize) -> bool {
         self.calls.get(index).copied().unwrap_or(false)
     }
@@ -1023,20 +1050,26 @@ impl FleetStore {
     pub fn left_out(&self, local_id: &str, events: &[UsageEvent], now: DateTime<Utc>) -> LeftOut {
         let own = self.devices.get(local_id);
         let aged = Hour::containing(now).minus_days(HOURLY_RETENTION_DAYS);
-        let receipts: Vec<_> = self
-            .devices
-            .iter()
-            .filter(|(id, _)| id.as_str() != local_id)
-            .flat_map(|(_, slice)| &slice.buckets)
-            .flat_map(|bucket| &bucket.attribution.receipts)
-            .collect();
-        let mut excluded = LeftOut {
-            calls: vec![false; events.len()],
-            ..Default::default()
+        let mut excluded = if let Some(slice) = own {
+            let from = events
+                .iter()
+                .map(|e| Hour::containing(e.at))
+                .min()
+                .unwrap_or(aged);
+            LeftOut::retained(slice, events, &replacement_floors(slice, from, events))
+        } else {
+            LeftOut {
+                calls: vec![false; events.len()],
+                ..Default::default()
+            }
         };
-        for index in crate::cost::remuda::matches(events, &receipts).into_values() {
-            excluded.calls[index] = true;
-        }
+        excluded.exclude_receipts(
+            events,
+            self.devices
+                .iter()
+                .filter(|(id, _)| id.as_str() != local_id)
+                .flat_map(|(_, slice)| &slice.buckets),
+        );
         let mut leave = BTreeSet::new();
         for (group, print) in session_prints(excluded.kept(events)) {
             if let Some(holder) = self.holder(local_id, own, group, print, aged) {
@@ -1786,6 +1819,13 @@ fn replacement_floors(
 /// landed beside it would count the rest of it twice.
 fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
     let floors = replacement_floors(slice, floor, events);
+    let local;
+    let left_out = if left_out.calls.is_empty() {
+        local = LeftOut::retained(slice, events, &floors);
+        &local
+    } else {
+        left_out
+    };
     let replaced = |bucket: &Bucket| {
         floors
             .get(bucket.input_key())

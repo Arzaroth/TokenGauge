@@ -857,7 +857,8 @@ impl FleetStore {
                 bool,
                 crate::cost::remuda::Origin,
             );
-            let mut rolled: BTreeMap<Day, (TokenCounts, u64)> = BTreeMap::new();
+            let mut rolled: BTreeMap<Day, (TokenCounts, u64, Vec<crate::cost::remuda::Receipt>)> =
+                BTreeMap::new();
             let mut kept: Vec<Bucket> = Vec::with_capacity(slice.buckets.len());
             for bucket in slice.buckets.drain(..) {
                 if bucket.hour >= floor {
@@ -877,14 +878,19 @@ impl FleetStore {
                     .or_default();
                 day.0.add(&bucket.tokens);
                 day.1 += bucket.sessions;
+                day.2.extend(bucket.attribution.receipts);
             }
             kept.extend(rolled.into_iter().map(
-                |((date, provider, model, login, source, openbot, origin), (tokens, sessions))| {
+                |(
+                    (date, provider, model, login, source, openbot, origin),
+                    (tokens, sessions, mut receipts),
+                )| {
+                    receipts.sort_unstable();
                     Bucket {
                         attribution: crate::cost::remuda::Attribution {
                             transcript_provider: None,
                             origin,
-                            receipts: vec![],
+                            receipts,
                         },
                         hour: Hour::midday(date),
                         provider,
@@ -1017,17 +1023,6 @@ impl FleetStore {
     pub fn left_out(&self, local_id: &str, events: &[UsageEvent], now: DateTime<Utc>) -> LeftOut {
         let own = self.devices.get(local_id);
         let aged = Hour::containing(now).minus_days(HOURLY_RETENTION_DAYS);
-        let mut groups: BTreeMap<String, BTreeMap<PrintKey, Print>> = BTreeMap::new();
-        for (group, print) in session_prints(events) {
-            if let Some(holder) = self.holder(local_id, own, group, print, aged) {
-                groups.entry(holder).or_default().insert(group, print);
-            }
-        }
-        let leave: BTreeSet<PrintKey> = groups.values().flat_map(|g| g.keys().copied()).collect();
-        let mut calls: Vec<_> = events
-            .iter()
-            .map(|event| print_key(event).is_some_and(|group| leave.contains(&group)))
-            .collect();
         let receipts: Vec<_> = self
             .devices
             .iter()
@@ -1035,10 +1030,28 @@ impl FleetStore {
             .flat_map(|(_, slice)| &slice.buckets)
             .flat_map(|bucket| &bucket.attribution.receipts)
             .collect();
+        let mut excluded = LeftOut {
+            calls: vec![false; events.len()],
+            ..Default::default()
+        };
         for index in crate::cost::remuda::matches(events, &receipts).into_values() {
-            calls[index] = true;
+            excluded.calls[index] = true;
         }
-        LeftOut { calls, groups }
+        let mut leave = BTreeSet::new();
+        for (group, print) in session_prints(excluded.kept(events)) {
+            if let Some(holder) = self.holder(local_id, own, group, print, aged) {
+                excluded
+                    .groups
+                    .entry(holder)
+                    .or_default()
+                    .insert(group, print);
+                leave.insert(group);
+            }
+        }
+        for (call, event) in excluded.calls.iter_mut().zip(events) {
+            *call |= print_key(event).is_some_and(|group| leave.contains(&group));
+        }
+        excluded
     }
 
     fn holder(
@@ -3921,7 +3934,7 @@ mod tests {
         let bucket = &client.devices["server"].buckets[0];
         assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
         assert_eq!(bucket.attribution.origin.application, "OCR");
-        assert!(bucket.attribution.receipts.is_empty());
+        assert_eq!(bucket.attribution.receipts.len(), 1);
     }
     #[test]
     fn resolving_an_alias_replaces_its_old_provider_without_erasing_earlier_usage() {

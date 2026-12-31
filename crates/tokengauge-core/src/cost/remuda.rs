@@ -561,7 +561,7 @@ mod tests {
         let dir = f.dir.join("codex");
         std::fs::create_dir(&dir).unwrap();
         let log = [
-            serde_json::json!({"type":"session_meta","payload":{"id":"session-a","model_provider":"remuda"}}),
+            serde_json::json!({"type":"session_meta","payload":{"id":"session-a","model_provider":"remuda","originator":"T3 Code"}}),
             serde_json::json!({"type":"turn_context","payload":{"model":"review"}}),
             serde_json::json!({"timestamp":at,"type":"event_msg","payload":{"type":"token_count","info":{
                 "total_token_usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150},
@@ -580,7 +580,7 @@ mod tests {
         let mut entry = requests::Entry {
             request: request(at, "response-a", "login"),
             attribution: Some(requests::Attribution {
-                application: Some("T3 Code".into()),
+                application: Some("Codex".into()),
                 alias: Some("review".into()),
                 session_digest: Some(requests::session_digest("session-a")),
             }),

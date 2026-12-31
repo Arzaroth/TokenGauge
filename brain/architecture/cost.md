@@ -121,9 +121,14 @@ Claude and Codex events also carry their session id, and a session counts
 once, on its earliest request (`starts_session`), found across the whole
 read, so a session begun before the window counts nowhere in it. With
 remuda's store (`Roots.remuda`, from `[credentials] store`), `cost::remuda`
-folds in its proxy log, deduped against Claude transcripts on the same key,
-and names each event's login from its ledger
-([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
+reads both journal generations. Claude message and request IDs identify a call
+even if its alias is unknown. Other clients need the same session digest,
+the same five token counts and a unique time match from two seconds before
+the request through ten seconds after completion. Ambiguous matches remain
+separate. On a match the transcript supplies tokens and session information,
+and the proxy supplies provider, model and any recorded login. Remaining
+logins use the ledger as in [DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md).
+See [matching and ambiguity tests](../../crates/tokengauge-core/src/cost/remuda.rs).
 `--doctor`'s drift check reads without it, since ccusage sees no proxy log.
 
 A read reports what it could not open (`TranscriptRead.gaps`, from

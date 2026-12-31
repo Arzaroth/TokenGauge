@@ -1,0 +1,25 @@
+# DEC-20261231-1e2906 Proxy attribution
+
+**Kind** ADR
+
+**Status** active
+
+**Who** The maintainer requested cross-client deduplication including fleet peers, alias attribution and application totals. The agent chose conservative matching, a monthly tab and pseudonymous key labels.
+
+**When** 2026-12-31
+
+**What** Match Claude by the client ID pair. For other clients require a unique session digest and token breakdown within the request interval allowing two seconds before and ten seconds after. Keep local transcript tokens and session metadata, use the proxy target and login, and omit matching transcript calls when a peer publishes receipts.
+
+**Why** A scoped alias can resemble a different provider, and the proxy and transcript can run on separate devices.
+
+**Where** `crates/tokengauge-core/src/cost/remuda.rs#matches` `crates/tokengauge-core/src/sync/fleet.rs#left_out` `crates/tokengauge-core/src/panel.rs#application_rows` `Cargo.lock` `Cargo.toml` `crates/tokengauge-core/src/ccusage.rs` `crates/tokengauge-core/src/cost/agy_cli.rs` `crates/tokengauge-core/src/cost/claude_code.rs` `crates/tokengauge-core/src/cost/codex_cli.rs` `crates/tokengauge-core/src/cost/grok_cli.rs` `crates/tokengauge-core/src/cost/kimi_cli.rs` `crates/tokengauge-core/src/cost/local.rs` `crates/tokengauge-core/src/cost/mod.rs` `crates/tokengauge-core/src/cost/openbot.rs` `crates/tokengauge-core/src/cost/remuda.rs` `crates/tokengauge-core/src/cost/vibe_cli.rs` `crates/tokengauge-core/src/fetch.rs` `crates/tokengauge-core/src/history.rs` `crates/tokengauge-core/src/i18n.rs` `crates/tokengauge-core/src/panel.rs` `crates/tokengauge-core/src/payload.rs` `crates/tokengauge-core/src/rows.rs` `crates/tokengauge-core/src/sync/contribution.rs` `crates/tokengauge-core/src/sync/fleet.rs` `crates/tokengauge-core/src/sync/run.rs`
+
+**Tests** `crates/tokengauge-core/src/cost/remuda.rs#proxy_routes_override_familiar_and_unknown_claude_aliases` `crates/tokengauge-core/src/sync/fleet.rs#a_remote_proxy_receipt_removes_only_the_matching_call_from_a_mixed_session` `crates/tokengauge-core/src/panel.rs#applications_sum_routes_and_keep_unknown_prices_unknown` `crates/tokengauge-core/tests/fleet_sync.rs` `crates/tokengauge-waybar/tests/e2e.rs`
+
+**Evidence** Inferfolio provides optional journal attribution. Codex cumulative usage records lack Claude message IDs.
+
+**Revisit** Revisit when clients expose stable response IDs or per-call sync metadata grows too large.
+
+**Alternatives** Matching by model, timestamp or tokens alone can erase valid calls. Persisting raw keys or session IDs would expose private identifiers.
+
+**Consequences** Hourly fleet buckets carry application, alias and digests with request times. Daily buckets retain the split without receipts. Older readers ignore the extension. Without matching evidence both calls remain.

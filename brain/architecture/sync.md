@@ -31,7 +31,7 @@ else, so a leak has to be written on purpose rather than inherited.
 
 ## The unit is an hourly token bucket
 
-Key `(utc_hour, provider, model, login, source, background)`, value a `TokenCounts` (the
+Key `(utc_hour, provider, model, login, source, background, application, alias)`, value a `TokenCounts` (the
 five fields of `cost::TokenCounts`, which is `inferfolio::usage::TokenCounts`)
 and the sessions begun in it. The login (`l`, an account digest), the session
 count (`s`) and the source (`src`, `proxy` for spend only remuda's proxy saw)
@@ -39,6 +39,15 @@ are left out when empty, so a bucket without them, from before attribution or
 from an older peer, reads, writes and hashes as it always did, and an older
 peer that reads one with them keeps its tokens and drops the split
 ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
+
+The optional `app` field includes application and selected alias. Hourly
+buckets also carry proxy receipts with ID or session-usage digests and
+request start and end times. Once a client reads matching peer receipts
+it leaves the matching calls out of its next complete read. Older peers,
+missing evidence and time outside the hourly window can leave duplicates.
+Daily compaction drops the receipts and keeps the application split.
+See [bucket grouping](../../crates/tokengauge-core/src/sync/contribution.rs)
+and [mixed-session replay tests](../../crates/tokengauge-core/src/sync/fleet.rs).
 
 - **Hourly, in UTC, because the reader owns the calendar.** Each machine converts
   a bucket's hour into its own local day, so Paris and Montreal each see a

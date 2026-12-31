@@ -40,12 +40,13 @@ from an older peer, reads, writes and hashes as it always did, and an older
 peer that reads one with them keeps its tokens and drops the split
 ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
 
-The optional `app` field includes application and selected alias. Hourly
-buckets also carry proxy receipts with ID or session-usage digests and
-request start and end times. Once a client reads matching peer receipts
-it leaves the matching calls out of its next complete read. Older peers,
-missing evidence and time outside the hourly window can leave duplicates.
-Daily compaction drops the receipts and keeps the application split.
+The optional `app` field includes application and selected alias.
+Buckets also carry proxy receipts with ID or session-usage digests and
+request start and end times. The reader excludes receipt matches before
+comparing session prints so a copied session and its published subset agree.
+Daily compaction keeps the receipts with their device's buckets for deep
+reads. Removing the peer also removes its evidence. Older peers and missing
+evidence can leave duplicates.
 See [bucket grouping](../../crates/tokengauge-core/src/sync/contribution.rs)
 and [mixed-session replay tests](../../crates/tokengauge-core/src/sync/fleet.rs).
 

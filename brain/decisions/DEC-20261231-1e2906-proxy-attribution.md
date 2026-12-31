@@ -8,13 +8,13 @@
 
 **When** 2026-12-31
 
-**What** Match Claude by the client ID pair. For other clients require a unique session digest and token breakdown within the request interval allowing two seconds before and ten seconds after. Keep local transcript tokens and session metadata, use the proxy target and login, and omit matching transcript calls when a peer publishes receipts.
+**What** Match Claude by the client ID pair. For other clients require a unique session digest and token breakdown within the request interval allowing two seconds before and ten seconds after. Prefer a mapped transcript to an unresolved duplicate. Use transcript tokens unless empty, retain session metadata and use the proxy target and login. Clear the prior login on provider changes. Retire only attributable old usage. Exclude peer receipt matches before comparing session prints.
 
 **Why** A scoped alias can resemble a different provider, and the proxy and transcript can run on separate devices.
 
 **Where** `crates/tokengauge-core/src/cost/remuda.rs#matches` `crates/tokengauge-core/src/sync/fleet.rs#left_out` `crates/tokengauge-core/src/panel.rs#application_rows` `Cargo.lock` `Cargo.toml` `crates/tokengauge-core/src/ccusage.rs` `crates/tokengauge-core/src/cost/agy_cli.rs` `crates/tokengauge-core/src/cost/claude_code.rs` `crates/tokengauge-core/src/cost/codex_cli.rs` `crates/tokengauge-core/src/cost/grok_cli.rs` `crates/tokengauge-core/src/cost/kimi_cli.rs` `crates/tokengauge-core/src/cost/local.rs` `crates/tokengauge-core/src/cost/mod.rs` `crates/tokengauge-core/src/cost/openbot.rs` `crates/tokengauge-core/src/cost/remuda.rs` `crates/tokengauge-core/src/cost/vibe_cli.rs` `crates/tokengauge-core/src/fetch.rs` `crates/tokengauge-core/src/history.rs` `crates/tokengauge-core/src/i18n.rs` `crates/tokengauge-core/src/panel.rs` `crates/tokengauge-core/src/payload.rs` `crates/tokengauge-core/src/rows.rs` `crates/tokengauge-core/src/sync/contribution.rs` `crates/tokengauge-core/src/sync/fleet.rs` `crates/tokengauge-core/src/sync/run.rs`
 
-**Tests** `crates/tokengauge-core/src/cost/remuda.rs#proxy_routes_override_familiar_and_unknown_claude_aliases` `crates/tokengauge-core/src/sync/fleet.rs#a_remote_proxy_receipt_removes_only_the_matching_call_from_a_mixed_session` `crates/tokengauge-core/src/panel.rs#applications_sum_routes_and_keep_unknown_prices_unknown` `crates/tokengauge-core/tests/fleet_sync.rs` `crates/tokengauge-waybar/tests/e2e.rs`
+**Tests** `crates/tokengauge-core/src/sync/fleet.rs#receipt_exclusions_precede_moved_session_comparison` `crates/tokengauge-core/src/sync/fleet.rs#reattribution_preserves_unread_calls_in_the_same_and_later_hours` `crates/tokengauge-core/src/cost/remuda.rs#exact_ids_retain_proxy_login_without_proxy_tokens` `crates/tokengauge-core/src/cost/remuda.rs#proxy_routes_override_familiar_and_unknown_claude_aliases` `crates/tokengauge-core/src/sync/fleet.rs#a_remote_proxy_receipt_removes_only_the_matching_call_from_a_mixed_session` `crates/tokengauge-core/src/panel.rs#applications_sum_routes_and_keep_unknown_prices_unknown` `crates/tokengauge-core/tests/fleet_sync.rs` `crates/tokengauge-waybar/tests/e2e.rs`
 
 **Evidence** Inferfolio provides optional journal attribution. Codex cumulative usage records lack Claude message IDs.
 
@@ -22,4 +22,4 @@
 
 **Alternatives** Matching by model, timestamp or tokens alone can erase valid calls. Persisting raw keys or session IDs would expose private identifiers.
 
-**Consequences** Hourly fleet buckets carry application, alias and digests with request times. Daily buckets retain the split without receipts. Older readers ignore the extension. Without matching evidence both calls remain.
+**Consequences** Hourly fleet buckets carry application, alias and digests with request times. Daily buckets retain receipts for backfills until the corresponding usage expires or the device is removed. Older readers ignore the extension. Without matching evidence both calls remain.

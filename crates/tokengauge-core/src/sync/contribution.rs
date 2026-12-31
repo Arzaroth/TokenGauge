@@ -373,7 +373,11 @@ pub fn print_key(event: &UsageEvent) -> Option<PrintKey> {
     Some((
         event.input_key(),
         Hour::containing(event.at),
-        session_id(session),
+        if event.attribution.receipts.is_empty() {
+            session_id(session)
+        } else {
+            fold_key(digest_u64(&[b"remuda", session.as_bytes()]))
+        },
     ))
 }
 

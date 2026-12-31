@@ -1731,7 +1731,8 @@ fn retire_transcript(
     if candidates.next().is_some() {
         return;
     }
-    if let Some((_, _, session)) = print_key(event) {
+    if let Some(session) = event.session.as_deref() {
+        let session = super::contribution::session_id(session);
         let Some(prints) = slice
             .session_prints
             .get_mut(old.provider)

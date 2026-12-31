@@ -3923,4 +3923,23 @@ mod tests {
         assert_eq!(bucket.attribution.origin.application, "OCR");
         assert!(bucket.attribution.receipts.is_empty());
     }
+    #[test]
+    fn resolving_an_alias_replaces_its_old_provider_without_erasing_earlier_usage() {
+        let from = hour("2026-08-01T00");
+        let at = hour("2026-08-03T10");
+        let mut store = FleetStore::new();
+        let earlier = event("claude", "opus", from, 5, Some(1));
+        let alias = event("claude", "claude-front", at, 42, Some(2));
+        read_on(&mut store, "client", from, &[earlier, alias]);
+        let mut resolved = event("codex", "gpt-5", at, 42, Some(2));
+        resolved.attribution.transcript_provider = Some("claude");
+        read_on(&mut store, "client", from, &[resolved]);
+        assert_eq!(tokens_for(&store, "client"), 47);
+        assert!(
+            store.devices["client"]
+                .buckets
+                .iter()
+                .all(|b| b.model != "claude-front")
+        );
+    }
 }

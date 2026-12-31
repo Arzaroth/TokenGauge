@@ -538,7 +538,16 @@ mod tests {
         }
         lines.push(line(at, "unrelated", "unmatched", "req").replace("claude-opus-4-5", "unknown"));
         f.transcript(&lines);
-        let events = f.read();
+        let read = read_checked(
+            &Roots {
+                claude: vec![f.dir.join("claude")],
+                remuda: Some(f.store()),
+                ..Default::default()
+            },
+            day("2026-10-01"),
+        );
+        assert!(read.ccusage_overlap.contains("claude"));
+        let events = read.events;
         assert_eq!(events.len(), 2);
         for event in &events {
             assert_eq!(event.provider, "codex");

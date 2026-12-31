@@ -125,7 +125,9 @@ reads both journal generations. Claude message and request IDs identify a call
 even if its alias is unknown. Other clients need the same session digest,
 the same five token counts and a unique time match from two seconds before
 the request through ten seconds after completion. Ambiguous matches remain
-separate. On a match the transcript supplies tokens and session information,
+separate. Auto excludes providers moved by the proxy or left for a peer
+from the aggregate fallback. When the old provider recorded the same call
+key in that hour, the next complete read replaces that stale attribution. On a match the transcript supplies tokens and session information,
 and the proxy supplies provider, model and any recorded login. Remaining
 logins use the ledger as in [DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md).
 See [matching and ambiguity tests](../../crates/tokengauge-core/src/cost/remuda.rs).

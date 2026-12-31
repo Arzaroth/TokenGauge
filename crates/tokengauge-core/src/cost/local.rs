@@ -100,6 +100,11 @@ impl Scan {
             date,
             tokens,
             key: Some(key),
+            attribution: crate::cost::remuda::Attribution::client(if session.starts_with("pi:") {
+                "Pi"
+            } else {
+                "OpenCode"
+            }),
             openbot: false,
             one_request: true,
             service_tier: ServiceTier::Standard,

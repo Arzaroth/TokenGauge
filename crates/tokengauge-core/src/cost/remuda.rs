@@ -1,13 +1,6 @@
 //! What remuda knows about who spent what: its proxy's request log and its
 //! attribution ledger (`inferfolio::usage`), read beside the transcripts.
 //!
-//! A request Claude Code sent through the proxy is in both its transcript and
-//! the log, under the same ids, so the log adds no tokens for it, only the
-//! login that spent it. A request no transcript holds - an SDK client's - is
-//! an event of its own. Whatever the log does not name, the ledger does: the
-//! login a `remuda run` session ran on, else the one the CLI's files held when
-//! the request was billed.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +11,59 @@ use inferfolio::usage::requests;
 
 use super::{Source, UsageEvent, dedup_key};
 use crate::providers::PROVIDERS;
+
+#[derive(
+    Debug,
+    Clone,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub struct Origin {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub application: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Attribution {
+    #[serde(flatten)]
+    pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<Receipt>,
+}
+
+impl Attribution {
+    pub fn client(name: &str) -> Self {
+        Self {
+            origin: Origin {
+                application: name.to_owned(),
+                alias: None,
+            },
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.origin.application.is_empty()
+            && self.origin.alias.is_none()
+            && self.receipts.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct Receipt {
+    pub id: Option<u64>,
+    pub usage: Option<u64>,
+    pub start: i64,
+    pub end: i64,
+}
 
 /// Folds the proxy's requests into `events`. `seen` is the Claude reader's,
 /// keyed the same way, so a request its transcript holds is found in it.
@@ -64,6 +110,7 @@ pub fn merge_requests(
             at,
             tokens: request.tokens,
             key,
+            attribution: Default::default(),
             openbot: false,
             one_request: true,
             service_tier: Default::default(),

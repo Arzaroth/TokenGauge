@@ -219,6 +219,7 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
         date,
         at,
         key,
+        attribution: crate::cost::remuda::Attribution::client("Claude Code"),
         openbot: false,
         one_request: true,
         service_tier: Default::default(),

@@ -154,6 +154,7 @@ pub(super) fn read(
                 at: row.at,
                 tokens,
                 key: Some(key),
+                attribution: crate::cost::remuda::Attribution::client("OpenBot"),
                 openbot: true,
                 one_request: false,
                 service_tier: ServiceTier::Standard,

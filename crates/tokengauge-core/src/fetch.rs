@@ -1325,6 +1325,7 @@ mod tests {
                 ..Default::default()
             },
             key: Some(1),
+            attribution: Default::default(),
             openbot: true,
             one_request: false,
             service_tier: Default::default(),

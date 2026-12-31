@@ -55,6 +55,7 @@ pub use inferfolio::usage::export::Source;
 /// One billed call.
 #[derive(Debug, Clone)]
 pub struct UsageEvent {
+    pub attribution: remuda::Attribution,
     pub provider: &'static str,
     pub model: String,
     /// Local calendar day, which is what "today" means in the panel.
@@ -911,6 +912,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request,
             service_tier: Default::default(),
@@ -945,6 +947,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request: true,
             service_tier,
@@ -1029,6 +1032,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request: false,
             service_tier: Default::default(),

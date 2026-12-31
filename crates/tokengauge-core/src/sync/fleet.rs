@@ -1603,6 +1603,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
+        attribution: Default::default(),
         openbot: provider == "codex" && bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
@@ -1989,6 +1990,7 @@ mod tests {
                 ..Default::default()
             },
             key,
+            attribution: Default::default(),
             openbot: false,
             one_request: false,
             service_tier: Default::default(),

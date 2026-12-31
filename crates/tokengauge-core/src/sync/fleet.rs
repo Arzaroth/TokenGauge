@@ -3863,4 +3863,45 @@ mod tests {
             "the store keeps them across runs"
         );
     }
+    #[test]
+    fn a_remote_proxy_receipt_removes_only_the_matching_call_from_a_mixed_session() {
+        use crate::cost::remuda::{Attribution, Receipt};
+        let from = hour("2026-08-01T00");
+        let at = hour("2026-08-02T10");
+        let mut proxy = event("codex", "gpt-5", at, 42, Some(99));
+        proxy.source = Source::Proxy;
+        proxy.attribution = Attribution::client("OCR");
+        proxy.attribution.origin.alias = Some("review".into());
+        proxy.attribution.receipts.push(Receipt {
+            id: Some(99),
+            usage: None,
+            start: 0,
+            end: 1,
+        });
+        let mut server = FleetStore::new();
+        read_on(&mut server, "server", from, &[proxy]);
+        let wire = server
+            .contribution("server", at.start(), &["codex".to_owned()], 35)
+            .unwrap();
+        let json = serde_json::to_string(&wire).unwrap();
+        let mut client = FleetStore::new();
+        client.absorb(&serde_json::from_str(&json).unwrap());
+        let mut transcript =
+            in_session(event("claude", "claude-front", at, 42, Some(99)), "private");
+        transcript.attribution = Attribution::client("Claude Code");
+        let mut direct = transcript.clone();
+        direct.key = Some(100);
+        let read = [transcript, direct];
+        let kept = read_on(&mut client, "client", from, &read);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].key, Some(100));
+        assert_eq!(report_total(&client, "client", from, &read, &kept), 84);
+        assert_eq!(tokens_for(&client, "client"), 42);
+        assert_eq!(tokens_for(&client, "server"), 42);
+        client.compact(at.start() + chrono::Duration::days(50), 35);
+        let bucket = &client.devices["server"].buckets[0];
+        assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
+        assert_eq!(bucket.attribution.origin.application, "OCR");
+        assert!(bucket.attribution.receipts.is_empty());
+    }
 }

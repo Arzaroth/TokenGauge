@@ -4261,4 +4261,34 @@ mod tests {
         );
         assert_eq!(section(&spec, "limits", Some("perso")).note, None);
     }
+    #[test]
+    fn applications_sum_routes_and_keep_unknown_prices_unknown() {
+        let mut c = cost();
+        for (app, alias, usd) in [
+            ("OCR", "review", Some(1.0)),
+            ("OCR", "fallback", None),
+            ("Codex", "direct", Some(0.5)),
+        ] {
+            c.monthly_applications.push(crate::ApplicationUsage {
+                application: app.into(),
+                alias: Some(alias.into()),
+                model: "gpt-5".into(),
+                tokens: 20,
+                usd,
+            });
+        }
+        let rows = application_rows(&c, false);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].label, "OCR");
+        assert_eq!(rows[0].value, format_tokens(40));
+        assert!(rows[0].suffix.is_empty());
+        assert!(rows[0].tooltip.contains("review → gpt-5"));
+        assert_eq!(rows[1].fraction, Some(0.5));
+        assert_eq!(rows[1].suffix, money(0.5));
+        assert!(
+            application_rows(&c, true)
+                .iter()
+                .all(|r| r.suffix.is_empty() && !r.tooltip.contains('$'))
+        );
+    }
 }

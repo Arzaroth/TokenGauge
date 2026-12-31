@@ -504,4 +504,139 @@ mod tests {
             [("s-before", false), ("s-new", true), ("s-new", false)]
         );
     }
+    #[test]
+    fn proxy_routes_override_familiar_and_unknown_claude_aliases() {
+        let f = Fixture::new("aliases");
+        let at = "2026-10-20T10:00:00Z";
+        let mut lines = vec![];
+        for (i, alias) in ["claude-front", "review"].into_iter().enumerate() {
+            let id = format!("msg_{i}");
+            lines.push(line(at, "private-session", &id, "req_p").replace("claude-opus-4-5", alias));
+            let mut r = request(at, &id, "proxy-login");
+            r.provider = "codex".into();
+            r.model = "gpt-5".into();
+            let entry = requests::Entry {
+                request: r,
+                attribution: Some(requests::Attribution {
+                    alias: Some(alias.into()),
+                    ..Default::default()
+                }),
+            };
+            requests::append_entry(&f.store(), &entry).unwrap();
+            requests::append_entry(&f.store(), &entry).unwrap();
+        }
+        lines.push(line(at, "unrelated", "unmatched", "req").replace("claude-opus-4-5", "unknown"));
+        f.transcript(&lines);
+        let events = f.read();
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert_eq!(event.provider, "codex");
+            assert_eq!(event.model, "gpt-5");
+            assert_eq!(event.login, Some(account_digest("proxy-login")));
+            assert_eq!(event.session.as_deref(), Some("private-session"));
+            assert_eq!(event.attribution.origin.application, "Claude Code");
+            assert_eq!(event.attribution.receipts.len(), 1);
+        }
+        assert_eq!(events.iter().filter(|e| e.starts_session).count(), 1);
+        let report = crate::cost::build_report(&events, &Default::default(), events[0].date);
+        let cost = &report.costs["codex"];
+        assert_eq!(cost.monthly_tokens, 30);
+        assert_eq!(cost.monthly_applications.len(), 2);
+        assert_eq!(
+            cost.monthly_applications[1].alias.as_deref(),
+            Some("review")
+        );
+        assert_eq!(cost.monthly_applications[1].usd, None);
+    }
+
+    #[test]
+    fn a_codex_rollout_needs_one_matching_session_usage_and_time() {
+        let f = Fixture::new("codex");
+        let at = "2026-10-20T10:00:00Z";
+        let dir = f.dir.join("codex");
+        std::fs::create_dir(&dir).unwrap();
+        let log = [
+            serde_json::json!({"type":"session_meta","payload":{"id":"session-a","model_provider":"remuda"}}),
+            serde_json::json!({"type":"turn_context","payload":{"model":"review"}}),
+            serde_json::json!({"timestamp":at,"type":"event_msg","payload":{"type":"token_count","info":{
+                "total_token_usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150},
+                "last_token_usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150}}}}),
+        ];
+        std::fs::write(
+            dir.join("rollout-2026-10-20-a.jsonl"),
+            log.map(|v| v.to_string()).join("\n"),
+        )
+        .unwrap();
+        let roots = Roots {
+            codex: vec![dir],
+            remuda: Some(f.store()),
+            ..Default::default()
+        };
+        let mut entry = requests::Entry {
+            request: request(at, "response-a", "login"),
+            attribution: Some(requests::Attribution {
+                application: Some("T3 Code".into()),
+                alias: Some("review".into()),
+                session_digest: Some(requests::session_digest("session-a")),
+            }),
+        };
+        entry.request.format = "responses".into();
+        requests::append_entry(&f.store(), &entry).unwrap();
+        let events = read_checked(&roots, day("2026-10-01")).events;
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.session.as_deref(), Some("session-a"));
+        assert_eq!(event.provider, "claude");
+        assert_eq!(event.attribution.origin.application, "T3 Code");
+        assert_eq!(event.tokens.total(), 150);
+        let mut original = event.clone();
+        original.attribution = Attribution::client("Codex");
+        let receipt = &event.attribution.receipts[0];
+        assert_eq!(
+            matches(&[original.clone(), original.clone()], &[receipt]).len(),
+            0
+        );
+        assert_eq!(
+            matches(std::slice::from_ref(&original), &[receipt, receipt]).len(),
+            0
+        );
+        let mut other = original.clone();
+        other.session = Some("session-b".into());
+        assert!(matches(&[other], &[receipt]).is_empty());
+        original.at += chrono::Duration::minutes(1);
+        assert!(matches(&[original], &[receipt]).is_empty());
+    }
+
+    #[test]
+    fn one_alias_can_spend_two_providers_without_leaking_keys() {
+        let f = Fixture::new("fallback");
+        for (provider, model) in [("codex", "gpt-5"), ("claude", "claude-opus-4-5")] {
+            let mut r = request("2026-10-20T10:00:00Z", model, provider);
+            r.provider = provider.into();
+            r.model = model.into();
+            r.key = Some("private-key".into());
+            requests::append_entry(
+                &f.store(),
+                &requests::Entry {
+                    request: r,
+                    attribution: Some(requests::Attribution {
+                        alias: Some("ocr".into()),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .unwrap();
+        }
+        let events = f.read();
+        assert_eq!(events.len(), 2);
+        for e in events {
+            assert_eq!(e.attribution.origin.application, "ocr");
+            assert_eq!(e.login, Some(account_digest(e.provider)));
+            assert!(
+                !serde_json::to_string(&e.attribution)
+                    .unwrap()
+                    .contains("private-key")
+            );
+        }
+    }
 }

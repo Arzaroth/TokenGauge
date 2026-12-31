@@ -888,7 +888,7 @@ impl FleetStore {
                     receipts.sort_unstable();
                     Bucket {
                         attribution: crate::cost::remuda::Attribution {
-                            transcript_provider: None,
+                            transcript: None,
                             origin,
                             receipts,
                         },
@@ -1650,7 +1650,7 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         tokens: bucket.tokens,
         key: None,
         attribution: crate::cost::remuda::Attribution {
-            transcript_provider: None,
+            transcript: None,
             origin: bucket.attribution.origin.clone(),
             receipts: vec![],
         },
@@ -1687,29 +1687,84 @@ fn read_floors<'a>(
     floors
 }
 
+fn subtract_usage(total: TokenCounts, part: TokenCounts) -> Option<TokenCounts> {
+    Some(TokenCounts {
+        input: total.input.checked_sub(part.input)?,
+        output: total.output.checked_sub(part.output)?,
+        cache_read: total.cache_read.checked_sub(part.cache_read)?,
+        cache_write_5m: total.cache_write_5m.checked_sub(part.cache_write_5m)?,
+        cache_write_1h: total.cache_write_1h.checked_sub(part.cache_write_1h)?,
+    })
+}
+
+fn retire_transcript(
+    slice: &mut DeviceSlice,
+    event: &UsageEvent,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+) {
+    let Some(key) = event.key else { return };
+    let Some(keys) = slice
+        .counted
+        .get_mut(old.provider)
+        .and_then(|hours| hours.get_mut(&hour))
+    else {
+        return;
+    };
+    if !keys.contains(key) {
+        return;
+    }
+    let mut candidates = slice.buckets.iter().enumerate().filter_map(|(index, b)| {
+        if b.input_key() != old.provider
+            || b.hour != hour
+            || b.model != old.model
+            || b.source != Source::Cli
+            || b.granularity != Granularity::Hour
+        {
+            return None;
+        }
+        Some((index, subtract_usage(b.tokens, old.tokens)?))
+    });
+    let Some((index, remaining)) = candidates.next() else {
+        return;
+    };
+    if candidates.next().is_some() {
+        return;
+    }
+    if let Some((_, _, session)) = print_key(event) {
+        let Some(prints) = slice
+            .session_prints
+            .get_mut(old.provider)
+            .and_then(|hours| hours.get_mut(&hour))
+        else {
+            return;
+        };
+        let Some(print) = prints.get(session) else {
+            return;
+        };
+        if print.calls == 1 && print.digest != super::contribution::fold_key(key) {
+            return;
+        }
+        prints.remove_call(session, key);
+    }
+    keys.0.remove(&KeySet::fold(key));
+    if remaining.total() == 0 {
+        slice.buckets.remove(index);
+    } else {
+        let bucket = &mut slice.buckets[index];
+        bucket.tokens = remaining;
+        bucket.sessions = bucket
+            .sessions
+            .saturating_sub(u64::from(event.starts_session));
+    }
+}
+
 /// Replace a slice's buckets with a read's, provider by provider, from
 /// [`read_floors`]. A floor inside a rolled-up day moves to the next one: that
 /// day was built while its transcripts were all there, and re-read hours
 /// landed beside it would count the rest of it twice.
 fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
     let mut floors = read_floors(floor, events);
-    for event in events {
-        let hour = Hour::containing(event.at);
-        if let Some(previous) = event.attribution.transcript_provider
-            && let Some(key) = event.key
-            && hour >= floor
-            && slice
-                .counted
-                .get(previous)
-                .and_then(|hours| hours.get(&hour))
-                .is_some_and(|keys| keys.contains(key))
-        {
-            floors
-                .entry(previous)
-                .and_modify(|first| *first = (*first).min(hour))
-                .or_insert(hour);
-        }
-    }
     for (provider, first) in floors.iter_mut() {
         let date = first.utc_date();
         let rolled_up = slice.buckets.iter().any(|bucket| {
@@ -1726,6 +1781,20 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
             .get(bucket.input_key())
             .is_some_and(|first| bucket.hour >= *first)
     };
+
+    for event in events {
+        if let Some(old) = &event.attribution.transcript {
+            let hour = Hour::containing(event.at);
+            if hour >= floor
+                && floors
+                    .get(event.input_key())
+                    .is_some_and(|first| hour >= *first)
+                && floors.get(old.provider).is_none_or(|first| hour < *first)
+            {
+                retire_transcript(slice, event, old, hour);
+            }
+        }
+    }
 
     let retained_codex: BTreeSet<_> = slice
         .buckets
@@ -3945,7 +4014,11 @@ mod tests {
         let alias = event("claude", "claude-front", at, 42, Some(2));
         read_on(&mut store, "client", from, &[earlier, alias]);
         let mut resolved = event("codex", "gpt-5", at, 42, Some(2));
-        resolved.attribution.transcript_provider = Some("claude");
+        resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
+            provider: "claude",
+            model: "claude-front".into(),
+            tokens: resolved.tokens,
+        }));
         read_on(&mut store, "client", from, &[resolved]);
         assert_eq!(tokens_for(&store, "client"), 47);
         assert!(

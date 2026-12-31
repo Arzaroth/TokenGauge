@@ -283,6 +283,17 @@ impl PrintSet {
         self.0.entry(session).or_default().add(key);
     }
 
+    pub(super) fn remove_call(&mut self, session: u32, key: u64) {
+        if let Some(print) = self.0.get_mut(&session) {
+            if print.calls <= 1 {
+                self.0.remove(&session);
+            } else {
+                print.calls -= 1;
+                print.digest ^= fold_key(key);
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -404,7 +415,7 @@ pub fn bucketize<'a>(events: impl IntoIterator<Item = &'a UsageEvent>) -> Vec<Bu
             receipts.sort_unstable();
             Bucket {
                 attribution: crate::cost::remuda::Attribution {
-                    transcript_provider: None,
+                    transcript: None,
                     origin: key.origin,
                     receipts,
                 },

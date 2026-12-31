@@ -562,7 +562,7 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
     TranscriptRead {
         ccusage_overlap: events
             .iter()
-            .filter_map(|e| e.attribution.transcript_provider)
+            .filter_map(|e| e.attribution.transcript.as_ref().map(|t| t.provider))
             .collect(),
         events,
         since,

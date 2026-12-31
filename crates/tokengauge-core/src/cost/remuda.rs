@@ -31,12 +31,19 @@ pub struct Origin {
     pub alias: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transcript {
+    pub provider: &'static str,
+    pub model: String,
+    pub tokens: super::TokenCounts,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Attribution {
     #[serde(flatten)]
     pub origin: Origin,
     #[serde(skip)]
-    pub transcript_provider: Option<&'static str>,
+    pub transcript: Option<Box<Transcript>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<Receipt>,
 }
@@ -207,7 +214,11 @@ pub fn merge_requests(
         if let Some(event) = pairs.get(&i).and_then(|&index| events.get_mut(index)) {
             if event.provider != provider {
                 if !event.provider.is_empty() {
-                    event.attribution.transcript_provider = Some(event.provider);
+                    event.attribution.transcript = Some(Box::new(Transcript {
+                        provider: event.provider,
+                        model: std::mem::take(&mut event.model),
+                        tokens: event.tokens,
+                    }));
                 }
                 event.login = None;
             }
@@ -249,7 +260,7 @@ pub fn merge_requests(
             key,
             attribution: Attribution {
                 origin: Origin { application, alias },
-                transcript_provider: None,
+                transcript: None,
                 receipts: if key.is_some() || receipt.usage.is_some() {
                     vec![receipt]
                 } else {

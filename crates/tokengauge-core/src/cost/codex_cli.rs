@@ -63,6 +63,7 @@ struct Record {
 #[derive(Debug, Deserialize)]
 struct Payload {
     model_provider: Option<String>,
+    originator: Option<String>,
     #[serde(default, rename = "type")]
     kind: String,
     /// `turn_context` and `session_meta` carry the model in flight.
@@ -432,6 +433,7 @@ pub(super) fn read_file(
     let mut subagent_start: Option<u64> = None;
     let mut login: Option<String> = None;
     let mut runtime = String::new();
+    let mut client = "Codex";
 
     while let Some(line) = buffer.read(&mut reader)? {
         let Ok(record) = serde_json::from_str::<Record>(line) else {
@@ -496,7 +498,7 @@ pub(super) fn read_file(
                 at,
                 tokens,
                 key: Some(key),
-                attribution: crate::cost::remuda::Attribution::client("Codex"),
+                attribution: crate::cost::remuda::Attribution::client(client),
                 openbot: false,
                 one_request: false,
                 service_tier: ServiceTier::Standard,
@@ -509,6 +511,13 @@ pub(super) fn read_file(
         };
 
         if record.kind == "session_meta" {
+            if let Some(originator) = &payload.originator {
+                client = match originator.to_ascii_lowercase().as_str() {
+                    "t3 code" | "t3code" | "t3-code" => "T3 Code",
+                    "codex_vscode" => "Codex VS Code",
+                    _ => "Codex",
+                };
+            }
             if let Some(provider) = &payload.model_provider {
                 runtime.clone_from(provider);
             }
@@ -632,7 +641,7 @@ pub(super) fn read_file(
             at: timestamp,
             tokens,
             key: Some(key),
-            attribution: crate::cost::remuda::Attribution::client("Codex"),
+            attribution: crate::cost::remuda::Attribution::client(client),
             openbot: false,
             one_request,
             service_tier: tier,

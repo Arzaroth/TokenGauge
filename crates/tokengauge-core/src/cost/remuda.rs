@@ -95,6 +95,9 @@ impl Receipt {
 }
 
 pub(crate) fn matches(events: &[UsageEvent], receipts: &[&Receipt]) -> HashMap<usize, usize> {
+    if receipts.is_empty() {
+        return HashMap::new();
+    }
     let mut ids = HashMap::new();
     let mut usage: HashMap<u64, Vec<usize>> = HashMap::new();
     for (i, r) in receipts.iter().enumerate() {
@@ -205,7 +208,9 @@ pub fn merge_requests(
             if login.is_some() {
                 event.login = login;
             }
-            if let Some(label) = application {
+            if let Some(label) = application
+                && (label != "Codex" || event.attribution.origin.application == "Codex")
+            {
                 event.attribution.origin.application = label;
             }
             event.attribution.origin.alias = alias;

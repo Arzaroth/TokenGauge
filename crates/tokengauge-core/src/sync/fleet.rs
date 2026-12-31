@@ -3999,11 +3999,24 @@ mod tests {
         assert_eq!(report_total(&client, "client", from, &read, &kept), 84);
         assert_eq!(tokens_for(&client, "client"), 42);
         assert_eq!(tokens_for(&client, "server"), 42);
-        client.compact(at.start() + chrono::Duration::days(50), 35);
+        let later = at.start() + chrono::Duration::days(50);
+        client.compact(later, 35);
         let bucket = &client.devices["server"].buckets[0];
         assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
         assert_eq!(bucket.attribution.origin.application, "OCR");
         assert_eq!(bucket.attribution.receipts.len(), 1);
+        let mut client: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&client).unwrap()).unwrap();
+        let mut history = vec![event("claude", "opus", from, 7, Some(13))];
+        history.extend(read);
+        let excluded = client.left_out("client", &history, later);
+        client.backfill_local_leaving(&device("client"), from, &history, &excluded, later);
+        assert_eq!(
+            tokens_for(&client, "client") + tokens_for(&client, "server"),
+            91
+        );
+        client.devices.remove("server");
+        assert_eq!(client.left_out("client", &history, later).count(), 0);
     }
     #[test]
     fn resolving_an_alias_replaces_its_old_provider_without_erasing_earlier_usage() {
@@ -4027,5 +4040,67 @@ mod tests {
                 .iter()
                 .all(|b| b.model != "claude-front")
         );
+    }
+
+    #[test]
+    fn receipt_exclusions_precede_moved_session_comparison() {
+        use crate::cost::remuda::{Attribution, Receipt};
+        let from = hour("2026-08-01T00");
+        let mut store = FleetStore::new();
+        let mut proxy = event("codex", "gpt-5", from, 42, Some(99));
+        proxy.source = Source::Proxy;
+        proxy.attribution.receipts.push(Receipt {
+            id: Some(99),
+            usage: None,
+            start: 0,
+            end: 1,
+        });
+        read_on(&mut store, "server", from, &[proxy]);
+        let mut a = in_session(event("claude", "alias", from, 42, Some(99)), "mixed");
+        a.attribution = Attribution::client("Claude Code");
+        let mut b = a.clone();
+        b.key = Some(100);
+        for (client, key) in [("first", 1), ("second", 2)] {
+            let other = event("claude", "own", from, key, Some(key));
+            read_on(&mut store, client, from, &[a.clone(), b.clone(), other]);
+        }
+        assert_eq!(tokens_for(&store, "first"), 43);
+        assert_eq!(tokens_for(&store, "second"), 2);
+    }
+
+    #[test]
+    fn reattribution_preserves_unread_calls_in_the_same_and_later_hours() {
+        let from = hour("2026-08-03T10");
+        let later = hour("2026-08-03T11");
+        let mut store = FleetStore::new();
+        let mut alias = in_session(event("claude", "claude-front", from, 42, Some(2)), "s");
+        alias.starts_session = true;
+        let other = in_session(event("claude", "claude-front", from, 7, Some(3)), "s");
+        let archived = event("claude", "opus", later, 9, Some(4));
+        read_on(
+            &mut store,
+            "client",
+            from,
+            &[alias.clone(), other.clone(), archived],
+        );
+        let mut resolved = alias;
+        resolved.provider = "codex";
+        resolved.model = "gpt-5".into();
+        resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
+            provider: "claude",
+            model: "claude-front".into(),
+            tokens: resolved.tokens,
+        }));
+        for _ in 0..2 {
+            read_on(&mut store, "client", from, std::slice::from_ref(&resolved));
+            let slice = &store.devices["client"];
+            assert_eq!(tokens_for(&store, "client"), 58);
+            assert!(slice.counted["claude"][&later].contains(4));
+            assert!(slice.counted["claude"][&from].contains(3));
+            assert!(!slice.counted["claude"][&from].contains(2));
+            assert_eq!(slice.buckets.iter().map(|b| b.sessions).sum::<u64>(), 1);
+            let (g, p) = session_prints([&other]).into_iter().next().unwrap();
+            assert_eq!(slice.print(g.0, g.1, g.2), Some(p));
+        }
     }
 }

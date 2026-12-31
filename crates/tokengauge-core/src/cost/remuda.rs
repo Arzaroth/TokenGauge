@@ -593,7 +593,7 @@ mod tests {
         let dir = f.dir.join("codex");
         std::fs::create_dir(&dir).unwrap();
         let log = [
-            serde_json::json!({"type":"session_meta","payload":{"id":"session-a","model_provider":"remuda","originator":"T3 Code"}}),
+            serde_json::json!({"type":"session_meta","payload":{"id":"session-a","model_provider":"remuda","originator":"T3 Code","creator_user_id":"creator","creator_account_id":"codex-seat"}}),
             serde_json::json!({"type":"turn_context","payload":{"model":"review"}}),
             serde_json::json!({"timestamp":at,"type":"event_msg","payload":{"type":"token_count","info":{
                 "total_token_usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150},
@@ -618,11 +618,18 @@ mod tests {
             }),
         };
         entry.request.format = "responses".into();
+        entry.request.account_id = None;
+        ledger::append(
+            &f.store(),
+            &live("2026-10-01T00:00:00Z", Some("claude-seat")),
+        )
+        .unwrap();
         requests::append_entry(&f.store(), &entry).unwrap();
         let events = read_checked(&roots, day("2026-10-01")).events;
         assert_eq!(events.len(), 1);
         let event = &events[0];
         assert_eq!(event.session.as_deref(), Some("session-a"));
+        assert_eq!(event.login, Some(account_digest("claude-seat")));
         assert_eq!(event.provider, "claude");
         assert_eq!(event.attribution.origin.application, "T3 Code");
         assert_eq!(event.tokens.total(), 150);
@@ -674,6 +681,64 @@ mod tests {
                     .unwrap()
                     .contains("private-key")
             );
+        }
+    }
+
+    #[test]
+    fn exact_ids_retain_proxy_login_without_proxy_tokens() {
+        let f = Fixture::new("zero-proxy");
+        let at = "2026-10-20T10:00:00Z";
+        f.transcript(&[line(at, "s", "msg", "req_p")]);
+        let mut r = request(at, "msg", "proxy");
+        r.tokens = TokenCounts::default();
+        requests::append(&f.store(), &r).unwrap();
+        ledger::append(&f.store(), &live("2026-10-01T00:00:00Z", Some("other"))).unwrap();
+        let events = f.read();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].tokens.total(), 15);
+        assert_eq!(events[0].login, Some(account_digest("proxy")));
+    }
+
+    #[test]
+    fn an_empty_alias_transcript_uses_the_proxy_tokens() {
+        let f = Fixture::new("zero-transcript");
+        let at = "2026-10-20T10:00:00Z";
+        let mut row: serde_json::Value =
+            serde_json::from_str(&line(at, "s", "msg", "req_p")).unwrap();
+        row["message"]["model"] = serde_json::json!("review");
+        row["message"]["usage"] = serde_json::json!({});
+        f.transcript(&[row.to_string()]);
+        requests::append(&f.store(), &request(at, "msg", "proxy")).unwrap();
+        let events = f.read();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].tokens.total(), 150);
+        assert!(events[0].starts_session);
+    }
+
+    #[test]
+    fn unknown_duplicate_cannot_hide_a_mapped_message() {
+        let f = Fixture::new("unresolved");
+        let mapped = line("2026-10-20T10:00:00Z", "s", "msg", "req_p");
+        let mut other: serde_json::Value = serde_json::from_str(&mapped).unwrap();
+        other["message"]["model"] = serde_json::json!("unmapped");
+        other["message"]["usage"]["output_tokens"] = serde_json::json!(20);
+        for lines in [
+            [mapped.clone(), other.to_string()],
+            [other.to_string(), mapped],
+        ] {
+            f.transcript(&lines);
+            for remuda in [None, Some(f.store())] {
+                let read = read_checked(
+                    &Roots {
+                        claude: vec![f.dir.join("claude")],
+                        remuda,
+                        ..Roots::default()
+                    },
+                    day("2026-10-01"),
+                );
+                assert_eq!(read.events.len(), 1);
+                assert_eq!(read.events[0].tokens.total(), 15);
+            }
         }
     }
 }

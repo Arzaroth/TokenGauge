@@ -133,7 +133,9 @@ hourly bucket. A stream that grows from 15 to 60 tokens therefore contributes
 See [stream reattribution tests](../../crates/tokengauge-core/src/sync/fleet.rs).
 A partial read keeps the stored route until a complete read can replace it.
 After journal rotation, a [surviving receipt](sync.md) still identifies the
-same call in a Claude transcript or a Codex rollout.
+same call in a Claude transcript or a Codex rollout. If the Claude stream
+grows, an exact ID match and the previous indexed amount let the retained
+hourly bucket reflect the increase on the original route.
 A mapped Claude message wins over an unresolved duplicate. Exact IDs
 let an empty proxy record supply a login or an empty transcript recover
 the proxy counts. Otherwise the transcript supplies counts and session

@@ -109,20 +109,30 @@ maintained on every fetch whether or not sync is on (the gate is in
   so `synthetic_events` counts the local buckets the read does not cover.
   After journal rotation, a local receipt can suppress a transcript only
   while its bucket survives replacement. If the read replaces the bucket,
-  the transcript counts again. See `journal_rotation_counts_only_retained_proxy_calls`
+  the transcript counts again. For a growing Claude stream, `refresh_rotated`
+  updates the retained bucket only when one exact receipt and one indexed
+  contribution identify the call. It replaces that contribution and preserves
+  the route, login and other calls. Repeated or smaller counts have no effect.
+  See `journal_rotation_refreshes_only_the_growing_call_on_its_resolved_route`
+  and `rotation_requires_one_receipt_and_a_known_previous_amount`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - When Remuda identifies a route after an earlier read, `retire_transcript`
   uses the original bucket, five token counts, session digest and session
   start flag recorded for that call. The local `DeviceSlice.transcripts`
-  index covers keyed CLI calls eligible for matching. A complete read
-  rebuilds its covered hours. A partial read records only new calls.
+  index covers eligible keyed CLI calls and calls with matching receipt
+  IDs. A complete read rebuilds its covered hours. A partial read adds new
+  calls and can update an exact match on a retained route.
   The index stays off the wire and expires with the hourly buckets.
   Older stores without the index can identify a lone call from one
   provider-hour key, a matching single-call session print and one matching
   bucket. When the old call is present but its share of a bucket is
   ambiguous, the old total stands and the new route waits for a read
-  covering that provider-hour. See `ambiguous_legacy_stream_waits_for_a_covering_read`.
-  See `stream_reattribution_preserves_other_calls_in_the_bucket` and
+  covering that provider-hour. A partial read can index newer calls beside
+  unindexed old ones. Compare the indexed amounts with the bucket total
+  before treating an absent key as proof that the call was never stored.
+  See `a_partial_index_does_not_hide_an_older_call_in_the_same_hour`,
+  `ambiguous_legacy_stream_waits_for_a_covering_read`,
+  `stream_reattribution_preserves_other_calls_in_the_bucket` and
   `stream_reattribution_index_is_local_and_expires_with_hourly_buckets`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - Codex transcripts and OpenBot exports have independent replacement

@@ -130,6 +130,8 @@ maintained on every fetch whether or not sync is on (the gate is in
   covering that provider-hour. A partial read can index newer calls beside
   unindexed old ones. Compare the indexed amounts with the bucket total
   before treating an absent key as proof that the call was never stored.
+  When the last tokens move, the bucket stays in usage exports if it still
+  holds session starts. See `reattribution_preserves_a_zero_token_session_in_the_usage_export`.
   See `a_partial_index_does_not_hide_an_older_call_in_the_same_hour`,
   `ambiguous_legacy_stream_waits_for_a_covering_read`,
   `stream_reattribution_preserves_other_calls_in_the_bucket` and
@@ -428,6 +430,14 @@ on the old entry would delete days that exist nowhere else. `--sync-adopt
    The local `covers_from` takes the earlier of the two, and the slice records
    the id and the instant in `adopted`. Granularity is kept; `compact` and
    `prune` are idempotent over the result.
+   A peer contribution carries session prints but omits the local call
+   indexes. If a restored transcript changes provider, a matching single-call
+   print for the original provider, hour and session identifies the call.
+   While the original bucket remains and the amount cannot be isolated,
+   the route change waits for a read covering that history. This also applies
+   after daily compaction. See `restored_route_counts_once_after_adopting_a_published_transcript`
+   and `adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill`
+   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 3. **Publish wide**: the local contribution with `STORE_RETENTION_DAYS` rather
    than `retention_days`, day buckets included, so peers receive the history and
    not only this machine. A failed publish deletes nothing.

@@ -4280,7 +4280,6 @@ mod tests {
             routed.attribution.transcript = Some(Box::new(Transcript {
                 provider: bare.provider,
                 model: bare.model.clone(),
-                tokens: bare.tokens,
             }));
         }
         routed.provider = provider;
@@ -4387,7 +4386,6 @@ mod tests {
         resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
             provider: "claude",
             model: "claude-front".into(),
-            tokens: resolved.tokens,
         }));
         read_on(&mut store, "client", from, &[resolved]);
         assert_eq!(tokens_for(&store, "client"), 47);
@@ -4446,7 +4444,6 @@ mod tests {
         resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
             provider: "claude",
             model: "claude-front".into(),
-            tokens: resolved.tokens,
         }));
         for _ in 0..2 {
             read_on(&mut store, "client", from, std::slice::from_ref(&resolved));

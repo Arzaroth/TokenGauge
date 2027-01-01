@@ -35,7 +35,6 @@ pub struct Origin {
 pub struct Transcript {
     pub provider: &'static str,
     pub model: String,
-    pub tokens: super::TokenCounts,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -217,7 +216,6 @@ pub fn merge_requests(
                     event.attribution.transcript = Some(Box::new(Transcript {
                         provider: event.provider,
                         model: std::mem::take(&mut event.model),
-                        tokens: event.tokens,
                     }));
                 }
                 event.login = None;

@@ -4469,6 +4469,115 @@ mod tests {
     }
 
     #[test]
+    fn journal_rotation_refreshes_only_the_growing_call_on_its_resolved_route() {
+        let at = hour("2026-08-03T10");
+        for partial in [false, true] {
+            let (mut bare, mut routed) = routed_call(at, "codex");
+            routed.tokens.output = 5;
+            routed.login = Some("seat".into());
+            routed.attribution.origin.application = "OCR".into();
+            routed.attribution.origin.alias = Some("review".into());
+            let mut other = routed.clone();
+            other.key = Some(100);
+            other.attribution.receipts[0].id = other.key;
+            other.tokens.output = 100;
+            let mut store = FleetStore::new();
+            read_on(&mut store, "client", at, &[routed, other]);
+            for (output, expected) in [(50, 160), (50, 160), (65, 175), (2, 175)] {
+                store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+                bare.tokens.input = 10;
+                bare.tokens.output = output;
+                let read = std::slice::from_ref(&bare);
+                if partial {
+                    store.merge_local(&device("client"), at, read, 3);
+                } else {
+                    let kept = read_on(&mut store, "client", at, read);
+                    assert!(kept.is_empty());
+                    assert_eq!(report_total(&store, "client", at, read, &kept), expected);
+                }
+                let buckets = &store.devices["client"].buckets;
+                assert_eq!(buckets.len(), 1);
+                let bucket = &buckets[0];
+                assert_eq!(bucket.tokens.total(), expected);
+                assert_eq!(bucket.tokens.input, 10);
+                assert_eq!(bucket.provider, "codex");
+                assert_eq!(bucket.login.as_deref(), Some("seat"));
+                assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
+                assert_eq!(bucket.attribution.receipts.len(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn a_partial_index_does_not_hide_an_older_call_in_the_same_hour() {
+        let at = hour("2026-08-03T10");
+        let (mut original, routed) = routed_call(at, "codex");
+        original.tokens.output = 5;
+        let mut other = original.clone();
+        other.key = Some(100);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[original]);
+        store.devices.get_mut("client").unwrap().transcripts.clear();
+        store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        store.merge_local(&device("client"), at, std::slice::from_ref(&other), 3);
+        assert!(
+            store.devices["client"]
+                .recorded_call("claude", at, 100)
+                .is_some()
+        );
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, read);
+            assert_eq!(tokens_for(&store, "client"), 105);
+            assert_eq!(report_total(&store, "client", at, read, &kept), 105);
+        }
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "client", at, &covered);
+        assert_eq!(report_total(&store, "client", at, &covered, &kept), 142);
+    }
+
+    #[test]
+    fn rotation_requires_one_receipt_and_a_known_previous_amount() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 60;
+        for duplicate in [false, true] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "client", at, std::slice::from_ref(&routed));
+            let slice = store.devices.get_mut("client").unwrap();
+            if duplicate {
+                let receipts = &mut slice.buckets[0].attribution.receipts;
+                receipts.push(receipts[0].clone());
+            } else {
+                slice.transcripts.clear();
+            }
+            read_on(&mut store, "client", at, std::slice::from_ref(&bare));
+            assert_eq!(tokens_for(&store, "client"), 42);
+        }
+    }
+
+    #[test]
+    fn a_key_previously_excluded_for_a_peer_does_not_block_a_new_route() {
+        let at = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(at, "codex");
+        let mut other = bare.clone();
+        other.key = Some(100);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        let excluded = LeftOut {
+            calls: vec![true, false],
+            ..Default::default()
+        };
+        store.upsert_local_leaving(&device("client"), at, &[bare, other], &excluded, 1);
+        assert!(store.devices["client"].counted["claude"][&at].contains(99));
+        let read = [routed];
+        let kept = read_on(&mut store, "client", at, &read);
+        assert_eq!(tokens_for(&store, "client"), 142);
+        assert_eq!(report_total(&store, "client", at, &read, &kept), 142);
+    }
+
+    #[test]
     fn journal_rotation_counts_only_retained_proxy_calls() {
         let from = hour("2026-08-03T10");
         let (bare, routed) = routed_call(from, "codex");

@@ -4423,6 +4423,138 @@ mod tests {
         assert_eq!(tokens_for(&store, "second"), 2);
     }
 
+    fn check_stream_reattribution(neighbor: Option<u64>, partial: bool) {
+        let at = hour("2026-08-03T10");
+        let (mut initial, mut routed) = routed_call(at, "codex");
+        initial.tokens.input = 10;
+        initial.tokens.output = 5;
+        initial.starts_session = true;
+        routed.tokens.input = 10;
+        routed.tokens.output = 50;
+        let mut first = vec![initial.clone()];
+        if let Some(output) = neighbor {
+            let mut other = initial.clone();
+            other.key = Some(100);
+            other.starts_session = false;
+            other.tokens.output = output;
+            first.push(other);
+        }
+        let mut store = FleetStore::new();
+        if partial {
+            store.merge_local(&device("client"), at, &first, 1);
+        } else {
+            read_on(&mut store, "client", at, &first);
+        }
+        let mut store: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        let read = [routed];
+        if partial {
+            store.merge_local(&device("client"), at, &read, 2);
+            assert_eq!(
+                tokens_for(&store, "client"),
+                first.iter().map(|e| e.tokens.total()).sum::<u64>()
+            );
+        }
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, &read);
+            let expected = 60 + neighbor.map_or(0, |n| n + 10);
+            assert_eq!(tokens_for(&store, "client"), expected);
+            assert_eq!(report_total(&store, "client", at, &read, &kept), expected);
+            let saved = store.held_events("client", &["claude"]);
+            assert_eq!(saved.len(), first.len() - 1);
+            if let Some(other) = first.get(1) {
+                assert_eq!(saved[0].tokens, other.tokens);
+                assert_eq!(
+                    store.devices["client"]
+                        .buckets
+                        .iter()
+                        .map(|b| b.sessions)
+                        .sum::<u64>(),
+                    0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stream_reattribution_retires_the_previous_amount() {
+        check_stream_reattribution(None, false);
+    }
+
+    #[test]
+    fn stream_reattribution_preserves_other_calls_in_the_bucket() {
+        check_stream_reattribution(Some(80), false);
+    }
+
+    #[test]
+    fn stream_reattribution_after_an_initial_partial_read() {
+        check_stream_reattribution(Some(25), true);
+    }
+
+    #[test]
+    fn stream_reattribution_uses_the_stored_login_and_last_complete_read() {
+        let at = hour("2026-08-03T10");
+        let (mut original, mut routed) = routed_call(at, "codex");
+        original.login = Some("old".into());
+        let mut unrelated = original.clone();
+        unrelated.login = Some("other".into());
+        unrelated.key = Some(3);
+        unrelated.tokens.output = 80;
+        let mut store = FleetStore::new();
+        for output in [5, 15] {
+            original.tokens.output = output;
+            read_on(
+                &mut store,
+                "client",
+                at,
+                &[original.clone(), unrelated.clone()],
+            );
+        }
+        routed.tokens.output = 50;
+        read_on(&mut store, "client", at, &[routed]);
+        let saved = store.held_events("client", &["claude"]);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].login, unrelated.login);
+        assert_eq!(saved[0].tokens, unrelated.tokens);
+        assert_eq!(tokens_for(&store, "client"), 130);
+    }
+
+    #[test]
+    fn stream_reattribution_index_is_local_and_expires_with_hourly_buckets() {
+        let at = hour("2026-08-03T10");
+        let (bare, _) = routed_call(at, "codex");
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare]);
+        assert_eq!(store.devices["client"].transcripts[&at].len(), 1);
+        let wire = store
+            .contribution("client", at.start(), &["claude".into()], 35)
+            .unwrap();
+        let json = serde_json::to_string(&wire).unwrap();
+        assert!(!json.contains("transcripts"));
+        assert!(!json.contains("shared"));
+        store.compact(at.start() + chrono::Duration::days(40), 35);
+        assert!(store.devices["client"].transcripts.is_empty());
+        assert_eq!(tokens_for(&store, "client"), 42);
+    }
+
+    #[test]
+    fn stream_reattribution_accepts_a_single_verified_legacy_call() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 5;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare]);
+        let mut json = serde_json::to_value(&store).unwrap();
+        json["devices"]["client"]
+            .as_object_mut()
+            .unwrap()
+            .remove("transcripts")
+            .unwrap();
+        let mut store: FleetStore = serde_json::from_value(json).unwrap();
+        read_on(&mut store, "client", at, &[routed]);
+        assert_eq!(tokens_for(&store, "client"), 42);
+    }
+
     #[test]
     fn reattribution_preserves_unread_calls_in_the_same_and_later_hours() {
         let from = hour("2026-08-03T10");

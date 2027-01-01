@@ -253,7 +253,7 @@ impl DeviceSlice {
         self.session_prints.get(provider)?.get(&hour)?.get(session)
     }
 
-    fn has_transcript_key(
+    fn may_hold_transcript_key(
         &self,
         provider: &str,
         hour: Hour,
@@ -299,7 +299,7 @@ impl DeviceSlice {
                 && (self
                     .recorded_call(old.provider, Hour::containing(event.at), key)
                     .is_some()
-                    || self.has_transcript_key(
+                    || self.may_hold_transcript_key(
                         old.provider,
                         Hour::containing(event.at),
                         key,
@@ -2040,7 +2040,7 @@ fn retirement(
         };
         (index, group.calls[call_index])
     } else {
-        if !slice.has_transcript_key(old.provider, hour, key, event.session.as_deref()) {
+        if !slice.may_hold_transcript_key(old.provider, hour, key, event.session.as_deref()) {
             return Retirement::Absent;
         }
         let groups = slice.transcripts.get(&hour);
@@ -4848,9 +4848,9 @@ mod tests {
         assert_eq!(tokens_for(&store, "client"), 42);
     }
 
-    fn adopted_transcript(at: Hour, original: UsageEvent) -> FleetStore {
+    fn adopted_transcript(at: Hour, originals: &[UsageEvent]) -> FleetStore {
         let mut old = FleetStore::new();
-        read_on(&mut old, "old", at, &[original]);
+        read_on(&mut old, "old", at, originals);
         let wire = old
             .contribution("old", at.start(), &["claude".into()], 35)
             .unwrap();
@@ -4867,7 +4867,7 @@ mod tests {
     fn restored_route_counts_once_after_adopting_a_published_transcript() {
         let at = hour("2026-08-03T10");
         let (original, routed) = routed_call(at, "codex");
-        let mut store = adopted_transcript(at, original.clone());
+        let mut store = adopted_transcript(at, std::slice::from_ref(&original));
         let read = std::slice::from_ref(&routed);
         for _ in 0..2 {
             let kept = read_on(&mut store, "new", at, read);
@@ -4887,7 +4887,7 @@ mod tests {
     fn adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill() {
         let at = hour("2026-08-03T10");
         let (original, routed) = routed_call(at, "codex");
-        let mut store = adopted_transcript(at, original);
+        let mut store = adopted_transcript(at, &[original]);
         let later = at.start() + chrono::Duration::days(50);
         store.compact(later, 35);
         assert_eq!(
@@ -4904,7 +4904,7 @@ mod tests {
     fn a_partial_read_does_not_duplicate_a_restored_route_after_adoption() {
         let at = hour("2026-08-03T10");
         let (original, routed) = routed_call(at, "codex");
-        let mut store = adopted_transcript(at, original);
+        let mut store = adopted_transcript(at, &[original]);
         store.merge_local(&device("new"), at, &[routed], 4);
         assert_eq!(tokens_for(&store, "new"), 42);
     }
@@ -4914,7 +4914,7 @@ mod tests {
         let at = hour("2026-08-03T10");
         let (mut original, routed) = routed_call(at, "codex");
         original.key = Some(100);
-        let mut store = adopted_transcript(at, original);
+        let mut store = adopted_transcript(at, &[original]);
         read_on(&mut store, "new", at, &[routed]);
         assert_eq!(tokens_for(&store, "new"), 84);
     }

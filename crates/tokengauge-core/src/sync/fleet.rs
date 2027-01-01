@@ -4602,6 +4602,29 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_legacy_stream_waits_for_a_covering_read() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 5;
+        let mut other = bare.clone();
+        other.key = Some(3);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare, other.clone()]);
+        store.devices.get_mut("client").unwrap().transcripts.clear();
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, read);
+            assert_eq!(tokens_for(&store, "client"), 105);
+            assert_eq!(report_total(&store, "client", at, read, &kept), 105);
+        }
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "client", at, &covered);
+        assert_eq!(tokens_for(&store, "client"), 142);
+        assert_eq!(report_total(&store, "client", at, &covered, &kept), 142);
+    }
+
+    #[test]
     fn stream_reattribution_accepts_a_single_verified_legacy_call() {
         let at = hour("2026-08-03T10");
         let (mut bare, routed) = routed_call(at, "codex");

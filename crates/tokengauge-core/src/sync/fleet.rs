@@ -2111,7 +2111,7 @@ fn retire_transcript(
     bucket.sessions = bucket
         .sessions
         .saturating_sub(u64::from(call.starts_session));
-    if remaining.total() == 0 {
+    if remaining.total() == 0 && bucket.sessions == 0 {
         slice.buckets.remove(index);
     }
     if let Some(session) = call.session

@@ -124,6 +124,8 @@ struct TranscriptBucket {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct CountedCall {
+    #[serde(rename = "r", default, skip_serializing_if = "std::ops::Not::not")]
+    routed: bool,
     #[serde(rename = "k")]
     key: u64,
     #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")]
@@ -137,17 +139,22 @@ struct CountedCall {
 impl DeviceSlice {
     fn record_transcript(&mut self, event: &UsageEvent, printed: bool) {
         let Some(key) = event.key else { return };
-        if event.source != Source::Cli
-            || event.openbot
-            || event.provider == "local"
-            || (event.session.is_none()
-                && event.provider != "claude"
-                && event.attribution.origin.application != "Claude Code")
-            || !event.attribution.receipts.is_empty()
+        let receipts = &event.attribution.receipts;
+        let routed = receipts.iter().any(|r| r.id == Some(key));
+        if event.openbot || event.provider == "local" {
+            return;
+        }
+        if !routed
+            && (event.source != Source::Cli
+                || !receipts.is_empty()
+                || (event.session.is_none()
+                    && event.provider != "claude"
+                    && event.attribution.origin.application != "Claude Code"))
         {
             return;
         }
         let call = CountedCall {
+            routed,
             key,
             session: if printed {
                 print_key(event).map(|(_, _, id)| id)
@@ -169,6 +176,60 @@ impl DeviceSlice {
         }
     }
 
+    fn refresh_rotated(&mut self, events: &[UsageEvent], floor: Hour) {
+        let mut receipts = HashMap::new();
+        for (index, bucket) in self.buckets.iter().enumerate() {
+            if bucket.granularity != Granularity::Hour {
+                continue;
+            }
+            for key in bucket.attribution.receipts.iter().filter_map(|r| r.id) {
+                receipts
+                    .entry(key)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(index));
+            }
+        }
+        if receipts.is_empty() {
+            return;
+        }
+        for event in events {
+            if event.source != Source::Cli
+                || event.openbot
+                || event.provider == "local"
+                || event.attribution.origin.application != "Claude Code"
+                || !event.attribution.receipts.is_empty()
+                || Hour::containing(event.at) < floor
+            {
+                continue;
+            }
+            let Some(key) = event.key else { continue };
+            let Some(&Some(index)) = receipts.get(&key) else {
+                continue;
+            };
+            let bucket = &mut self.buckets[index];
+            let Some(groups) = self.transcripts.get_mut(&bucket.hour) else {
+                continue;
+            };
+            let route = BucketKey::of(bucket);
+            let mut candidates = groups
+                .iter_mut()
+                .filter(|g| g.bucket == route)
+                .flat_map(|g| &mut g.calls)
+                .filter(|c| c.routed && c.key == key);
+            let Some(call) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some() || event.tokens.total() <= call.tokens.total() {
+                continue;
+            }
+            if let Some(mut updated) = subtract_usage(bucket.tokens, call.tokens) {
+                updated.add(&event.tokens);
+                bucket.tokens = updated;
+                call.tokens = event.tokens;
+            }
+        }
+    }
+
     fn recorded_call(&self, provider: &str, hour: Hour, key: u64) -> Option<(usize, usize)> {
         let mut matches = self
             .transcripts
@@ -181,7 +242,7 @@ impl DeviceSlice {
                     .calls
                     .iter()
                     .enumerate()
-                    .filter(move |(_, call)| call.key == key)
+                    .filter(move |(_, call)| !call.routed && call.key == key)
                     .map(move |(j, _)| (i, j))
             });
         let found = matches.next()?;
@@ -1353,6 +1414,7 @@ impl FleetStore {
         slice.device = device.clone();
         slice.updated_at_ms = now_ms;
         slice.covers_from = Some(slice.covers_from.map_or(from, |covers| covers.min(from)));
+        slice.refresh_rotated(events, from);
         let previous = slice.previous_routes(events);
         let mut deferred = BTreeSet::new();
         let held_days: BTreeSet<(NaiveDate, String, String)> = slice
@@ -1918,6 +1980,7 @@ fn sole_legacy_call(
     Some((
         index,
         CountedCall {
+            routed: false,
             key,
             session: Some(session),
             starts_session: bucket.sessions == 1,
@@ -2122,6 +2185,7 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         .map(|b| b.hour.utc_date())
         .collect();
     slice.buckets.retain(|bucket| !replaced(bucket));
+    slice.refresh_rotated(events, floor);
     slice.buckets.extend(
         bucketize(left_out.kept(events))
             .into_iter()

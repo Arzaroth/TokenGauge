@@ -431,11 +431,15 @@ on the old entry would delete days that exist nowhere else. `--sync-adopt
    the id and the instant in `adopted`. Granularity is kept; `compact` and
    `prune` are idempotent over the result.
    A peer contribution carries session prints but omits the local call
-   indexes. If a restored transcript changes provider, a matching single-call
-   print for the original provider, hour and session identifies the call.
-   While the original bucket remains and the amount cannot be isolated,
-   the route change waits for a read covering that history. This also applies
-   after daily compaction. See `restored_route_counts_once_after_adopting_a_published_transcript`
+   indexes. A single-call print identifies a restored call by its folded key.
+   A multi-call print for the same provider, hour and session cannot rule out
+   a duplicate. Both partial and whole reads defer the route change while
+   the matching original bucket has usage the local index cannot explain.
+   A new call in a fully indexed bucket can still be counted. A read covering
+   the original provider replaces the old usage and applies the new route.
+   This also applies after daily compaction. See
+   `restored_route_counts_once_after_adopting_a_published_transcript`,
+   `adopted_multi_call_routes_wait_for_a_covering_read`
    and `adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill`
    in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 3. **Publish wide**: the local contribution with `STORE_RETENTION_DAYS` rather

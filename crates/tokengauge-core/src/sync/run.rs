@@ -113,19 +113,25 @@ pub(crate) fn refresh_scoped(
         }
         Some(e) => {
             status.error.get_or_insert(e);
-            store.merge_local_leaving(
+            let deferred = store.merge_partial(
                 &device,
                 from,
                 local_events,
                 &left_out,
                 now.timestamp_millis(),
             );
-            match gap_scope {
+            let mut held = match gap_scope {
                 GapScope::All => store.local_providers(&device.id),
                 GapScope::Local => vec!["local"],
                 GapScope::OpenBot => vec![OPENBOT_INPUT],
                 GapScope::LocalAndOpenBot => vec!["local", OPENBOT_INPUT],
+            };
+            if !deferred.is_empty() && (config.sync.enabled || matches!(gap_scope, GapScope::All)) {
+                held.extend(deferred);
+                held.sort_unstable();
+                held.dedup();
             }
+            held
         }
     };
     if let Some(fleet) = &fleet
@@ -805,6 +811,7 @@ mod tests {
                 hour: Hour::containing(Utc::now()),
                 provider: "claude".into(),
                 model: "opus".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Hour,
                 login: None,

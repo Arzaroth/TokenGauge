@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The App tab shows monthly tokens and estimated cost by client. Its tooltips show which models served each proxy alias.
+- TokenGauge reconciles matching Remuda proxy calls with local and synced transcripts, including Codex sessions with a matching session digest and token counts.
+
 ### Changed
 
 - Provider logos now appear in Overview, Details, History and Settings on

@@ -31,7 +31,7 @@ else, so a leak has to be written on purpose rather than inherited.
 
 ## The unit is an hourly token bucket
 
-Key `(utc_hour, provider, model, login, source, background)`, value a `TokenCounts` (the
+Key `(utc_hour, provider, model, login, source, background, application, alias)`, value a `TokenCounts` (the
 five fields of `cost::TokenCounts`, which is `inferfolio::usage::TokenCounts`)
 and the sessions begun in it. The login (`l`, an account digest), the session
 count (`s`) and the source (`src`, `proxy` for spend only remuda's proxy saw)
@@ -39,6 +39,23 @@ are left out when empty, so a bucket without them, from before attribution or
 from an older peer, reads, writes and hashes as it always did, and an older
 peer that reads one with them keeps its tokens and drops the split
 ([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
+
+The optional `app` field includes application and selected alias.
+Buckets also carry proxy receipts with ID or session-usage digests and
+request start and end times. The reader excludes receipt matches before
+comparing session prints so a copied session and its published subset agree.
+A transcript call with a receipt, session and key has a separate session
+print. When two devices publish concurrently, the bare transcript yields
+to the receipt and cannot also displace the receipted call. Matching
+session prints still break ties by device ID. Proxy-only calls have no
+session print. Two copies of a proxy-only call can both count when their
+devices have different day fingerprints.
+See `concurrent_publications_keep_the_receipted_copy` in the replay tests below.
+Daily compaction keeps the receipts with their device's buckets for deep
+reads. Removing the peer also removes its evidence. Older peers and missing
+evidence can leave duplicates.
+See [bucket grouping](../../crates/tokengauge-core/src/sync/contribution.rs)
+and [mixed-session replay tests](../../crates/tokengauge-core/src/sync/fleet.rs).
 
 - **Hourly, in UTC, because the reader owns the calendar.** Each machine converts
   a bucket's hour into its own local day, so Paris and Montreal each see a
@@ -90,6 +107,36 @@ maintained on every fetch whether or not sync is on (the gate is in
   that lands inside a rolled-up day moves to the next day. A day no transcript
   mentions is unknown, not zero, and may hold rotated-away or adopted history,
   so `synthetic_events` counts the local buckets the read does not cover.
+  After journal rotation, a local receipt can suppress a transcript only
+  while its bucket survives replacement. If the read replaces the bucket,
+  the transcript counts again. For a growing Claude stream, `refresh_rotated`
+  updates the retained bucket only when one exact receipt and one indexed
+  contribution identify the call. It replaces that contribution and preserves
+  the route, login and other calls. Repeated or smaller counts have no effect.
+  See `journal_rotation_refreshes_only_the_growing_call_on_its_resolved_route`
+  and `rotation_requires_one_receipt_and_a_known_previous_amount`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
+- When Remuda identifies a route after an earlier read, `retire_transcript`
+  uses the original bucket, five token counts, session digest and session
+  start flag recorded for that call. The local `DeviceSlice.transcripts`
+  index covers eligible keyed CLI calls and calls with matching receipt
+  IDs. A complete read rebuilds its covered hours. A partial read adds new
+  calls and can update an exact match on a retained route.
+  The index stays off the wire and expires with the hourly buckets.
+  Older stores without the index can identify a lone call from one
+  provider-hour key, a matching single-call session print and one matching
+  bucket. When the old call is present but its share of a bucket is
+  ambiguous, the old total stands and the new route waits for a read
+  covering that provider-hour. A partial read can index newer calls beside
+  unindexed old ones. Compare the indexed amounts with the bucket total
+  before treating an absent key as proof that the call was never stored.
+  When the last tokens move, the bucket stays in usage exports if it still
+  holds session starts. See `reattribution_preserves_a_zero_token_session_in_the_usage_export`.
+  See `a_partial_index_does_not_hide_an_older_call_in_the_same_hour`,
+  `ambiguous_legacy_stream_waits_for_a_covering_read`,
+  `stream_reattribution_preserves_other_calls_in_the_bucket` and
+  `stream_reattribution_index_is_local_and_expires_with_hourly_buckets`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - Codex transcripts and OpenBot exports have independent replacement
   boundaries, keys and session prints. The optional `bg` flag survives
   publication, adoption and daily rollups. A read of just one input cannot replace the
@@ -137,8 +184,12 @@ maintained on every fetch whether or not sync is on (the gate is in
   [Refresh](../../crates/tokengauge-core/src/sync/run.rs) and
   [merge_usage](../../crates/tokengauge-core/src/fetch.rs) apply the same
   input filter. Gaps confined to Local or OpenBot hold just those inputs,
-  even when both fail together. Other transcript gaps hold all recorded
-  providers. See `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
+  even when both fail together, with one exception. A provider change
+  identified by a stored receipt or the original transcript key waits
+  for a complete read. With sync on, the report uses stored usage for
+  both providers during that interval. Other transcript gaps hold all
+  recorded providers and any deferred destination. See
+  `partial_reads_keep_one_copy_across_proxy_provider_changes` and `concurrent_local_and_openbot_gaps_leave_ordinary_calls_live`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs). The sync
   status carries the error. `sync::backfill` merges a deep read with gaps the
   same way and leaves its marker off, deferring the next attempt an hour
@@ -379,6 +430,18 @@ on the old entry would delete days that exist nowhere else. `--sync-adopt
    The local `covers_from` takes the earlier of the two, and the slice records
    the id and the instant in `adopted`. Granularity is kept; `compact` and
    `prune` are idempotent over the result.
+   A peer contribution carries session prints but omits the local call
+   indexes. A single-call print identifies a restored call by its folded key.
+   A multi-call print for the same provider, hour and session cannot rule out
+   a duplicate. Both partial and whole reads defer the route change while
+   the matching original bucket has usage the local index cannot explain.
+   A new call in a fully indexed bucket can still be counted. A read covering
+   the original provider replaces the old usage and applies the new route.
+   This also applies after daily compaction. See
+   `restored_route_counts_once_after_adopting_a_published_transcript`,
+   `adopted_multi_call_routes_wait_for_a_covering_read`
+   and `adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill`
+   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 3. **Publish wide**: the local contribution with `STORE_RETENTION_DAYS` rather
    than `retention_days`, day buckets included, so peers receive the history and
    not only this machine. A failed publish deletes nothing.

@@ -55,6 +55,7 @@ pub use inferfolio::usage::export::Source;
 /// One billed call.
 #[derive(Debug, Clone)]
 pub struct UsageEvent {
+    pub attribution: remuda::Attribution,
     pub provider: &'static str,
     pub model: String,
     /// Local calendar day, which is what "today" means in the panel.
@@ -540,9 +541,10 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
         &mut gaps,
     ));
     if let Some(store) = &roots.remuda {
-        remuda::merge_requests(store, since, &mut events, &claude_seen, &mut gaps);
+        remuda::merge_requests(store, since, &mut events, &mut gaps);
         remuda::attribute(store, &mut events, &mut gaps);
     }
+    events.retain(|e| !e.provider.is_empty());
     let mut gap_scope = GapScope::All;
     let openbot_complete = roots.openbot.as_ref().map(|path| {
         let complete = openbot::read(path, since, &mut firsts, &mut events).is_ok();
@@ -558,13 +560,16 @@ pub fn read_checked(roots: &Roots, since: NaiveDate) -> TranscriptRead {
     gaps.sort();
     gaps.dedup();
     TranscriptRead {
+        ccusage_overlap: events
+            .iter()
+            .filter_map(|e| e.attribution.transcript.as_ref().map(|t| t.provider))
+            .collect(),
         events,
         since,
         gaps,
         openbot_complete,
         gap_scope,
         local_incomplete,
-        ..Default::default()
     }
 }
 
@@ -591,6 +596,9 @@ pub fn build_report(
     prices: &pricing::PriceTable,
     today: NaiveDate,
 ) -> NativeCostReport {
+    let month_start = crate::month_start(today);
+    let mut applications: HashMap<&str, std::collections::BTreeMap<_, crate::ApplicationUsage>> =
+        HashMap::new();
     // provider -> day -> model -> totals
     let mut buckets: HashMap<&str, HashMap<NaiveDate, HashMap<&str, Totals>>> = HashMap::new();
     let window = window_start(today)..=today;
@@ -612,7 +620,8 @@ pub fn build_report(
         .unwrap_or_else(|| Utc::now() - ChronoDuration::days(WEEKLY_HISTORY_DAYS as i64));
 
     for event in events {
-        let usd = match prices.for_provider(event.provider, &event.model) {
+        let price = prices.for_provider(event.provider, &event.model);
+        let usd = match price {
             Some(price) if event.one_request => price
                 .at_tier(event.service_tier)
                 .cost_of_request(&event.tokens),
@@ -627,6 +636,24 @@ pub fn build_report(
                 0.0
             }
         };
+        if (month_start..=today).contains(&event.date) && event.tokens.total() > 0 {
+            let origin = &event.attribution.origin;
+            let row = applications
+                .entry(event.provider)
+                .or_default()
+                .entry((origin, &event.model))
+                .or_insert_with(|| crate::ApplicationUsage {
+                    application: origin.application.clone(),
+                    alias: origin.alias.clone(),
+                    model: event.model.clone(),
+                    tokens: 0,
+                    usd: price.map(|_| 0.0),
+                });
+            row.tokens += event.tokens.total();
+            if let Some(total) = &mut row.usd {
+                *total += usd;
+            }
+        }
         if event.at >= recent_cutoff {
             recent
                 .entry(event.provider.to_string())
@@ -648,8 +675,6 @@ pub fn build_report(
     }
 
     let periods = recent_periods(today, WEEKLY_HISTORY_DAYS);
-    let month_start = crate::month_start(today);
-
     let mut costs = HashMap::new();
     for (provider, days) in buckets {
         let mut today_models: HashMap<&str, Totals> = HashMap::new();
@@ -716,6 +741,11 @@ pub fn build_report(
                 monthly_tokens,
                 today_models,
                 monthly_models,
+                monthly_applications: applications
+                    .remove(provider)
+                    .unwrap_or_default()
+                    .into_values()
+                    .collect(),
                 burn_rate: None,
                 session_usd: 0.0,
                 weekly_usd: weekly_history.iter().map(|d| d.usd).sum(),
@@ -911,6 +941,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request,
             service_tier: Default::default(),
@@ -945,6 +976,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request: true,
             service_tier,
@@ -1029,6 +1061,7 @@ mod tests {
                 ..Default::default()
             },
             key: None,
+            attribution: Default::default(),
             openbot: false,
             one_request: false,
             service_tier: Default::default(),

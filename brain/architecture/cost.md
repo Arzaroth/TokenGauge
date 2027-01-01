@@ -121,9 +121,28 @@ Claude and Codex events also carry their session id, and a session counts
 once, on its earliest request (`starts_session`), found across the whole
 read, so a session begun before the window counts nowhere in it. With
 remuda's store (`Roots.remuda`, from `[credentials] store`), `cost::remuda`
-folds in its proxy log, deduped against Claude transcripts on the same key,
-and names each event's login from its ledger
-([DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md)).
+reads both journal generations. Claude message and request IDs identify a call
+even if its alias is unknown. Other clients need the same session digest,
+the same five token counts and a unique time match from two seconds before
+the request through ten seconds after completion. Ambiguous matches remain
+separate. Auto excludes providers moved by the proxy or left for a peer
+from the aggregate fallback. If an alias changes providers, a complete
+read subtracts the counts previously stored for that key from the original
+hourly bucket. A stream that grows from 15 to 60 tokens therefore contributes
+60 after the move. Other calls in that hour and later hours survive.
+See [stream reattribution tests](../../crates/tokengauge-core/src/sync/fleet.rs).
+A partial read keeps the stored route until a complete read can replace it.
+After journal rotation, a [surviving receipt](sync.md) still identifies the
+same call in a Claude transcript or a Codex rollout. If the Claude stream
+grows, an exact ID match and the previous indexed amount let the retained
+hourly bucket reflect the increase on the original route.
+A mapped Claude message wins over an unresolved duplicate. Exact IDs
+let an empty proxy record supply a login or an empty transcript recover
+the proxy counts. Otherwise the transcript supplies counts and session
+details. The proxy supplies the resolved model and provider. A provider
+change clears the previous login before attribution. Missing proxy
+logins use the ledger as in [DEC-0006](../decisions/DEC-0006-spend-is-attributed-from-what-remuda-recorded.md).
+See [matching and ambiguity tests](../../crates/tokengauge-core/src/cost/remuda.rs).
 `--doctor`'s drift check reads without it, since ccusage sees no proxy log.
 
 A read reports what it could not open (`TranscriptRead.gaps`, from

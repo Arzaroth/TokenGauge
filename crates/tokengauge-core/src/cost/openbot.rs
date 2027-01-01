@@ -35,6 +35,25 @@ impl super::NativeCostReport {
             background.today_tokens += cost.today_tokens;
             background.monthly_usd += cost.monthly_usd;
             background.monthly_tokens += cost.monthly_tokens;
+            if cost.monthly_applications.is_empty() {
+                background
+                    .monthly_applications
+                    .extend(
+                        cost.monthly_models
+                            .iter()
+                            .map(|model| crate::ApplicationUsage {
+                                application: String::new(),
+                                alias: None,
+                                model: model.model.clone(),
+                                tokens: model.tokens,
+                                usd: (!cost.has_unpriced).then_some(model.usd),
+                            }),
+                    );
+            } else {
+                background
+                    .monthly_applications
+                    .append(&mut cost.monthly_applications);
+            }
             add_models(&mut background.today_models, cost.today_models);
             add_models(&mut background.monthly_models, cost.monthly_models);
             for day in &mut background.weekly_history {
@@ -154,6 +173,7 @@ pub(super) fn read(
                 at: row.at,
                 tokens,
                 key: Some(key),
+                attribution: crate::cost::remuda::Attribution::client("OpenBot"),
                 openbot: true,
                 one_request: false,
                 service_tier: ServiceTier::Standard,

@@ -458,7 +458,17 @@ impl Default for TokenGaugeConfig {
     }
 }
 
-/// Cost info for a provider (sourced from ccusage).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplicationUsage {
+    pub application: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    pub model: String,
+    pub tokens: u64,
+    pub usd: Option<f64>,
+}
+
+/// Cost info for a provider.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CostInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -471,6 +481,8 @@ pub struct CostInfo {
     pub today_models: Vec<ModelCost>,
     #[serde(default)]
     pub monthly_models: Vec<ModelCost>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monthly_applications: Vec<ApplicationUsage>,
     #[serde(default)]
     pub burn_rate: Option<BurnRate>,
     /// Cost accrued in the current ccusage 5h session block (matches the
@@ -870,6 +882,7 @@ mod tests {
             weekly_history: Vec::new(),
             by_device: Vec::new(),
             has_unpriced: false,
+            monthly_applications: Vec::new(),
             sync_note: None,
         };
         assert_eq!(cost.avg_daily_cost(), Some(10.0));

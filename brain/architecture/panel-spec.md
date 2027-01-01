@@ -46,12 +46,15 @@ directly; QML and JS frontends read it off the `panel` field of each row in
 | `SectionKind` | Shape |
 | ------------- | ----- |
 | `Meters` | label + value on one line, full-width bar under it, then `footnote` and the tinted `badge`. The limit gauges and the combined header. |
-| `Bars` | one line per row with the share bar filling the row behind the text. Tokens by day, model, device. |
+| `Bars` | one line per row with the share bar filling the row behind the text. Tokens by day, model, device and app. |
 | `Rows` | label, value, tinted `badge`, dim `suffix`, no bar. The cost figures, the status lines. |
 
 Canonical sections, in order (`panel::SECTION_IDS`), each dropped when it has no
 data: `status`, `plans`, `limits`, `cost`, `tokens_by_day`, `tokens_by_model`,
-`tokens_by_device`.
+`tokens_by_device`, `tokens_by_app`. The App tab sums each client's monthly
+routes and lists alias, model, tokens and available prices on hover. A missing
+price suppresses that application's dollar total. See [application_rows and
+its panel tests](../../crates/tokengauge-core/src/panel.rs).
 
 `panel::token_tabs` derives a row's `token_tabs` from the sections present.
 With at least two breakdowns, each tab carries a section ID in `value`, a

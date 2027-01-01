@@ -169,21 +169,14 @@ fn merge(event: UsageEvent, seen: &mut HashMap<u64, usize>, events: &mut Vec<Usa
         events.push(event);
         return;
     };
-    match seen.get(&key) {
-        // The completed record of a streamed message supersedes the
-        // partial ones: same request, strictly more of it. The bounds check
-        // keeps a mismatched `seen`/`events` pair from panicking or
-        // overwriting an unrelated event.
-        Some(&index)
-            if index < events.len() && event.tokens.total() > events[index].tokens.total() =>
-        {
-            events[index] = event;
+    if let Some(previous) = seen.get(&key).and_then(|&index| events.get_mut(index)) {
+        let rank = |record: &UsageEvent| (!record.provider.is_empty(), record.tokens.total());
+        if rank(&event) > rank(previous) {
+            *previous = event;
         }
-        Some(&index) if index < events.len() => {}
-        _ => {
-            seen.insert(key, events.len());
-            events.push(event);
-        }
+    } else {
+        seen.insert(key, events.len());
+        events.push(event);
     }
 }
 
@@ -193,7 +186,7 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
     if !is_billable_model(&message.model) {
         return None;
     }
-    let provider = model_to_provider(&message.model)?;
+    let provider = model_to_provider(&message.model).unwrap_or_default();
 
     let at = record.timestamp.parse::<DateTime<Utc>>().ok()?;
     let date = at.with_timezone(&Local).date_naive();
@@ -219,6 +212,7 @@ fn event_from(record: &Record, since: NaiveDate) -> Option<UsageEvent> {
         date,
         at,
         key,
+        attribution: crate::cost::remuda::Attribution::client("Claude Code"),
         openbot: false,
         one_request: true,
         service_tier: Default::default(),

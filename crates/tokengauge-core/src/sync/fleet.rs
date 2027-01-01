@@ -11,9 +11,9 @@ use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::contribution::{
-    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT, Print,
-    PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
-    merge_adopted, print_key, session_prints, sort_key, syncable,
+    Adopted, Bucket, BucketKey, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT,
+    Print, PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests,
+    intern_provider, merge_adopted, print_key, session_prints, sort_key, syncable,
 };
 use super::hour::Hour;
 use crate::cost::pricing::{PriceArchive, PriceTable, month_key};
@@ -94,6 +94,8 @@ pub struct DeviceSlice {
     /// nothing either way.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counted_from: BTreeMap<String, Hour>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    transcripts: TranscriptIndex,
     /// The session prints of this device's buckets, kept as long as they are,
     /// past the hours a contribution carries: a deep read reaches calls
     /// older than any peer still publishes, and leaves out what these say a
@@ -112,9 +114,197 @@ pub struct DeviceSlice {
     pub windows: SharedWindows,
 }
 
+type TranscriptIndex = BTreeMap<Hour, Vec<TranscriptBucket>>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TranscriptBucket {
+    bucket: BucketKey,
+    calls: Vec<CountedCall>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct CountedCall {
+    #[serde(rename = "r", default, skip_serializing_if = "std::ops::Not::not")]
+    routed: bool,
+    #[serde(rename = "k")]
+    key: u64,
+    #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")]
+    session: Option<u32>,
+    #[serde(rename = "first", default, skip_serializing_if = "std::ops::Not::not")]
+    starts_session: bool,
+    #[serde(flatten)]
+    tokens: TokenCounts,
+}
+
 impl DeviceSlice {
+    fn record_transcript(&mut self, event: &UsageEvent, printed: bool) {
+        let Some(key) = event.key else { return };
+        let receipts = &event.attribution.receipts;
+        let routed = receipts.iter().any(|r| r.id == Some(key));
+        if event.openbot || event.provider == "local" {
+            return;
+        }
+        if !routed
+            && (event.source != Source::Cli
+                || !receipts.is_empty()
+                || (event.session.is_none()
+                    && event.provider != "claude"
+                    && event.attribution.origin.application != "Claude Code"))
+        {
+            return;
+        }
+        let call = CountedCall {
+            routed,
+            key,
+            session: if printed {
+                print_key(event).map(|(_, _, id)| id)
+            } else {
+                None
+            },
+            starts_session: event.starts_session,
+            tokens: event.tokens,
+        };
+        let bucket = BucketKey::for_event(event);
+        let groups = self.transcripts.entry(bucket.hour).or_default();
+        if let Some(group) = groups.iter_mut().find(|g| g.bucket == bucket) {
+            group.calls.push(call);
+        } else {
+            groups.push(TranscriptBucket {
+                bucket,
+                calls: vec![call],
+            });
+        }
+    }
+
+    fn refresh_rotated(&mut self, events: &[UsageEvent], floor: Hour) {
+        let mut receipts = HashMap::new();
+        for (index, bucket) in self.buckets.iter().enumerate() {
+            if bucket.granularity != Granularity::Hour {
+                continue;
+            }
+            for key in bucket.attribution.receipts.iter().filter_map(|r| r.id) {
+                receipts
+                    .entry(key)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(index));
+            }
+        }
+        if receipts.is_empty() {
+            return;
+        }
+        for event in events {
+            if event.source != Source::Cli
+                || event.openbot
+                || event.provider == "local"
+                || event.attribution.origin.application != "Claude Code"
+                || !event.attribution.receipts.is_empty()
+                || Hour::containing(event.at) < floor
+            {
+                continue;
+            }
+            let Some(key) = event.key else { continue };
+            let Some(&Some(index)) = receipts.get(&key) else {
+                continue;
+            };
+            let bucket = &mut self.buckets[index];
+            let Some(groups) = self.transcripts.get_mut(&bucket.hour) else {
+                continue;
+            };
+            let route = BucketKey::of(bucket);
+            let mut candidates = groups
+                .iter_mut()
+                .filter(|g| g.bucket == route)
+                .flat_map(|g| &mut g.calls)
+                .filter(|c| c.routed && c.key == key);
+            let Some(call) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some() || event.tokens.total() <= call.tokens.total() {
+                continue;
+            }
+            if let Some(mut updated) = subtract_usage(bucket.tokens, call.tokens) {
+                updated.add(&event.tokens);
+                bucket.tokens = updated;
+                call.tokens = event.tokens;
+            }
+        }
+    }
+
+    fn recorded_call(&self, provider: &str, hour: Hour, key: u64) -> Option<(usize, usize)> {
+        let mut matches = self
+            .transcripts
+            .get(&hour)?
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| group.bucket.provider == provider)
+            .flat_map(|(i, group)| {
+                group
+                    .calls
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, call)| !call.routed && call.key == key)
+                    .map(move |(j, _)| (i, j))
+            });
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
+    }
+
     pub fn print(&self, provider: &str, hour: Hour, session: u32) -> Option<Print> {
         self.session_prints.get(provider)?.get(&hour)?.get(session)
+    }
+
+    fn may_hold_transcript_key(
+        &self,
+        provider: &str,
+        hour: Hour,
+        key: u64,
+        session: Option<&str>,
+    ) -> bool {
+        self.counted
+            .get(provider)
+            .and_then(|hours| hours.get(&hour))
+            .is_some_and(|keys| keys.contains(key))
+            || session.is_some_and(|session| {
+                self.print(provider, hour, super::contribution::session_id(session))
+                    .is_some_and(|print| {
+                        print.calls > 1
+                            || (print.calls == 1
+                                && print.digest == super::contribution::fold_key(key))
+                    })
+            })
+    }
+
+    fn previous_routes(&self, events: &[UsageEvent]) -> HashMap<usize, &'static str> {
+        let (receipts, providers): (Vec<_>, Vec<_>) = self
+            .buckets
+            .iter()
+            .flat_map(|bucket| {
+                bucket
+                    .attribution
+                    .receipts
+                    .iter()
+                    .map(|r| (r, bucket.provider.as_str()))
+            })
+            .unzip();
+        let mut previous = HashMap::new();
+        for (receipt, index) in crate::cost::remuda::matches(events, &receipts) {
+            if let Some(provider) = intern_provider(providers[receipt])
+                && provider != events[index].provider
+            {
+                previous.insert(index, provider);
+            }
+        }
+        for (index, event) in events.iter().enumerate() {
+            if let Some(old) = &event.attribution.transcript
+                && !matches!(
+                    retirement(self, event, old, Hour::containing(event.at)),
+                    Retirement::Absent
+                )
+            {
+                previous.insert(index, old.provider);
+            }
+        }
+        previous
     }
 
     fn left_out_for(&self, holder: &str, (provider, hour, session): PrintKey) -> Option<Print> {
@@ -140,6 +330,43 @@ pub struct LeftOut {
 }
 
 impl LeftOut {
+    fn exclude_receipts<'a>(
+        &mut self,
+        events: &[UsageEvent],
+        buckets: impl Iterator<Item = &'a Bucket>,
+    ) {
+        let receipts: Vec<_> = buckets.flat_map(|b| &b.attribution.receipts).collect();
+        for index in crate::cost::remuda::matches(events, &receipts).into_values() {
+            self.calls[index] = true;
+        }
+    }
+
+    fn retained(slice: &DeviceSlice, events: &[UsageEvent], floors: &BTreeMap<&str, Hour>) -> Self {
+        let mut excluded = Self {
+            calls: vec![false; events.len()],
+            ..Default::default()
+        };
+        excluded.exclude_receipts(
+            events,
+            slice.buckets.iter().filter(|b| {
+                floors
+                    .get(b.input_key())
+                    .is_none_or(|first| b.hour < *first)
+            }),
+        );
+        for (index, event) in events.iter().enumerate() {
+            if let Some(old) = &event.attribution.transcript {
+                let hour = Hour::containing(event.at);
+                if floors.get(old.provider).is_none_or(|first| hour < *first)
+                    && matches!(retirement(slice, event, old, hour), Retirement::Deferred)
+                {
+                    excluded.calls[index] = true;
+                }
+            }
+        }
+        excluded
+    }
+
     pub fn contains(&self, index: usize) -> bool {
         self.calls.get(index).copied().unwrap_or(false)
     }
@@ -188,6 +415,8 @@ struct StoredSlice {
     #[serde(default)]
     counted_from: BTreeMap<String, Hour>,
     #[serde(default)]
+    transcripts: Lenient<TranscriptIndex>,
+    #[serde(default)]
     session_prints: Lenient<Prints>,
     #[serde(default)]
     left_out: Lenient<BTreeMap<String, Prints>>,
@@ -225,6 +454,10 @@ impl From<StoredSlice> for DeviceSlice {
             adopted: stored.adopted,
             counted,
             counted_from,
+            transcripts: match stored.transcripts {
+                Lenient::Read(index) => index,
+                Lenient::Unreadable(_) => BTreeMap::new(),
+            },
             session_prints: match stored.session_prints {
                 Lenient::Read(prints) => prints,
                 Lenient::Unreadable(_) => BTreeMap::new(),
@@ -611,6 +844,12 @@ impl FleetStore {
         let count = moved.len();
         into.buckets.extend(moved);
         into.buckets.sort_by(sort_key);
+        into.transcripts.extend(
+            retired
+                .transcripts
+                .into_iter()
+                .filter(|(hour, _)| edge.is_none_or(|edge| *hour < edge)),
+        );
 
         into.days.extend(
             retired
@@ -697,6 +936,7 @@ impl FleetStore {
         });
 
         slice.buckets.retain(|bucket| bucket.hour < from);
+        slice.transcripts.retain(|hour, _| *hour < from);
         slice.buckets.extend(contribution.buckets.iter().cloned());
         slice.buckets.sort_by(sort_key);
 
@@ -812,6 +1052,7 @@ impl FleetStore {
         let floor_date = floor.utc_date();
         for slice in self.devices.values_mut() {
             slice.buckets.retain(|bucket| bucket.hour >= floor);
+            slice.transcripts.retain(|hour, _| *hour >= floor);
             slice.days.retain(|day| day.date >= floor_date);
             slice.windows.trails.retain(|trail| trail.resets_at > now);
             for hours in slice.session_prints.values_mut() {
@@ -845,11 +1086,21 @@ impl FleetStore {
                 hours.retain(|hour, _| *hour >= floor);
             }
             slice.counted.retain(|_, hours| !hours.is_empty());
+            slice.transcripts.retain(|hour, _| *hour >= floor);
             for from in slice.counted_from.values_mut() {
                 *from = (*from).max(floor);
             }
-            type Day = (NaiveDate, String, String, Option<String>, Source, bool);
-            let mut rolled: BTreeMap<Day, (TokenCounts, u64)> = BTreeMap::new();
+            type Day = (
+                NaiveDate,
+                String,
+                String,
+                Option<String>,
+                Source,
+                bool,
+                crate::cost::remuda::Origin,
+            );
+            let mut rolled: BTreeMap<Day, (TokenCounts, u64, Vec<crate::cost::remuda::Receipt>)> =
+                BTreeMap::new();
             let mut kept: Vec<Bucket> = Vec::with_capacity(slice.buckets.len());
             for bucket in slice.buckets.drain(..) {
                 if bucket.hour >= floor {
@@ -864,22 +1115,35 @@ impl FleetStore {
                         bucket.login,
                         bucket.source,
                         bucket.openbot,
+                        bucket.attribution.origin,
                     ))
                     .or_default();
                 day.0.add(&bucket.tokens);
                 day.1 += bucket.sessions;
+                day.2.extend(bucket.attribution.receipts);
             }
             kept.extend(rolled.into_iter().map(
-                |((date, provider, model, login, source, openbot), (tokens, sessions))| Bucket {
-                    hour: Hour::midday(date),
-                    provider,
-                    model,
-                    openbot,
-                    granularity: Granularity::Day,
-                    login,
-                    sessions,
-                    source,
-                    tokens,
+                |(
+                    (date, provider, model, login, source, openbot, origin),
+                    (tokens, sessions, mut receipts),
+                )| {
+                    receipts.sort_unstable();
+                    Bucket {
+                        attribution: crate::cost::remuda::Attribution {
+                            transcript: None,
+                            origin,
+                            receipts,
+                        },
+                        hour: Hour::midday(date),
+                        provider,
+                        model,
+                        openbot,
+                        granularity: Granularity::Day,
+                        login,
+                        sessions,
+                        source,
+                        tokens,
+                    }
                 },
             ));
             kept.sort_by(sort_key);
@@ -1001,18 +1265,41 @@ impl FleetStore {
     pub fn left_out(&self, local_id: &str, events: &[UsageEvent], now: DateTime<Utc>) -> LeftOut {
         let own = self.devices.get(local_id);
         let aged = Hour::containing(now).minus_days(HOURLY_RETENTION_DAYS);
-        let mut groups: BTreeMap<String, BTreeMap<PrintKey, Print>> = BTreeMap::new();
-        for (group, print) in session_prints(events) {
+        let mut excluded = if let Some(slice) = own {
+            let from = events
+                .iter()
+                .map(|e| Hour::containing(e.at))
+                .min()
+                .unwrap_or(aged);
+            LeftOut::retained(slice, events, &replacement_floors(slice, from, events))
+        } else {
+            LeftOut {
+                calls: vec![false; events.len()],
+                ..Default::default()
+            }
+        };
+        excluded.exclude_receipts(
+            events,
+            self.devices
+                .iter()
+                .filter(|(id, _)| id.as_str() != local_id)
+                .flat_map(|(_, slice)| &slice.buckets),
+        );
+        let mut leave = BTreeSet::new();
+        for (group, print) in session_prints(excluded.kept(events)) {
             if let Some(holder) = self.holder(local_id, own, group, print, aged) {
-                groups.entry(holder).or_default().insert(group, print);
+                excluded
+                    .groups
+                    .entry(holder)
+                    .or_default()
+                    .insert(group, print);
+                leave.insert(group);
             }
         }
-        let leave: BTreeSet<PrintKey> = groups.values().flat_map(|g| g.keys().copied()).collect();
-        let calls = events
-            .iter()
-            .map(|event| print_key(event).is_some_and(|group| leave.contains(&group)))
-            .collect();
-        LeftOut { calls, groups }
+        for (call, event) in excluded.calls.iter_mut().zip(events) {
+            *call |= print_key(event).is_some_and(|group| leave.contains(&group));
+        }
+        excluded
     }
 
     fn holder(
@@ -1128,10 +1415,24 @@ impl FleetStore {
         left_out: &LeftOut,
         now_ms: i64,
     ) {
+        self.merge_partial(device, from, events, left_out, now_ms);
+    }
+
+    pub(super) fn merge_partial(
+        &mut self,
+        device: &DeviceRecord,
+        from: Hour,
+        events: &[UsageEvent],
+        left_out: &LeftOut,
+        now_ms: i64,
+    ) -> BTreeSet<&'static str> {
         let slice = self.devices.entry(device.id.clone()).or_default();
         slice.device = device.clone();
         slice.updated_at_ms = now_ms;
         slice.covers_from = Some(slice.covers_from.map_or(from, |covers| covers.min(from)));
+        slice.refresh_rotated(events, from);
+        let previous = slice.previous_routes(events);
+        let mut deferred = BTreeSet::new();
         let held_days: BTreeSet<(NaiveDate, String, String)> = slice
             .buckets
             .iter()
@@ -1146,6 +1447,10 @@ impl FleetStore {
         for (index, event) in events.iter().enumerate() {
             let hour = Hour::containing(event.at);
             if hour < from {
+                continue;
+            }
+            if let Some(&old) = previous.get(&index) {
+                deferred.extend([old, event.provider]);
                 continue;
             }
             let left = left_out.contains(index);
@@ -1188,6 +1493,7 @@ impl FleetStore {
             {
                 continue;
             }
+            slice.record_transcript(event, authoritative);
             match slice.buckets.iter_mut().find(|b| {
                 b.granularity == Granularity::Hour
                     && b.hour == hour
@@ -1195,8 +1501,14 @@ impl FleetStore {
                     && b.model == event.model
                     && b.login == event.login
                     && b.source == event.source
+                    && b.attribution.origin == event.attribution.origin
             }) {
                 Some(bucket) => {
+                    bucket
+                        .attribution
+                        .receipts
+                        .extend_from_slice(&event.attribution.receipts);
+                    bucket.attribution.receipts.sort_unstable();
                     bucket.tokens.add(&event.tokens);
                     bucket.sessions += u64::from(event.starts_session);
                 }
@@ -1204,6 +1516,7 @@ impl FleetStore {
                     hour,
                     provider: event.provider.to_string(),
                     model: event.model.clone(),
+                    attribution: event.attribution.clone(),
                     openbot: event.openbot,
                     granularity: Granularity::Hour,
                     login: event.login.clone(),
@@ -1214,6 +1527,7 @@ impl FleetStore {
             }
         }
         slice.buckets.sort_by(sort_key);
+        deferred
     }
 
     /// Every provider this device's record carries.
@@ -1603,6 +1917,11 @@ fn bucket_event(bucket: &Bucket, offset: FixedOffset) -> Option<UsageEvent> {
         at: bucket.hour.start(),
         tokens: bucket.tokens,
         key: None,
+        attribution: crate::cost::remuda::Attribution {
+            transcript: None,
+            origin: bucket.attribution.origin.clone(),
+            receipts: vec![],
+        },
         openbot: provider == "codex" && bucket.openbot,
         one_request: false,
         service_tier: Default::default(),
@@ -1636,11 +1955,190 @@ fn read_floors<'a>(
     floors
 }
 
-/// Replace a slice's buckets with a read's, provider by provider, from
-/// [`read_floors`]. A floor inside a rolled-up day moves to the next one: that
-/// day was built while its transcripts were all there, and re-read hours
-/// landed beside it would count the rest of it twice.
-fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
+fn subtract_usage(total: TokenCounts, part: TokenCounts) -> Option<TokenCounts> {
+    Some(TokenCounts {
+        input: total.input.checked_sub(part.input)?,
+        output: total.output.checked_sub(part.output)?,
+        cache_read: total.cache_read.checked_sub(part.cache_read)?,
+        cache_write_5m: total.cache_write_5m.checked_sub(part.cache_write_5m)?,
+        cache_write_1h: total.cache_write_1h.checked_sub(part.cache_write_1h)?,
+    })
+}
+
+fn sole_legacy_call(
+    slice: &DeviceSlice,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+    key: u64,
+    session: &str,
+) -> Option<(usize, CountedCall)> {
+    let keys = slice.counted.get(old.provider)?.get(&hour)?;
+    if keys.len() != 1 || !keys.contains(key) {
+        return None;
+    }
+    let session = super::contribution::session_id(session);
+    let print = slice.print(old.provider, hour, session)?;
+    if print.calls != 1 || print.digest != super::contribution::fold_key(key) {
+        return None;
+    }
+    let mut buckets = slice.buckets.iter().enumerate().filter(|(_, b)| {
+        b.hour == hour && b.input_key() == old.provider && b.granularity == Granularity::Hour
+    });
+    let (index, bucket) = buckets.next()?;
+    if buckets.next().is_some()
+        || bucket.model != old.model
+        || bucket.sessions > 1
+        || bucket.source != Source::Cli
+        || !bucket.attribution.receipts.is_empty()
+    {
+        return None;
+    }
+    Some((
+        index,
+        CountedCall {
+            routed: false,
+            key,
+            session: Some(session),
+            starts_session: bucket.sessions == 1,
+            tokens: bucket.tokens,
+        },
+    ))
+}
+
+enum Retirement {
+    Absent,
+    Deferred,
+    Remove {
+        index: usize,
+        call: CountedCall,
+        recorded: Option<(usize, usize)>,
+        remaining: TokenCounts,
+    },
+}
+
+fn retirement(
+    slice: &DeviceSlice,
+    event: &UsageEvent,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+) -> Retirement {
+    let Some(key) = event.key else {
+        return Retirement::Absent;
+    };
+    let recorded = slice.recorded_call(old.provider, hour, key);
+    let (index, call) = if let Some((group_index, call_index)) = recorded {
+        let group = &slice.transcripts[&hour][group_index];
+        let Some(index) = slice.buckets.iter().position(|b| {
+            b.hour == hour && b.granularity == Granularity::Hour && BucketKey::of(b) == group.bucket
+        }) else {
+            return Retirement::Absent;
+        };
+        (index, group.calls[call_index])
+    } else {
+        if !slice.may_hold_transcript_key(old.provider, hour, key, event.session.as_deref()) {
+            return Retirement::Absent;
+        }
+        let groups = slice.transcripts.get(&hour);
+        let unindexed = slice.buckets.iter().any(|b| {
+            if b.input_key() != old.provider || b.model != old.model || b.source != Source::Cli {
+                return false;
+            }
+            if b.granularity == Granularity::Day {
+                return b.hour.utc_date() == hour.utc_date();
+            }
+            if b.hour != hour {
+                return false;
+            }
+            let key = BucketKey::of(b);
+            let indexed = groups.and_then(|groups| groups.iter().find(|g| g.bucket == key));
+            indexed.is_none_or(|group| {
+                let mut total = TokenCounts::default();
+                for call in &group.calls {
+                    total.add(&call.tokens);
+                }
+                total != b.tokens
+            })
+        });
+        if !unindexed {
+            return Retirement::Absent;
+        }
+        if groups.is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider)) {
+            return Retirement::Deferred;
+        }
+        let Some(legacy) = event
+            .session
+            .as_deref()
+            .and_then(|session| sole_legacy_call(slice, old, hour, key, session))
+        else {
+            return Retirement::Deferred;
+        };
+        legacy
+    };
+    let Some(remaining) = subtract_usage(slice.buckets[index].tokens, call.tokens) else {
+        return Retirement::Deferred;
+    };
+    Retirement::Remove {
+        index,
+        call,
+        recorded,
+        remaining,
+    }
+}
+
+fn retire_transcript(
+    slice: &mut DeviceSlice,
+    event: &UsageEvent,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+) {
+    let Retirement::Remove {
+        index,
+        call,
+        recorded,
+        remaining,
+    } = retirement(slice, event, old, hour)
+    else {
+        return;
+    };
+    let key = call.key;
+    let bucket = &mut slice.buckets[index];
+    bucket.tokens = remaining;
+    bucket.sessions = bucket
+        .sessions
+        .saturating_sub(u64::from(call.starts_session));
+    if remaining.total() == 0 && bucket.sessions == 0 {
+        slice.buckets.remove(index);
+    }
+    if let Some(session) = call.session
+        && let Some(prints) = slice
+            .session_prints
+            .get_mut(old.provider)
+            .and_then(|hours| hours.get_mut(&hour))
+    {
+        prints.remove_call(session, key);
+    }
+    if let Some(keys) = slice
+        .counted
+        .get_mut(old.provider)
+        .and_then(|hours| hours.get_mut(&hour))
+    {
+        keys.0.remove(&KeySet::fold(key));
+    }
+    if let Some((group_index, call_index)) = recorded
+        && let Some(groups) = slice.transcripts.get_mut(&hour)
+    {
+        groups[group_index].calls.swap_remove(call_index);
+        if groups[group_index].calls.is_empty() {
+            groups.swap_remove(group_index);
+        }
+    }
+}
+
+fn replacement_floors(
+    slice: &DeviceSlice,
+    floor: Hour,
+    events: &[UsageEvent],
+) -> BTreeMap<&'static str, Hour> {
     let mut floors = read_floors(floor, events);
     for (provider, first) in floors.iter_mut() {
         let date = first.utc_date();
@@ -1653,11 +2151,41 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
             *first = day_start(date.succ_opt());
         }
     }
+    floors
+}
+
+/// Replace a slice's buckets with a read's, provider by provider, from
+/// [`read_floors`]. A floor inside a rolled-up day moves to the next one: that
+/// day was built while its transcripts were all there, and re-read hours
+/// landed beside it would count the rest of it twice.
+fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], left_out: &LeftOut) {
+    let floors = replacement_floors(slice, floor, events);
+    let local;
+    let left_out = if left_out.calls.is_empty() {
+        local = LeftOut::retained(slice, events, &floors);
+        &local
+    } else {
+        left_out
+    };
     let replaced = |bucket: &Bucket| {
         floors
             .get(bucket.input_key())
             .is_some_and(|first| bucket.hour >= *first)
     };
+
+    for event in events {
+        if let Some(old) = &event.attribution.transcript {
+            let hour = Hour::containing(event.at);
+            if hour >= floor
+                && floors
+                    .get(event.input_key())
+                    .is_some_and(|first| hour >= *first)
+                && floors.get(old.provider).is_none_or(|first| hour < *first)
+            {
+                retire_transcript(slice, event, old, hour);
+            }
+        }
+    }
 
     let retained_codex: BTreeSet<_> = slice
         .buckets
@@ -1669,12 +2197,30 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
         .map(|b| b.hour.utc_date())
         .collect();
     slice.buckets.retain(|bucket| !replaced(bucket));
+    slice.refresh_rotated(events, floor);
     slice.buckets.extend(
         bucketize(left_out.kept(events))
             .into_iter()
             .filter(|bucket| replaced(bucket)),
     );
     slice.buckets.sort_by(sort_key);
+
+    slice.transcripts.retain(|hour, groups| {
+        groups.retain(|g| {
+            floors
+                .get(g.bucket.provider.as_str())
+                .is_none_or(|first| hour < first)
+        });
+        !groups.is_empty()
+    });
+    for event in left_out.kept(events) {
+        if floors
+            .get(event.input_key())
+            .is_some_and(|first| Hour::containing(event.at) >= *first)
+        {
+            slice.record_transcript(event, true);
+        }
+    }
 
     // A whole read: its keys are now the complete list from each floor on.
     for (provider, first) in &floors {
@@ -1864,6 +2410,7 @@ mod tests {
             hour: Hour::midday(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()),
             provider: "claude".into(),
             model: "m".into(),
+            attribution: Default::default(),
             openbot: false,
             granularity: Granularity::Day,
             login: None,
@@ -1959,6 +2506,7 @@ mod tests {
             hour: hour("2026-01-31T12"),
             provider: "claude".into(),
             model: "m".into(),
+            attribution: Default::default(),
             openbot: false,
             granularity: Granularity::Day,
             login: None,
@@ -1989,6 +2537,7 @@ mod tests {
                 ..Default::default()
             },
             key,
+            attribution: Default::default(),
             openbot: false,
             one_request: false,
             service_tier: Default::default(),
@@ -2312,6 +2861,7 @@ mod tests {
                 hour: Hour::midday("2026-03-10".parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,
@@ -2359,6 +2909,7 @@ mod tests {
                 hour: Hour::midday(date.parse().expect("date")),
                 provider: "claude".into(),
                 model: "opus".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,
@@ -3663,6 +4214,7 @@ mod tests {
                 hour: Hour::midday("2026-03-01".parse().expect("date")),
                 provider: "claude".into(),
                 model: "claude-sonnet-4-5".into(),
+                attribution: Default::default(),
                 openbot: false,
                 granularity: Granularity::Day,
                 login: None,
@@ -3820,5 +4372,664 @@ mod tests {
             1,
             "the store keeps them across runs"
         );
+    }
+    #[test]
+    fn a_remote_proxy_receipt_removes_only_the_matching_call_from_a_mixed_session() {
+        use crate::cost::remuda::{Attribution, Receipt};
+        let from = hour("2026-08-01T00");
+        let at = hour("2026-08-02T10");
+        let mut proxy = event("codex", "gpt-5", at, 42, Some(99));
+        proxy.source = Source::Proxy;
+        proxy.attribution = Attribution::client("OCR");
+        proxy.attribution.origin.alias = Some("review".into());
+        proxy.attribution.receipts.push(Receipt {
+            id: Some(99),
+            usage: None,
+            start: 0,
+            end: 1,
+        });
+        let mut server = FleetStore::new();
+        read_on(&mut server, "server", from, &[proxy]);
+        let wire = server
+            .contribution("server", at.start(), &["codex".to_owned()], 35)
+            .unwrap();
+        let json = serde_json::to_string(&wire).unwrap();
+        let mut client = FleetStore::new();
+        client.absorb(&serde_json::from_str(&json).unwrap());
+        let mut transcript =
+            in_session(event("claude", "claude-front", at, 42, Some(99)), "private");
+        transcript.attribution = Attribution::client("Claude Code");
+        let mut direct = transcript.clone();
+        direct.key = Some(100);
+        let read = [transcript, direct];
+        let kept = read_on(&mut client, "client", from, &read);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].key, Some(100));
+        assert_eq!(report_total(&client, "client", from, &read, &kept), 84);
+        assert_eq!(tokens_for(&client, "client"), 42);
+        assert_eq!(tokens_for(&client, "server"), 42);
+        let later = at.start() + chrono::Duration::days(50);
+        client.compact(later, 35);
+        let bucket = &client.devices["server"].buckets[0];
+        assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
+        assert_eq!(bucket.attribution.origin.application, "OCR");
+        assert_eq!(bucket.attribution.receipts.len(), 1);
+        let mut client: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&client).unwrap()).unwrap();
+        let mut history = vec![event("claude", "opus", from, 7, Some(13))];
+        history.extend(read);
+        let excluded = client.left_out("client", &history, later);
+        client.backfill_local_leaving(&device("client"), from, &history, &excluded, later);
+        assert_eq!(
+            tokens_for(&client, "client") + tokens_for(&client, "server"),
+            91
+        );
+        client.devices.remove("server");
+        assert_eq!(client.left_out("client", &history, later).count(), 0);
+    }
+    fn routed_call(at: Hour, provider: &'static str) -> (UsageEvent, UsageEvent) {
+        use crate::cost::remuda::{Attribution, Receipt, Transcript};
+        let mut bare = in_session(event("claude", "claude-front", at, 42, Some(99)), "shared");
+        bare.attribution = Attribution::client("Claude Code");
+        let mut routed = bare.clone();
+        if provider != bare.provider {
+            routed.attribution.transcript = Some(Box::new(Transcript {
+                provider: bare.provider,
+                model: bare.model.clone(),
+            }));
+        }
+        routed.provider = provider;
+        routed.model = "target".into();
+        routed.attribution.receipts.push(Receipt {
+            id: bare.key,
+            usage: None,
+            start: at.start().timestamp_millis(),
+            end: at.start().timestamp_millis() + 1,
+        });
+        (bare, routed)
+    }
+
+    #[test]
+    fn partial_reads_keep_one_copy_across_proxy_provider_changes() {
+        let at = Hour::containing(Utc::now());
+        let since = at.utc_date().pred_opt().unwrap();
+        let (bare, routed) = routed_call(at, "codex");
+        for (initial, changed) in [(&bare, &routed), (&routed, &bare)] {
+            let root = crate::statefiles::tests::cache_test_dir(initial.provider);
+            let config = crate::TokenGaugeConfig {
+                cache_file: root.join("cache.json"),
+                ..Default::default()
+            };
+            let id = DeviceRecord::new(&crate::device_identity(&config.cache_file), "").id;
+            crate::sync::refresh(&config, std::slice::from_ref(initial), since, &[]);
+            for _ in 0..2 {
+                let read = std::slice::from_ref(changed);
+                let result = crate::sync::refresh(&config, read, since, &[root.join("gap")]);
+                assert_eq!(tokens_for(&result.store, &id), 42);
+                let mut live = read.to_vec();
+                result.left_out.drop_from(&mut live);
+                live.retain(|e| !e.held_by(&result.held));
+                live.extend(result.events);
+                assert_eq!(live.iter().map(|e| e.tokens.total()).sum::<u64>(), 42);
+                assert_eq!(live[0].provider, initial.provider);
+            }
+            let complete = crate::sync::refresh(&config, std::slice::from_ref(changed), since, &[]);
+            assert_eq!(tokens_for(&complete.store, &id), 42);
+            assert_eq!(complete.store.devices[&id].buckets[0].provider, "codex");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn journal_rotation_refreshes_only_the_growing_call_on_its_resolved_route() {
+        let at = hour("2026-08-03T10");
+        for partial in [false, true] {
+            let (mut bare, mut routed) = routed_call(at, "codex");
+            routed.tokens.output = 5;
+            routed.login = Some("seat".into());
+            routed.attribution.origin.application = "OCR".into();
+            routed.attribution.origin.alias = Some("review".into());
+            let mut other = routed.clone();
+            other.key = Some(100);
+            other.attribution.receipts[0].id = other.key;
+            other.tokens.output = 100;
+            let mut store = FleetStore::new();
+            read_on(&mut store, "client", at, &[routed, other]);
+            for (output, expected) in [(50, 160), (50, 160), (65, 175), (2, 175)] {
+                store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+                bare.tokens.input = 10;
+                bare.tokens.output = output;
+                let read = std::slice::from_ref(&bare);
+                if partial {
+                    store.merge_local(&device("client"), at, read, 3);
+                } else {
+                    let kept = read_on(&mut store, "client", at, read);
+                    assert!(kept.is_empty());
+                    assert_eq!(report_total(&store, "client", at, read, &kept), expected);
+                }
+                let buckets = &store.devices["client"].buckets;
+                assert_eq!(buckets.len(), 1);
+                let bucket = &buckets[0];
+                assert_eq!(bucket.tokens.total(), expected);
+                assert_eq!(bucket.tokens.input, 10);
+                assert_eq!(bucket.provider, "codex");
+                assert_eq!(bucket.login.as_deref(), Some("seat"));
+                assert_eq!(bucket.attribution.origin.alias.as_deref(), Some("review"));
+                assert_eq!(bucket.attribution.receipts.len(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn a_partial_index_does_not_hide_an_older_call_in_the_same_hour() {
+        let at = hour("2026-08-03T10");
+        let (mut original, routed) = routed_call(at, "codex");
+        original.tokens.output = 5;
+        let mut other = original.clone();
+        other.key = Some(100);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[original]);
+        store.devices.get_mut("client").unwrap().transcripts.clear();
+        store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        store.merge_local(&device("client"), at, std::slice::from_ref(&other), 3);
+        assert!(
+            store.devices["client"]
+                .recorded_call("claude", at, 100)
+                .is_some()
+        );
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, read);
+            assert_eq!(tokens_for(&store, "client"), 105);
+            assert_eq!(report_total(&store, "client", at, read, &kept), 105);
+        }
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "client", at, &covered);
+        assert_eq!(report_total(&store, "client", at, &covered, &kept), 142);
+    }
+
+    #[test]
+    fn rotation_requires_one_receipt_and_a_known_previous_amount() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 60;
+        for duplicate in [false, true] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "client", at, std::slice::from_ref(&routed));
+            let slice = store.devices.get_mut("client").unwrap();
+            if duplicate {
+                let receipts = &mut slice.buckets[0].attribution.receipts;
+                receipts.push(receipts[0].clone());
+            } else {
+                slice.transcripts.clear();
+            }
+            read_on(&mut store, "client", at, std::slice::from_ref(&bare));
+            assert_eq!(tokens_for(&store, "client"), 42);
+        }
+    }
+
+    #[test]
+    fn a_key_previously_excluded_for_a_peer_does_not_block_a_new_route() {
+        let at = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(at, "codex");
+        let mut other = bare.clone();
+        other.key = Some(100);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        let excluded = LeftOut {
+            calls: vec![true, false],
+            ..Default::default()
+        };
+        store.upsert_local_leaving(&device("client"), at, &[bare, other], &excluded, 1);
+        assert!(store.devices["client"].counted["claude"][&at].contains(99));
+        let read = [routed];
+        let kept = read_on(&mut store, "client", at, &read);
+        assert_eq!(tokens_for(&store, "client"), 142);
+        assert_eq!(report_total(&store, "client", at, &read, &kept), 142);
+    }
+
+    #[test]
+    fn journal_rotation_counts_only_retained_proxy_calls() {
+        let from = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(from, "codex");
+        for covering in [false, true] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "a", from, std::slice::from_ref(&routed));
+            let mut read = vec![bare.clone()];
+            if covering {
+                read.push(event("codex", "other", from, 7, Some(10)));
+            }
+            for _ in 0..2 {
+                let kept = read_on(&mut store, "a", from, &read);
+                let expected = if covering { 49 } else { 42 };
+                assert_eq!(tokens_for(&store, "a"), expected);
+                assert_eq!(report_total(&store, "a", from, &read, &kept), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_publications_keep_the_receipted_copy() {
+        let from = hour("2026-08-03T10");
+        let (bare, routed) = routed_call(from, "claude");
+        for (client, proxy) in [("a", "b"), ("b", "a")] {
+            let mut a = FleetStore::new();
+            let mut b = FleetStore::new();
+            let plain = std::slice::from_ref(&bare);
+            let matched = std::slice::from_ref(&routed);
+            read_on(&mut a, client, from, plain);
+            read_on(&mut b, proxy, from, matched);
+            let publish = |store: &FleetStore, id: &str| {
+                store
+                    .contribution(id, from.start(), &["claude".into()], 35)
+                    .unwrap()
+            };
+            let first = publish(&a, client);
+            let second = publish(&b, proxy);
+            a.absorb(&second);
+            b.absorb(&first);
+            read_on(&mut a, client, from, plain);
+            read_on(&mut b, proxy, from, matched);
+            assert_eq!(tokens_for(&a, client), 0);
+            assert_eq!(tokens_for(&b, proxy), 42);
+            a.absorb(&publish(&b, proxy));
+            read_on(&mut a, client, from, matched);
+            assert_eq!(tokens_for(&a, client), 0);
+        }
+    }
+
+    #[test]
+    fn resolving_an_alias_replaces_its_old_provider_without_erasing_earlier_usage() {
+        let from = hour("2026-08-01T00");
+        let at = hour("2026-08-03T10");
+        let mut store = FleetStore::new();
+        let earlier = event("claude", "opus", from, 5, Some(1));
+        let alias = event("claude", "claude-front", at, 42, Some(2));
+        read_on(&mut store, "client", from, &[earlier, alias]);
+        let mut resolved = event("codex", "gpt-5", at, 42, Some(2));
+        resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
+            provider: "claude",
+            model: "claude-front".into(),
+        }));
+        read_on(&mut store, "client", from, &[resolved]);
+        assert_eq!(tokens_for(&store, "client"), 47);
+        assert!(
+            store.devices["client"]
+                .buckets
+                .iter()
+                .all(|b| b.model != "claude-front")
+        );
+    }
+
+    #[test]
+    fn receipt_exclusions_precede_moved_session_comparison() {
+        use crate::cost::remuda::{Attribution, Receipt};
+        let from = hour("2026-08-01T00");
+        let mut store = FleetStore::new();
+        let mut proxy = event("codex", "gpt-5", from, 42, Some(99));
+        proxy.source = Source::Proxy;
+        proxy.attribution.receipts.push(Receipt {
+            id: Some(99),
+            usage: None,
+            start: 0,
+            end: 1,
+        });
+        read_on(&mut store, "server", from, &[proxy]);
+        let mut a = in_session(event("claude", "alias", from, 42, Some(99)), "mixed");
+        a.attribution = Attribution::client("Claude Code");
+        let mut b = a.clone();
+        b.key = Some(100);
+        for (client, key) in [("first", 1), ("second", 2)] {
+            let other = event("claude", "own", from, key, Some(key));
+            read_on(&mut store, client, from, &[a.clone(), b.clone(), other]);
+        }
+        assert_eq!(tokens_for(&store, "first"), 43);
+        assert_eq!(tokens_for(&store, "second"), 2);
+    }
+
+    fn check_stream_reattribution(neighbor: Option<u64>, partial: bool) {
+        let at = hour("2026-08-03T10");
+        let (mut initial, mut routed) = routed_call(at, "codex");
+        initial.tokens.input = 10;
+        initial.tokens.output = 5;
+        initial.starts_session = true;
+        routed.tokens.input = 10;
+        routed.tokens.output = 50;
+        let mut first = vec![initial.clone()];
+        if let Some(output) = neighbor {
+            let mut other = initial.clone();
+            other.key = Some(100);
+            other.starts_session = false;
+            other.tokens.output = output;
+            first.push(other);
+        }
+        let mut store = FleetStore::new();
+        if partial {
+            store.merge_local(&device("client"), at, &first, 1);
+        } else {
+            read_on(&mut store, "client", at, &first);
+        }
+        let mut store: FleetStore =
+            serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        let read = [routed];
+        if partial {
+            store.merge_local(&device("client"), at, &read, 2);
+            assert_eq!(
+                tokens_for(&store, "client"),
+                first.iter().map(|e| e.tokens.total()).sum::<u64>()
+            );
+        }
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, &read);
+            let expected = 60 + neighbor.map_or(0, |n| n + 10);
+            assert_eq!(tokens_for(&store, "client"), expected);
+            assert_eq!(report_total(&store, "client", at, &read, &kept), expected);
+            let saved = store.held_events("client", &["claude"]);
+            assert_eq!(saved.len(), first.len() - 1);
+            if let Some(other) = first.get(1) {
+                assert_eq!(saved[0].tokens, other.tokens);
+                assert_eq!(
+                    store.devices["client"]
+                        .buckets
+                        .iter()
+                        .map(|b| b.sessions)
+                        .sum::<u64>(),
+                    0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stream_reattribution_retires_the_previous_amount() {
+        check_stream_reattribution(None, false);
+    }
+
+    #[test]
+    fn stream_reattribution_preserves_other_calls_in_the_bucket() {
+        check_stream_reattribution(Some(80), false);
+    }
+
+    #[test]
+    fn stream_reattribution_after_an_initial_partial_read() {
+        check_stream_reattribution(Some(25), true);
+    }
+
+    #[test]
+    fn stream_reattribution_uses_the_stored_login_and_last_complete_read() {
+        let at = hour("2026-08-03T10");
+        let (mut original, mut routed) = routed_call(at, "codex");
+        original.login = Some("old".into());
+        let mut unrelated = original.clone();
+        unrelated.login = Some("other".into());
+        unrelated.key = Some(3);
+        unrelated.tokens.output = 80;
+        let mut store = FleetStore::new();
+        for output in [5, 15] {
+            original.tokens.output = output;
+            read_on(
+                &mut store,
+                "client",
+                at,
+                &[original.clone(), unrelated.clone()],
+            );
+        }
+        routed.tokens.output = 50;
+        read_on(&mut store, "client", at, &[routed]);
+        let saved = store.held_events("client", &["claude"]);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].login, unrelated.login);
+        assert_eq!(saved[0].tokens, unrelated.tokens);
+        assert_eq!(tokens_for(&store, "client"), 130);
+    }
+
+    #[test]
+    fn stream_reattribution_index_is_local_and_expires_with_hourly_buckets() {
+        let at = hour("2026-08-03T10");
+        let (bare, _) = routed_call(at, "codex");
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare]);
+        assert_eq!(store.devices["client"].transcripts[&at].len(), 1);
+        let wire = store
+            .contribution("client", at.start(), &["claude".into()], 35)
+            .unwrap();
+        let json = serde_json::to_string(&wire).unwrap();
+        assert!(!json.contains("transcripts"));
+        assert!(!json.contains("shared"));
+        store.compact(at.start() + chrono::Duration::days(40), 35);
+        assert!(store.devices["client"].transcripts.is_empty());
+        assert_eq!(tokens_for(&store, "client"), 42);
+    }
+
+    #[test]
+    fn ambiguous_legacy_stream_waits_for_a_covering_read() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 5;
+        let mut other = bare.clone();
+        other.key = Some(3);
+        other.tokens.output = 100;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare, other.clone()]);
+        store.devices.get_mut("client").unwrap().transcripts.clear();
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "client", at, read);
+            assert_eq!(tokens_for(&store, "client"), 105);
+            assert_eq!(report_total(&store, "client", at, read, &kept), 105);
+        }
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "client", at, &covered);
+        assert_eq!(tokens_for(&store, "client"), 142);
+        assert_eq!(report_total(&store, "client", at, &covered, &kept), 142);
+    }
+
+    #[test]
+    fn stream_reattribution_accepts_a_single_verified_legacy_call() {
+        let at = hour("2026-08-03T10");
+        let (mut bare, routed) = routed_call(at, "codex");
+        bare.tokens.output = 5;
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[bare]);
+        let mut json = serde_json::to_value(&store).unwrap();
+        json["devices"]["client"]
+            .as_object_mut()
+            .unwrap()
+            .remove("transcripts")
+            .unwrap();
+        let mut store: FleetStore = serde_json::from_value(json).unwrap();
+        read_on(&mut store, "client", at, &[routed]);
+        assert_eq!(tokens_for(&store, "client"), 42);
+    }
+
+    fn adopted_transcript(at: Hour, originals: &[UsageEvent]) -> FleetStore {
+        let mut old = FleetStore::new();
+        read_on(&mut old, "old", at, originals);
+        let wire = old
+            .contribution("old", at.start(), &["claude".into()], 35)
+            .unwrap();
+        let mut store = FleetStore::new();
+        store.absorb(&serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap());
+        read_on(&mut store, "new", at, &[]);
+        assert_eq!(store.adopt("old", "new", 3).unwrap().buckets, 1);
+        assert!(store.devices["new"].counted.is_empty());
+        assert!(store.devices["new"].transcripts.is_empty());
+        store
+    }
+
+    fn same_session_calls(at: Hour) -> ([UsageEvent; 2], [UsageEvent; 2]) {
+        let (first, routed) = routed_call(at, "codex");
+        let (mut second, mut other) = (first.clone(), routed.clone());
+        for call in [&mut second, &mut other] {
+            call.key = Some(100);
+            call.tokens.output = 7;
+        }
+        other.attribution.receipts[0].id = other.key;
+        ([first, second], [routed, other])
+    }
+
+    #[test]
+    fn adopted_multi_call_routes_wait_for_a_covering_read() {
+        let at = hour("2026-08-03T10");
+        let (originals, routed) = same_session_calls(at);
+        let mut store = adopted_transcript(at, &originals);
+        for read in [&routed[..1], &routed[..], &routed[..]] {
+            let kept = read_on(&mut store, "new", at, read);
+            assert_eq!(tokens_for(&store, "new"), 49);
+            assert_eq!(report_total(&store, "new", at, read, &kept), 49);
+        }
+        let mut covered = routed.to_vec();
+        covered.push(event("claude", "opus", at, 3, Some(101)));
+        let kept = read_on(&mut store, "new", at, &covered);
+        assert_eq!(report_total(&store, "new", at, &covered, &kept), 52);
+        assert_eq!(store.held_events("new", &["codex"])[0].tokens.total(), 49);
+    }
+
+    #[test]
+    fn adopted_multi_call_routes_do_not_duplicate_on_partial_reads() {
+        let at = hour("2026-08-03T10");
+        let (originals, routed) = same_session_calls(at);
+        let mut store = adopted_transcript(at, &originals);
+        store.merge_local(&device("new"), at, &routed, 4);
+        assert_eq!(tokens_for(&store, "new"), 49);
+    }
+
+    #[test]
+    fn indexed_multi_call_session_still_accepts_a_new_route() {
+        let at = hour("2026-08-03T10");
+        let (originals, [mut new, _]) = same_session_calls(at);
+        new.key = Some(101);
+        new.attribution.receipts[0].id = new.key;
+        for partial in [true, false] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "new", at, &originals);
+            let read = std::slice::from_ref(&new);
+            if partial {
+                store.merge_local(&device("new"), at, read, 4);
+            } else {
+                read_on(&mut store, "new", at, read);
+            }
+            assert_eq!(tokens_for(&store, "new"), 91);
+        }
+    }
+
+    #[test]
+    fn restored_route_counts_once_after_adopting_a_published_transcript() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, std::slice::from_ref(&original));
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "new", at, read);
+            assert_eq!(tokens_for(&store, "new"), 42);
+            assert_eq!(report_total(&store, "new", at, read, &kept), 42);
+        }
+        let mut other = original;
+        other.key = Some(100);
+        other.tokens.output = 7;
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "new", at, &covered);
+        assert_eq!(report_total(&store, "new", at, &covered, &kept), 49);
+        assert_eq!(store.held_events("new", &["codex"])[0].tokens.total(), 42);
+    }
+
+    #[test]
+    fn adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, &[original]);
+        let later = at.start() + chrono::Duration::days(50);
+        store.compact(later, 35);
+        assert_eq!(
+            store.devices["new"].buckets[0].granularity,
+            Granularity::Day
+        );
+        let read = [routed];
+        let excluded = store.left_out("new", &read, later);
+        store.backfill_local_leaving(&device("new"), at, &read, &excluded, later);
+        assert_eq!(tokens_for(&store, "new"), 42);
+    }
+
+    #[test]
+    fn a_partial_read_does_not_duplicate_a_restored_route_after_adoption() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, &[original]);
+        store.merge_local(&device("new"), at, &[routed], 4);
+        assert_eq!(tokens_for(&store, "new"), 42);
+    }
+
+    #[test]
+    fn an_adopted_session_does_not_hide_a_different_key() {
+        let at = hour("2026-08-03T10");
+        let (mut original, routed) = routed_call(at, "codex");
+        original.key = Some(100);
+        let mut store = adopted_transcript(at, &[original]);
+        read_on(&mut store, "new", at, &[routed]);
+        assert_eq!(tokens_for(&store, "new"), 84);
+    }
+
+    #[test]
+    fn reattribution_preserves_a_zero_token_session_in_the_usage_export() {
+        let at = hour("2026-08-03T10");
+        let (mut original, mut routed) = routed_call(at, "codex");
+        original.starts_session = true;
+        routed.starts_session = true;
+        let mut other = in_session(original.clone(), "other");
+        other.key = Some(100);
+        other.tokens = TokenCounts::default();
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[original, other]);
+        read_on(&mut store, "client", at, &[routed]);
+        let export = store.usage_export(
+            None,
+            FixedOffset::east_opt(0).unwrap(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+            7,
+            false,
+        );
+        let rows: Vec<_> = export
+            .rows
+            .iter()
+            .map(|r| (r.provider.as_str(), r.tokens.total(), r.sessions))
+            .collect();
+        assert_eq!(rows, [("claude", 0, 1), ("codex", 42, 1)]);
+    }
+
+    #[test]
+    fn reattribution_preserves_unread_calls_in_the_same_and_later_hours() {
+        let from = hour("2026-08-03T10");
+        let later = hour("2026-08-03T11");
+        let mut store = FleetStore::new();
+        let mut alias = in_session(event("claude", "claude-front", from, 42, Some(2)), "s");
+        alias.starts_session = true;
+        let other = in_session(event("claude", "claude-front", from, 7, Some(3)), "s");
+        let archived = event("claude", "opus", later, 9, Some(4));
+        read_on(
+            &mut store,
+            "client",
+            from,
+            &[alias.clone(), other.clone(), archived],
+        );
+        let mut resolved = alias;
+        resolved.provider = "codex";
+        resolved.model = "gpt-5".into();
+        resolved.attribution.transcript = Some(Box::new(crate::cost::remuda::Transcript {
+            provider: "claude",
+            model: "claude-front".into(),
+        }));
+        for _ in 0..2 {
+            read_on(&mut store, "client", from, std::slice::from_ref(&resolved));
+            let slice = &store.devices["client"];
+            assert_eq!(tokens_for(&store, "client"), 58);
+            assert!(slice.counted["claude"][&later].contains(4));
+            assert!(slice.counted["claude"][&from].contains(3));
+            assert!(!slice.counted["claude"][&from].contains(2));
+            assert_eq!(slice.buckets.iter().map(|b| b.sessions).sum::<u64>(), 1);
+            let (g, p) = session_prints([&other]).into_iter().next().unwrap();
+            assert_eq!(slice.print(g.0, g.1, g.2), Some(p));
+        }
     }
 }

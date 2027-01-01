@@ -30,6 +30,19 @@ rated against LiteLLM's prices. Mechanism (readers, traps, pricing, ccusage):
   several requests (Kimi, Grok, `codex exec`) and synced buckets stay at base
   ([../architecture/cost.md](../architecture/cost.md#pricing)).
 
+## Usage by application
+
+Choose **App** to compare monthly tokens and estimated spend by client.
+Hover for the selected alias and actual model. The JSON cost record keeps
+these splits in `monthly_applications`. A known native reader identifies the
+client. A Codex rollout can also identify T3 Code or the VS Code extension
+from its originator. Proxy-only calls use a recognized application, then the selected
+alias, then a short digest of the key ID. The same alias can serve different
+providers. Earlier journals lack the alias, and unmatched historical
+buckets appear as unattributed alongside identified clients.
+See [proxy tests](../../crates/tokengauge-core/src/cost/remuda.rs) and
+[panel tests](../../crates/tokengauge-core/src/panel.rs).
+
 ## Config
 
 `ccusage_enabled` (master switch for cost figures), `cost_source`

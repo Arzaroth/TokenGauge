@@ -133,6 +133,7 @@ fn read_file(
             at,
             tokens,
             key: Some(key),
+            attribution: crate::cost::remuda::Attribution::client("Antigravity"),
             openbot: false,
             one_request: true,
             service_tier: Default::default(),

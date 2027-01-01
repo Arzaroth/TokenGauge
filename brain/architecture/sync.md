@@ -44,9 +44,12 @@ The optional `app` field includes application and selected alias.
 Buckets also carry proxy receipts with ID or session-usage digests and
 request start and end times. The reader excludes receipt matches before
 comparing session prints so a copied session and its published subset agree.
-Receipted calls have a separate session print. When two devices publish
-concurrently, the bare transcript yields to the receipt and cannot also
-displace the receipted call. Copies with receipts still break ties by device ID.
+A transcript call with a receipt, session and key has a separate session
+print. When two devices publish concurrently, the bare transcript yields
+to the receipt and cannot also displace the receipted call. Matching
+session prints still break ties by device ID. Proxy-only calls have no
+session print. Two copies of a proxy-only call can both count when their
+devices have different day fingerprints.
 See `concurrent_publications_keep_the_receipted_copy` in the replay tests below.
 Daily compaction keeps the receipts with their device's buckets for deep
 reads. Removing the peer also removes its evidence. Older peers and missing
@@ -116,7 +119,9 @@ maintained on every fetch whether or not sync is on (the gate is in
   The index stays off the wire and expires with the hourly buckets.
   Older stores without the index can identify a lone call from one
   provider-hour key, a matching single-call session print and one matching
-  bucket. With ambiguous evidence, the old usage remains.
+  bucket. When the old call is present but its share of a bucket is
+  ambiguous, the old total stands and the new route waits for a read
+  covering that provider-hour. See `ambiguous_legacy_stream_waits_for_a_covering_read`.
   See `stream_reattribution_preserves_other_calls_in_the_bucket` and
   `stream_reattribution_index_is_local_and_expires_with_hourly_buckets`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).

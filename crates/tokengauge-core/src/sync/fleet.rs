@@ -11,9 +11,9 @@ use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::contribution::{
-    Adopted, Bucket, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT, Print,
-    PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests, intern_provider,
-    merge_adopted, print_key, session_prints, sort_key, syncable,
+    Adopted, Bucket, BucketKey, Contribution, DayDigest, DeviceRecord, Granularity, OPENBOT_INPUT,
+    Print, PrintKey, Prints, SCHEMA_VERSION, WIRE_RETENTION_DAYS, bucketize, day_digests,
+    intern_provider, merge_adopted, print_key, session_prints, sort_key, syncable,
 };
 use super::hour::Hour;
 use crate::cost::pricing::{PriceArchive, PriceTable, month_key};
@@ -94,6 +94,8 @@ pub struct DeviceSlice {
     /// nothing either way.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counted_from: BTreeMap<String, Hour>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    transcripts: TranscriptIndex,
     /// The session prints of this device's buckets, kept as long as they are,
     /// past the hours a contribution carries: a deep read reaches calls
     /// older than any peer still publishes, and leaves out what these say a
@@ -112,7 +114,80 @@ pub struct DeviceSlice {
     pub windows: SharedWindows,
 }
 
+type TranscriptIndex = BTreeMap<Hour, Vec<TranscriptBucket>>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TranscriptBucket {
+    bucket: BucketKey,
+    calls: Vec<CountedCall>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct CountedCall {
+    #[serde(rename = "k")]
+    key: u64,
+    #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")]
+    session: Option<u32>,
+    #[serde(rename = "first", default, skip_serializing_if = "std::ops::Not::not")]
+    starts_session: bool,
+    #[serde(flatten)]
+    tokens: TokenCounts,
+}
+
 impl DeviceSlice {
+    fn record_transcript(&mut self, event: &UsageEvent, printed: bool) {
+        let Some(key) = event.key else { return };
+        if event.source != Source::Cli
+            || event.openbot
+            || event.provider == "local"
+            || (event.session.is_none()
+                && event.provider != "claude"
+                && event.attribution.origin.application != "Claude Code")
+            || !event.attribution.receipts.is_empty()
+        {
+            return;
+        }
+        let call = CountedCall {
+            key,
+            session: if printed {
+                print_key(event).map(|(_, _, id)| id)
+            } else {
+                None
+            },
+            starts_session: event.starts_session,
+            tokens: event.tokens,
+        };
+        let bucket = BucketKey::for_event(event);
+        let groups = self.transcripts.entry(bucket.hour).or_default();
+        if let Some(group) = groups.iter_mut().find(|g| g.bucket == bucket) {
+            group.calls.push(call);
+        } else {
+            groups.push(TranscriptBucket {
+                bucket,
+                calls: vec![call],
+            });
+        }
+    }
+
+    fn recorded_call(&self, provider: &str, hour: Hour, key: u64) -> Option<(usize, usize)> {
+        let mut matches = self
+            .transcripts
+            .get(&hour)?
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| group.bucket.provider == provider)
+            .flat_map(|(i, group)| {
+                group
+                    .calls
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, call)| call.key == key)
+                    .map(move |(j, _)| (i, j))
+            });
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
+    }
+
     pub fn print(&self, provider: &str, hour: Hour, session: u32) -> Option<Print> {
         self.session_prints.get(provider)?.get(&hour)?.get(session)
     }
@@ -140,11 +215,14 @@ impl DeviceSlice {
         for (index, event) in events.iter().enumerate() {
             if let Some(old) = &event.attribution.transcript
                 && let Some(key) = event.key
-                && self
-                    .counted
-                    .get(old.provider)
-                    .and_then(|hours| hours.get(&Hour::containing(event.at)))
-                    .is_some_and(|keys| keys.contains(key))
+                && (self
+                    .recorded_call(old.provider, Hour::containing(event.at), key)
+                    .is_some()
+                    || self
+                        .counted
+                        .get(old.provider)
+                        .and_then(|hours| hours.get(&Hour::containing(event.at)))
+                        .is_some_and(|keys| keys.contains(key)))
             {
                 previous.insert(index, old.provider);
             }
@@ -250,6 +328,8 @@ struct StoredSlice {
     #[serde(default)]
     counted_from: BTreeMap<String, Hour>,
     #[serde(default)]
+    transcripts: Lenient<TranscriptIndex>,
+    #[serde(default)]
     session_prints: Lenient<Prints>,
     #[serde(default)]
     left_out: Lenient<BTreeMap<String, Prints>>,
@@ -287,6 +367,10 @@ impl From<StoredSlice> for DeviceSlice {
             adopted: stored.adopted,
             counted,
             counted_from,
+            transcripts: match stored.transcripts {
+                Lenient::Read(index) => index,
+                Lenient::Unreadable(_) => BTreeMap::new(),
+            },
             session_prints: match stored.session_prints {
                 Lenient::Read(prints) => prints,
                 Lenient::Unreadable(_) => BTreeMap::new(),
@@ -673,6 +757,12 @@ impl FleetStore {
         let count = moved.len();
         into.buckets.extend(moved);
         into.buckets.sort_by(sort_key);
+        into.transcripts.extend(
+            retired
+                .transcripts
+                .into_iter()
+                .filter(|(hour, _)| edge.is_none_or(|edge| *hour < edge)),
+        );
 
         into.days.extend(
             retired
@@ -759,6 +849,7 @@ impl FleetStore {
         });
 
         slice.buckets.retain(|bucket| bucket.hour < from);
+        slice.transcripts.retain(|hour, _| *hour < from);
         slice.buckets.extend(contribution.buckets.iter().cloned());
         slice.buckets.sort_by(sort_key);
 
@@ -874,6 +965,7 @@ impl FleetStore {
         let floor_date = floor.utc_date();
         for slice in self.devices.values_mut() {
             slice.buckets.retain(|bucket| bucket.hour >= floor);
+            slice.transcripts.retain(|hour, _| *hour >= floor);
             slice.days.retain(|day| day.date >= floor_date);
             slice.windows.trails.retain(|trail| trail.resets_at > now);
             for hours in slice.session_prints.values_mut() {
@@ -907,6 +999,7 @@ impl FleetStore {
                 hours.retain(|hour, _| *hour >= floor);
             }
             slice.counted.retain(|_, hours| !hours.is_empty());
+            slice.transcripts.retain(|hour, _| *hour >= floor);
             for from in slice.counted_from.values_mut() {
                 *from = (*from).max(floor);
             }
@@ -1312,6 +1405,7 @@ impl FleetStore {
             {
                 continue;
             }
+            slice.record_transcript(event, authoritative);
             match slice.buckets.iter_mut().find(|b| {
                 b.granularity == Granularity::Hour
                     && b.hour == hour
@@ -1783,6 +1877,45 @@ fn subtract_usage(total: TokenCounts, part: TokenCounts) -> Option<TokenCounts> 
     })
 }
 
+fn sole_legacy_call(
+    slice: &DeviceSlice,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+    key: u64,
+    session: &str,
+) -> Option<(usize, CountedCall)> {
+    let keys = slice.counted.get(old.provider)?.get(&hour)?;
+    if keys.len() != 1 || !keys.contains(key) {
+        return None;
+    }
+    let session = super::contribution::session_id(session);
+    let print = slice.print(old.provider, hour, session)?;
+    if print.calls != 1 || print.digest != super::contribution::fold_key(key) {
+        return None;
+    }
+    let mut buckets = slice.buckets.iter().enumerate().filter(|(_, b)| {
+        b.hour == hour && b.input_key() == old.provider && b.granularity == Granularity::Hour
+    });
+    let (index, bucket) = buckets.next()?;
+    if buckets.next().is_some()
+        || bucket.model != old.model
+        || bucket.sessions > 1
+        || bucket.source != Source::Cli
+        || !bucket.attribution.receipts.is_empty()
+    {
+        return None;
+    }
+    Some((
+        index,
+        CountedCall {
+            key,
+            session: Some(session),
+            starts_session: bucket.sessions == 1,
+            tokens: bucket.tokens,
+        },
+    ))
+}
+
 fn retire_transcript(
     slice: &mut DeviceSlice,
     event: &UsageEvent,
@@ -1790,59 +1923,59 @@ fn retire_transcript(
     hour: Hour,
 ) {
     let Some(key) = event.key else { return };
-    let Some(keys) = slice
-        .counted
-        .get_mut(old.provider)
-        .and_then(|hours| hours.get_mut(&hour))
-    else {
+    let recorded = slice.recorded_call(old.provider, hour, key);
+    let (index, call) = if let Some((group_index, call_index)) = recorded {
+        let group = &slice.transcripts[&hour][group_index];
+        let Some(index) = slice.buckets.iter().position(|b| {
+            b.hour == hour && b.granularity == Granularity::Hour && BucketKey::of(b) == group.bucket
+        }) else {
+            return;
+        };
+        (index, group.calls[call_index])
+    } else if let Some(session) = event.session.as_deref()
+        && !slice
+            .transcripts
+            .get(&hour)
+            .is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider))
+        && let Some(legacy) = sole_legacy_call(slice, old, hour, key, session)
+    {
+        legacy
+    } else {
         return;
     };
-    if !keys.contains(key) {
-        return;
-    }
-    let mut candidates = slice.buckets.iter().enumerate().filter_map(|(index, b)| {
-        if b.input_key() != old.provider
-            || b.hour != hour
-            || b.model != old.model
-            || b.source != Source::Cli
-            || b.granularity != Granularity::Hour
-        {
-            return None;
-        }
-        Some((index, subtract_usage(b.tokens, old.tokens)?))
-    });
-    let Some((index, remaining)) = candidates.next() else {
+    let bucket = &mut slice.buckets[index];
+    let Some(remaining) = subtract_usage(bucket.tokens, call.tokens) else {
         return;
     };
-    if candidates.next().is_some() {
-        return;
+    bucket.tokens = remaining;
+    bucket.sessions = bucket
+        .sessions
+        .saturating_sub(u64::from(call.starts_session));
+    if remaining.total() == 0 {
+        slice.buckets.remove(index);
     }
-    if let Some(session) = event.session.as_deref() {
-        let session = super::contribution::session_id(session);
-        let Some(prints) = slice
+    if let Some(session) = call.session
+        && let Some(prints) = slice
             .session_prints
             .get_mut(old.provider)
             .and_then(|hours| hours.get_mut(&hour))
-        else {
-            return;
-        };
-        let Some(print) = prints.get(session) else {
-            return;
-        };
-        if print.calls == 1 && print.digest != super::contribution::fold_key(key) {
-            return;
-        }
+    {
         prints.remove_call(session, key);
     }
-    keys.0.remove(&KeySet::fold(key));
-    if remaining.total() == 0 {
-        slice.buckets.remove(index);
-    } else {
-        let bucket = &mut slice.buckets[index];
-        bucket.tokens = remaining;
-        bucket.sessions = bucket
-            .sessions
-            .saturating_sub(u64::from(event.starts_session));
+    if let Some(keys) = slice
+        .counted
+        .get_mut(old.provider)
+        .and_then(|hours| hours.get_mut(&hour))
+    {
+        keys.0.remove(&KeySet::fold(key));
+    }
+    if let Some((group_index, call_index)) = recorded
+        && let Some(groups) = slice.transcripts.get_mut(&hour)
+    {
+        groups[group_index].calls.swap_remove(call_index);
+        if groups[group_index].calls.is_empty() {
+            groups.swap_remove(group_index);
+        }
     }
 }
 
@@ -1915,6 +2048,23 @@ fn replace_read(slice: &mut DeviceSlice, floor: Hour, events: &[UsageEvent], lef
             .filter(|bucket| replaced(bucket)),
     );
     slice.buckets.sort_by(sort_key);
+
+    slice.transcripts.retain(|hour, groups| {
+        groups.retain(|g| {
+            floors
+                .get(g.bucket.provider.as_str())
+                .is_none_or(|first| hour < first)
+        });
+        !groups.is_empty()
+    });
+    for event in left_out.kept(events) {
+        if floors
+            .get(event.input_key())
+            .is_some_and(|first| Hour::containing(event.at) >= *first)
+        {
+            slice.record_transcript(event, true);
+        }
+    }
 
     // A whole read: its keys are now the complete list from each floor on.
     for (provider, first) in &floors {

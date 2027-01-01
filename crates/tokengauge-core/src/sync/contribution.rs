@@ -54,7 +54,7 @@ impl Granularity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BucketKey {
     pub origin: crate::cost::remuda::Origin,
     pub hour: Hour,

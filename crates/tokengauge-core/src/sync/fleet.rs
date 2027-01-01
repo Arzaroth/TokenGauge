@@ -4848,6 +4848,105 @@ mod tests {
         assert_eq!(tokens_for(&store, "client"), 42);
     }
 
+    fn adopted_transcript(at: Hour, original: UsageEvent) -> FleetStore {
+        let mut old = FleetStore::new();
+        read_on(&mut old, "old", at, &[original]);
+        let wire = old
+            .contribution("old", at.start(), &["claude".into()], 35)
+            .unwrap();
+        let mut store = FleetStore::new();
+        store.absorb(&serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap());
+        read_on(&mut store, "new", at, &[]);
+        assert_eq!(store.adopt("old", "new", 3).unwrap().buckets, 1);
+        assert!(store.devices["new"].counted.is_empty());
+        assert!(store.devices["new"].transcripts.is_empty());
+        store
+    }
+
+    #[test]
+    fn restored_route_counts_once_after_adopting_a_published_transcript() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, original.clone());
+        let read = std::slice::from_ref(&routed);
+        for _ in 0..2 {
+            let kept = read_on(&mut store, "new", at, read);
+            assert_eq!(tokens_for(&store, "new"), 42);
+            assert_eq!(report_total(&store, "new", at, read, &kept), 42);
+        }
+        let mut other = original;
+        other.key = Some(100);
+        other.tokens.output = 7;
+        let covered = [routed, other];
+        let kept = read_on(&mut store, "new", at, &covered);
+        assert_eq!(report_total(&store, "new", at, &covered, &kept), 49);
+        assert_eq!(store.held_events("new", &["codex"])[0].tokens.total(), 42);
+    }
+
+    #[test]
+    fn adopted_print_keeps_a_compacted_call_from_counting_twice_on_backfill() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, original);
+        let later = at.start() + chrono::Duration::days(50);
+        store.compact(later, 35);
+        assert_eq!(
+            store.devices["new"].buckets[0].granularity,
+            Granularity::Day
+        );
+        let read = [routed];
+        let excluded = store.left_out("new", &read, later);
+        store.backfill_local_leaving(&device("new"), at, &read, &excluded, later);
+        assert_eq!(tokens_for(&store, "new"), 42);
+    }
+
+    #[test]
+    fn a_partial_read_does_not_duplicate_a_restored_route_after_adoption() {
+        let at = hour("2026-08-03T10");
+        let (original, routed) = routed_call(at, "codex");
+        let mut store = adopted_transcript(at, original);
+        store.merge_local(&device("new"), at, &[routed], 4);
+        assert_eq!(tokens_for(&store, "new"), 42);
+    }
+
+    #[test]
+    fn an_adopted_session_does_not_hide_a_different_key() {
+        let at = hour("2026-08-03T10");
+        let (mut original, routed) = routed_call(at, "codex");
+        original.key = Some(100);
+        let mut store = adopted_transcript(at, original);
+        read_on(&mut store, "new", at, &[routed]);
+        assert_eq!(tokens_for(&store, "new"), 84);
+    }
+
+    #[test]
+    fn reattribution_preserves_a_zero_token_session_in_the_usage_export() {
+        let at = hour("2026-08-03T10");
+        let (mut original, mut routed) = routed_call(at, "codex");
+        original.starts_session = true;
+        routed.starts_session = true;
+        let mut other = in_session(original.clone(), "other");
+        other.key = Some(100);
+        other.tokens = TokenCounts::default();
+        let mut store = FleetStore::new();
+        read_on(&mut store, "client", at, &[original, other]);
+        read_on(&mut store, "client", at, &[routed]);
+        let export = store.usage_export(
+            None,
+            FixedOffset::east_opt(0).unwrap(),
+            &PriceTable::vendored(),
+            &PriceArchive::vendored(),
+            7,
+            false,
+        );
+        let rows: Vec<_> = export
+            .rows
+            .iter()
+            .map(|r| (r.provider.as_str(), r.tokens.total(), r.sessions))
+            .collect();
+        assert_eq!(rows, [("claude", 0, 1), ("codex", 42, 1)]);
+    }
+
     #[test]
     fn reattribution_preserves_unread_calls_in_the_same_and_later_hours() {
         let from = hour("2026-08-03T10");

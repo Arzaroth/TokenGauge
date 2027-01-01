@@ -108,6 +108,18 @@ maintained on every fetch whether or not sync is on (the gate is in
   while its bucket survives replacement. If the read replaces the bucket,
   the transcript counts again. See `journal_rotation_counts_only_retained_proxy_calls`
   in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
+- When Remuda identifies a route after an earlier read, `retire_transcript`
+  uses the original bucket, five token counts, session digest and session
+  start flag recorded for that call. The local `DeviceSlice.transcripts`
+  index covers keyed CLI calls eligible for matching. A complete read
+  rebuilds its covered hours. A partial read records only new calls.
+  The index stays off the wire and expires with the hourly buckets.
+  Older stores without the index can identify a lone call from one
+  provider-hour key, a matching single-call session print and one matching
+  bucket. With ambiguous evidence, the old usage remains.
+  See `stream_reattribution_preserves_other_calls_in_the_bucket` and
+  `stream_reattribution_index_is_local_and_expires_with_hourly_buckets`
+  in [fleet.rs](../../crates/tokengauge-core/src/sync/fleet.rs).
 - Codex transcripts and OpenBot exports have independent replacement
   boundaries, keys and session prints. The optional `bg` flag survives
   publication, adoption and daily rollups. A read of just one input cannot replace the

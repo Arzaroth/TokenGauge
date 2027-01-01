@@ -127,8 +127,10 @@ the same five token counts and a unique time match from two seconds before
 the request through ten seconds after completion. Ambiguous matches remain
 separate. Auto excludes providers moved by the proxy or left for a peer
 from the aggregate fallback. If an alias changes providers, a complete
-read can subtract the old call from its original hour when it can identify
-one matching bucket. Other calls in that hour and later hours survive.
+read subtracts the counts previously stored for that key from the original
+hourly bucket. A stream that grows from 15 to 60 tokens therefore contributes
+60 after the move. Other calls in that hour and later hours survive.
+See [stream reattribution tests](../../crates/tokengauge-core/src/sync/fleet.rs).
 A partial read keeps the stored route until a complete read can replace it.
 After journal rotation, a [surviving receipt](sync.md) still identifies the
 same call in a Claude transcript or a Codex rollout.

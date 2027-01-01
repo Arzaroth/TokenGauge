@@ -277,6 +277,16 @@ impl LeftOut {
                     .is_none_or(|first| b.hour < *first)
             }),
         );
+        for (index, event) in events.iter().enumerate() {
+            if let Some(old) = &event.attribution.transcript {
+                let hour = Hour::containing(event.at);
+                if floors.get(old.provider).is_none_or(|first| hour < *first)
+                    && matches!(retirement(slice, event, old, hour), Retirement::Deferred)
+                {
+                    excluded.calls[index] = true;
+                }
+            }
+        }
         excluded
     }
 
@@ -1916,37 +1926,91 @@ fn sole_legacy_call(
     ))
 }
 
-fn retire_transcript(
-    slice: &mut DeviceSlice,
+enum Retirement {
+    Absent,
+    Deferred,
+    Remove {
+        index: usize,
+        call: CountedCall,
+        recorded: Option<(usize, usize)>,
+        remaining: TokenCounts,
+    },
+}
+
+fn retirement(
+    slice: &DeviceSlice,
     event: &UsageEvent,
     old: &crate::cost::remuda::Transcript,
     hour: Hour,
-) {
-    let Some(key) = event.key else { return };
+) -> Retirement {
+    let Some(key) = event.key else {
+        return Retirement::Absent;
+    };
     let recorded = slice.recorded_call(old.provider, hour, key);
     let (index, call) = if let Some((group_index, call_index)) = recorded {
         let group = &slice.transcripts[&hour][group_index];
         let Some(index) = slice.buckets.iter().position(|b| {
             b.hour == hour && b.granularity == Granularity::Hour && BucketKey::of(b) == group.bucket
         }) else {
-            return;
+            return Retirement::Absent;
         };
         (index, group.calls[call_index])
-    } else if let Some(session) = event.session.as_deref()
-        && !slice
-            .transcripts
-            .get(&hour)
-            .is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider))
-        && let Some(legacy) = sole_legacy_call(slice, old, hour, key, session)
-    {
-        legacy
     } else {
+        if !slice
+            .counted
+            .get(old.provider)
+            .and_then(|hours| hours.get(&hour))
+            .is_some_and(|keys| keys.contains(key))
+            || slice
+                .transcripts
+                .get(&hour)
+                .is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider))
+            || !slice.buckets.iter().any(|b| {
+                b.hour == hour
+                    && b.input_key() == old.provider
+                    && b.model == old.model
+                    && b.source == Source::Cli
+            })
+        {
+            return Retirement::Absent;
+        }
+        let Some(legacy) = event
+            .session
+            .as_deref()
+            .and_then(|session| sole_legacy_call(slice, old, hour, key, session))
+        else {
+            return Retirement::Deferred;
+        };
+        legacy
+    };
+    let Some(remaining) = subtract_usage(slice.buckets[index].tokens, call.tokens) else {
+        return Retirement::Deferred;
+    };
+    Retirement::Remove {
+        index,
+        call,
+        recorded,
+        remaining,
+    }
+}
+
+fn retire_transcript(
+    slice: &mut DeviceSlice,
+    event: &UsageEvent,
+    old: &crate::cost::remuda::Transcript,
+    hour: Hour,
+) {
+    let Retirement::Remove {
+        index,
+        call,
+        recorded,
+        remaining,
+    } = retirement(slice, event, old, hour)
+    else {
         return;
     };
+    let key = call.key;
     let bucket = &mut slice.buckets[index];
-    let Some(remaining) = subtract_usage(bucket.tokens, call.tokens) else {
-        return;
-    };
     bucket.tokens = remaining;
     bucket.sessions = bucket
         .sessions

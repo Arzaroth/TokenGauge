@@ -266,9 +266,10 @@ impl DeviceSlice {
             .is_some_and(|keys| keys.contains(key))
             || session.is_some_and(|session| {
                 self.print(provider, hour, super::contribution::session_id(session))
-                    == Some(Print {
-                        calls: 1,
-                        digest: super::contribution::fold_key(key),
+                    .is_some_and(|print| {
+                        print.calls > 1
+                            || (print.calls == 1
+                                && print.digest == super::contribution::fold_key(key))
                     })
             })
     }
@@ -295,16 +296,10 @@ impl DeviceSlice {
         }
         for (index, event) in events.iter().enumerate() {
             if let Some(old) = &event.attribution.transcript
-                && let Some(key) = event.key
-                && (self
-                    .recorded_call(old.provider, Hour::containing(event.at), key)
-                    .is_some()
-                    || self.may_hold_transcript_key(
-                        old.provider,
-                        Hour::containing(event.at),
-                        key,
-                        event.session.as_deref(),
-                    ))
+                && !matches!(
+                    retirement(self, event, old, Hour::containing(event.at)),
+                    Retirement::Absent
+                )
             {
                 previous.insert(index, old.provider);
             }

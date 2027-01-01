@@ -1961,18 +1961,34 @@ fn retirement(
             .get(old.provider)
             .and_then(|hours| hours.get(&hour))
             .is_some_and(|keys| keys.contains(key))
-            || slice
-                .transcripts
-                .get(&hour)
-                .is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider))
-            || !slice.buckets.iter().any(|b| {
-                b.hour == hour
-                    && b.input_key() == old.provider
-                    && b.model == old.model
-                    && b.source == Source::Cli
-            })
         {
             return Retirement::Absent;
+        }
+        let groups = slice.transcripts.get(&hour);
+        let unindexed = slice.buckets.iter().any(|b| {
+            if b.hour != hour
+                || b.input_key() != old.provider
+                || b.model != old.model
+                || b.source != Source::Cli
+                || b.granularity != Granularity::Hour
+            {
+                return false;
+            }
+            let key = BucketKey::of(b);
+            let indexed = groups.and_then(|groups| groups.iter().find(|g| g.bucket == key));
+            indexed.is_none_or(|group| {
+                let mut total = TokenCounts::default();
+                for call in &group.calls {
+                    total.add(&call.tokens);
+                }
+                total != b.tokens
+            })
+        });
+        if !unindexed {
+            return Retirement::Absent;
+        }
+        if groups.is_some_and(|groups| groups.iter().any(|g| g.bucket.provider == old.provider)) {
+            return Retirement::Deferred;
         }
         let Some(legacy) = event
             .session

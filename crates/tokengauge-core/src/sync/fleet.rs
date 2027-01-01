@@ -253,6 +253,26 @@ impl DeviceSlice {
         self.session_prints.get(provider)?.get(&hour)?.get(session)
     }
 
+    fn has_transcript_key(
+        &self,
+        provider: &str,
+        hour: Hour,
+        key: u64,
+        session: Option<&str>,
+    ) -> bool {
+        self.counted
+            .get(provider)
+            .and_then(|hours| hours.get(&hour))
+            .is_some_and(|keys| keys.contains(key))
+            || session.is_some_and(|session| {
+                self.print(provider, hour, super::contribution::session_id(session))
+                    == Some(Print {
+                        calls: 1,
+                        digest: super::contribution::fold_key(key),
+                    })
+            })
+    }
+
     fn previous_routes(&self, events: &[UsageEvent]) -> HashMap<usize, &'static str> {
         let (receipts, providers): (Vec<_>, Vec<_>) = self
             .buckets
@@ -279,11 +299,12 @@ impl DeviceSlice {
                 && (self
                     .recorded_call(old.provider, Hour::containing(event.at), key)
                     .is_some()
-                    || self
-                        .counted
-                        .get(old.provider)
-                        .and_then(|hours| hours.get(&Hour::containing(event.at)))
-                        .is_some_and(|keys| keys.contains(key)))
+                    || self.has_transcript_key(
+                        old.provider,
+                        Hour::containing(event.at),
+                        key,
+                        event.session.as_deref(),
+                    ))
             {
                 previous.insert(index, old.provider);
             }
@@ -2019,22 +2040,18 @@ fn retirement(
         };
         (index, group.calls[call_index])
     } else {
-        if !slice
-            .counted
-            .get(old.provider)
-            .and_then(|hours| hours.get(&hour))
-            .is_some_and(|keys| keys.contains(key))
-        {
+        if !slice.has_transcript_key(old.provider, hour, key, event.session.as_deref()) {
             return Retirement::Absent;
         }
         let groups = slice.transcripts.get(&hour);
         let unindexed = slice.buckets.iter().any(|b| {
-            if b.hour != hour
-                || b.input_key() != old.provider
-                || b.model != old.model
-                || b.source != Source::Cli
-                || b.granularity != Granularity::Hour
-            {
+            if b.input_key() != old.provider || b.model != old.model || b.source != Source::Cli {
+                return false;
+            }
+            if b.granularity == Granularity::Day {
+                return b.hour.utc_date() == hour.utc_date();
+            }
+            if b.hour != hour {
                 return false;
             }
             let key = BucketKey::of(b);

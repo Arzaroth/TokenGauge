@@ -4858,6 +4858,62 @@ mod tests {
         store
     }
 
+    fn same_session_calls(at: Hour) -> ([UsageEvent; 2], [UsageEvent; 2]) {
+        let (first, routed) = routed_call(at, "codex");
+        let (mut second, mut other) = (first.clone(), routed.clone());
+        for call in [&mut second, &mut other] {
+            call.key = Some(100);
+            call.tokens.output = 7;
+        }
+        other.attribution.receipts[0].id = other.key;
+        ([first, second], [routed, other])
+    }
+
+    #[test]
+    fn adopted_multi_call_routes_wait_for_a_covering_read() {
+        let at = hour("2026-08-03T10");
+        let (originals, routed) = same_session_calls(at);
+        let mut store = adopted_transcript(at, &originals);
+        for read in [&routed[..1], &routed[..], &routed[..]] {
+            let kept = read_on(&mut store, "new", at, read);
+            assert_eq!(tokens_for(&store, "new"), 49);
+            assert_eq!(report_total(&store, "new", at, read, &kept), 49);
+        }
+        let mut covered = routed.to_vec();
+        covered.push(event("claude", "opus", at, 3, Some(101)));
+        let kept = read_on(&mut store, "new", at, &covered);
+        assert_eq!(report_total(&store, "new", at, &covered, &kept), 52);
+        assert_eq!(store.held_events("new", &["codex"])[0].tokens.total(), 49);
+    }
+
+    #[test]
+    fn adopted_multi_call_routes_do_not_duplicate_on_partial_reads() {
+        let at = hour("2026-08-03T10");
+        let (originals, routed) = same_session_calls(at);
+        let mut store = adopted_transcript(at, &originals);
+        store.merge_local(&device("new"), at, &routed, 4);
+        assert_eq!(tokens_for(&store, "new"), 49);
+    }
+
+    #[test]
+    fn indexed_multi_call_session_still_accepts_a_new_route() {
+        let at = hour("2026-08-03T10");
+        let (originals, [mut new, _]) = same_session_calls(at);
+        new.key = Some(101);
+        new.attribution.receipts[0].id = new.key;
+        for partial in [true, false] {
+            let mut store = FleetStore::new();
+            read_on(&mut store, "new", at, &originals);
+            let read = std::slice::from_ref(&new);
+            if partial {
+                store.merge_local(&device("new"), at, read, 4);
+            } else {
+                read_on(&mut store, "new", at, read);
+            }
+            assert_eq!(tokens_for(&store, "new"), 91);
+        }
+    }
+
     #[test]
     fn restored_route_counts_once_after_adopting_a_published_transcript() {
         let at = hour("2026-08-03T10");

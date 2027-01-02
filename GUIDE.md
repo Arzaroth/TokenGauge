@@ -42,12 +42,12 @@ frontend implements exactly three primitives and loops:
 | `SectionKind` | Shape |
 | ------------- | ----- |
 | `Meters` | label + value on one line, full-width bar under it, then `footnote` and the tinted `badge`. The limit gauges. |
-| `Bars` | one line per row with the share bar filling the row behind the text. Tokens by day, tokens by model. |
+| `Bars` | one line per row with the share bar filling the row behind the text. Tokens by day, model, device and app. |
 | `Rows` | label, value, tinted `badge`, dim `suffix` on one line, no bar. The cost figures. |
 
 Canonical sections, in order (`panel::SECTION_IDS`), each dropped when it has no
 data: `status`, `plans`, `limits`, `cost`, `tokens_by_day`, `tokens_by_model`,
-`tokens_by_device`. `plans` and a repeated `limits` exist only for a provider
+`tokens_by_device`, `tokens_by_app`. `plans` and a repeated `limits` exist only for a provider
 with several credentials (see below). `status` is how a stale row says why - the fetch error that
 `apply_stale_fallback` drops rides on the payload as `stale_reason` and is
 rendered as a section rather than as a per-frontend badge, because a `stale`

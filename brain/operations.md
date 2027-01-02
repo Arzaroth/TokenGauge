@@ -11,8 +11,9 @@ coverage, documentation checks and security scans against the merge base.
 Linux also runs the desktop build and frontend harnesses and enforces the
 coverage floor. Run `mise run audit` for the full security and documentation audit.
 
-The workspace pins Inferfolio and Selvedge by Git release tag. Keep the
-resolved commits in `Cargo.lock` when updating either library.
+The [workspace manifest](../Cargo.toml) pins Inferfolio by commit and
+Selvedge by release tag. Keep the resolved commits in `Cargo.lock` when
+updating either library.
 
 The Linux build and frontend jobs include these commands.
 

@@ -35,7 +35,7 @@ Sources of truth: `Cargo.toml` (workspace), `crates/*/Cargo.toml`,
 - `keyring` 3, native backends only, on macOS and Windows (Claude's OS credential
   store). On macOS, `security-framework` 3 guards noninteractive reads. Linux
   builds omit these dependencies.
-- `inferfolio` (git, pinned by tag) provides identities, credential file conventions, plan
+- `inferfolio` (git, pinned by commit) provides identities, credential file conventions, plan
   weights, the catalog, marks and the usage records shared with remuda.
 - `selvedge` (git, pinned by tag) without default features. The `self-update`
   feature maps to `selvedge/self-update`. See

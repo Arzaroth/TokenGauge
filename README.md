@@ -143,13 +143,18 @@ get details.
 
 In Details, choose **Day** for the past seven days or **Model**, **Device**
 and **App** for the current month. **App** shows tokens and estimated cost
-by client when TokenGauge can identify the application. Hover over a client
-to see which model served each Remuda alias.
+by client when TokenGauge can identify the application. On GNOME, Plasma,
+Omarchy and the desktop tray, hover over a client to see which model served
+each recorded Remuda alias. Waybar and the TUI show totals without row
+tooltips. For the breakdown, look for `monthly_applications` in the output
+of `tokengauge --json`.
 
 For example, if Claude Code uses a Remuda alias that routes to Codex,
 a matching proxy record and transcript count once under Codex. The client
-is still Claude Code. If TokenGauge cannot match the records reliably, it
-keeps them separate.
+is still Claude Code. If the records don’t match, TokenGauge counts them
+separately when it can identify a provider for each. It skips a Claude Code
+entry with an unknown alias unless a matching proxy record identifies the
+provider.
 
 The tabs switch instantly from the same snapshot and
 keep your selection across providers where available. A single breakdown

@@ -122,9 +122,10 @@ once, on its earliest request (`starts_session`), found across the whole
 read, so a session begun before the window counts nowhere in it. With
 remuda's store (`Roots.remuda`, from `[credentials] store`), `cost::remuda`
 reads both journal generations. Claude message and request IDs identify a call
-even if its alias is unknown. Other clients need the same session digest,
+even if its alias is unknown. After matching, the [reader](../../crates/tokengauge-core/src/cost/mod.rs)
+drops Claude entries that still lack a provider. Other clients need the same session digest,
 the same five token counts and a unique time match from two seconds before
-the request through ten seconds after completion. Ambiguous matches remain
+the request through ten seconds after completion. Ambiguous matches with known providers remain
 separate. Auto excludes providers moved by the proxy or left for a peer
 from the aggregate fallback. If an alias changes providers, a complete
 read subtracts the counts previously stored for that key from the original

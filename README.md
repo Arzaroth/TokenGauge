@@ -16,7 +16,7 @@ Monitor token usage, costs, and limits for AI coding assistants from your Waybar
 - **TUI dashboard** (ratatui): per-provider sidebar, Session / Weekly / Sonnet-only / Tertiary windows, Extra usage rates, cost breakdown
 - **Spend history**: a second screen with 30 days, 90 days or 12 months as a chart, on every frontend that has room for one. Past months are rated at the prices that were in effect, not at today's. See [Spend history](#spend-history).
 - **Fleet sync**: add up tokens and cost across every machine you code on. One encrypted object per machine, moved through a folder your sync tool already handles or an S3-compatible bucket. No service to run, no account to make. See [Fleet sync](#fleet-sync).
-- **One panel, five surfaces**: the waybar tooltip, the KDE Plasma applet, the GNOME extension, the Quickshell widget and the tray window (Windows and the macOS menu bar) all render the same sections in the same order - LIMITS, COST, TOKENS BY DAY, TOKENS BY MODEL, TOKENS BY DEVICE - from a single layout resolved in `tokengauge-core`. Hovering the icon gets the same summary on the four that have one - Plasma, GNOME, Quickshell and the tray - each limit window with its tier, then one money line; the waybar module has no icon to hover, because its tooltip already is the panel. See [GUIDE.md](GUIDE.md) for the parity rule.
+- **One panel, five surfaces**: the waybar tooltip, the KDE Plasma applet, the GNOME extension, the Quickshell widget and the tray window (Windows and the macOS menu bar) all render the same sections in the same order - LIMITS, COST, TOKENS BY DAY, TOKENS BY MODEL, TOKENS BY DEVICE, TOKENS BY APP - from a single layout resolved in `tokengauge-core`. Hovering the icon gets the same summary on the four that have one - Plasma, GNOME, Quickshell and the tray - each limit window with its tier, then one money line; the waybar module has no icon to hover, because its tooltip already is the panel. See [GUIDE.md](GUIDE.md) for the parity rule.
 - **KDE Plasma 6 applet**: native panel widget (QML plasmoid) - brand-icon + percent in the panel, click-to-open popup with provider arrows, tier-tinted usage bars, cost rows, per-day and per-model token bars, and an inline settings pane (toggle OAuth providers, pin the bar). Shares the same config, cache, and daemon as the Waybar module; the Waybar module keeps working untouched.
 - **Native cost tracking**: today, month, 7-day rolling, per-model split, burn rate $/hr anchored to the provider's real session window, 7-day chart, today's spend vs the average of the prior days
 - **Multi-provider**: Claude, Codex, Kimi, Grok, GLM (z.ai), OpenRouter, opencode Go, Cursor, Copilot, Antigravity, DeepSeek, MiniMax, Mistral, Muse and Local
@@ -141,8 +141,22 @@ reset. Providers without limits show a balance or status. Select a provider
 name to see its plans, costs and token breakdown. With one provider you always
 get details.
 
-In Details, choose **Day** for the past seven days or **Model** and **Device**
-for the current month. The tabs switch instantly from the same snapshot and
+In Details, choose **Day** for the past seven days or **Model**, **Device**
+and **App** for the current month. **App** shows tokens and estimated cost
+by client when TokenGauge can identify the application. On GNOME, Plasma,
+Omarchy and the desktop tray, hover over a client to see which model served
+each recorded Remuda alias. Waybar and the TUI show totals without row
+tooltips. For the breakdown, look for `monthly_applications` in the output
+of `tokengauge --json`.
+
+For example, if Claude Code uses a Remuda alias that routes to Codex,
+a matching proxy record and transcript count once under Codex. The client
+is still Claude Code. If the records don’t match, TokenGauge counts them
+separately when it can identify a provider for each. It skips a Claude Code
+entry with an unknown alias unless a matching proxy record identifies the
+provider.
+
+The tabs switch instantly from the same snapshot and
 keep your selection across providers where available. A single breakdown
 appears on its own. In Details, the static Waybar tooltip shows all breakdowns together.
 Overview keeps just the provider summaries.
@@ -982,8 +996,9 @@ they do on Linux, under `~/.config/tokengauge` and `~/.local/state/tokengauge`.
 Logs go to `~/Library/Logs/org.tokengauge.*.log`. Add `~/.local/bin` to your
 `PATH` to run the CLI and the TUI from a shell.
 
-Claude Code keeps its token in the macOS keychain, and TokenGauge reads it
-from there. The first read may ask you to allow access.
+TokenGauge skips Claude, Cursor and Mistral Vibe Keychain entries that
+would open a password dialog. If no other credential is available, usage
+may stay stale or unavailable until TokenGauge can read the login silently.
 
 The binaries are signed and notarized, so a copy downloaded with a browser
 runs too. The first run of each asks Apple over the network to confirm it.

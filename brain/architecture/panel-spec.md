@@ -52,8 +52,10 @@ directly; QML and JS frontends read it off the `panel` field of each row in
 Canonical sections, in order (`panel::SECTION_IDS`), each dropped when it has no
 data: `status`, `plans`, `limits`, `cost`, `tokens_by_day`, `tokens_by_model`,
 `tokens_by_device`, `tokens_by_app`. The App tab sums each client's monthly
-routes and lists alias, model, tokens and available prices on hover. A missing
-price suppresses that application's dollar total. See [application_rows and
+routes. Its row tooltip lists alias, model, tokens and available prices.
+[Waybar](../../crates/tokengauge-waybar/src/render.rs) and the
+[TUI](../../crates/tokengauge-tui/src/ui.rs) render bars without row tooltips.
+A missing price suppresses that application's dollar total. See [application_rows and
 its panel tests](../../crates/tokengauge-core/src/panel.rs).
 
 `panel::token_tabs` derives a row's `token_tabs` from the sections present.
